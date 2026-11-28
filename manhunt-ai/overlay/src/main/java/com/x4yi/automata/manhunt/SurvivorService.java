@@ -263,7 +263,7 @@ public final class SurvivorService extends CommandBase {
         for(SurvivorPlayer bot:bots.values()) if(bot.world==event.getWorld() && bot.getDistanceSqToCenter(pos)<=144) bot.explosionAlert(pos);
     }
     @Override public String getName() { return "manhuntai"; }
-    @Override public String getUsage(ICommandSender sender) { return "/manhuntai spawn <name> | reinforce | population <on|off|0..6> | list | progress <name> | population status | park <name> | resume <name> [x y z] | parked | pause | remove <name> | clear | furnace <name> | smelt <name> <item-id> | vehicle <name> <recipe-id> | preparearena <name> <x> <y> <z> | arena <x> <y> <z> | goal <name> <item-id|clear> | industry <name> <on|off> | auto <name> <on|off> | fortify <name> | squadbuild <name> | lava <name> <x> <y> <z> | defense <name> <x> <y> <z> <ammo-id> <side> | defense <name> clear | supply <name> | craft <name> <recipe-id> | place <name> <x> <y> <z> [item-id]"; }
+    @Override public String getUsage(ICommandSender sender) { return "/manhuntai spawn <name> | reinforce | population <on|off|0..6> | list | progress <name> | population status | park <name> | resume <name> [x y z] | parked | pause | remove <name> | clear | furnace <name> | smelt <name> <item-id> | vehicle <name> <recipe-id> | preparearena <name> <x> <y> <z> | arena <x> <y> <z> | goal <name> <item-id|clear> | journey <name> <-1|0|1> | industry <name> <on|off> | auto <name> <on|off> | fortify <name> | squadbuild <name> | lava <name> <x> <y> <z> | defense <name> <x> <y> <z> <ammo-id> <side> | defense <name> clear | supply <name> | craft <name> <recipe-id> | place <name> <x> <y> <z> [item-id]"; }
     @Override public int getRequiredPermissionLevel() { return 2; }
     @Override public void execute(MinecraftServer server, ICommandSender sender, String[] args) throws CommandException {
         if(args.length==1&&args[0].equals("rosterjson")){
@@ -322,7 +322,7 @@ public final class SurvivorService extends CommandBase {
         if(args.length==1 && args[0].equals("parked")){
             if(!(sender.getEntityWorld() instanceof WorldServer world))throw new CommandException("Server world required");
             var parkedNames=SurvivorRoster.get(world).names();parkedNames.removeIf(k->bots.containsKey(k));
-            sender.sendMessage(new TextComponentString("Parked in this dimension: "+parkedNames));return;
+            sender.sendMessage(new TextComponentString("Parked across dimensions: "+parkedNames));return;
         }
         if(args.length==1 && args[0].equals("pause")){
             population.configure(false,population.target());
@@ -347,6 +347,7 @@ public final class SurvivorService extends CommandBase {
             if(!(sender.getEntityWorld() instanceof WorldServer world))throw new CommandException("Server world required");
             String k=key(args[1]);
             var snapshot=SurvivorRoster.get(world).snapshot(k);
+            if(snapshot!=null&&SurvivorRoster.dimension(snapshot)!=world.provider.getDimension())throw new CommandException("Saved in dimension "+SurvivorRoster.dimension(snapshot)+"; automatic restore uses that dimension");
             if(snapshot==null)throw new CommandException("No snapshot in this dimension");
             BlockPos saved=SurvivorRoster.position(snapshot);
             BlockPos pos=args.length==5?parseBlockPos(sender,args,2,false):saved;
@@ -384,6 +385,12 @@ public final class SurvivorService extends CommandBase {
         if(args.length==4&&args[0].equals("arena")){
             BlockPos p=parseBlockPos(sender,args,1,false);
             sender.sendMessage(new TextComponentString("OverLast arena: "+SurvivorFinalBattle.validate(sender.getEntityWorld(),p)));return;
+        }
+        if(args.length==3&&args[0].equals("journey")){
+            SurvivorPlayer bot=bots.get(key(args[1]));if(bot==null)throw new CommandException("AI survivor not found");
+            int dim=parseInt(args[2],-1,1);
+            if(!bot.journey().request(dim))throw new CommandException("Invalid journey dimension");
+            sender.sendMessage(new TextComponentString("Journey assigned: "+dim+"; existing portals only"));return;
         }
         if(args.length==3 && args[0].equals("goal")){
             SurvivorPlayer bot=bots.get(key(args[1]));
@@ -463,7 +470,7 @@ public final class SurvivorService extends CommandBase {
     static boolean standable(WorldServer world,BlockPos pos){return SurvivorTerrain.stand(world,pos);}
     int activeCount(){return bots.size();}
     boolean activeName(String name){return bots.containsKey(key(name));}
-    boolean parkedElsewhere(MinecraftServer server,String k){for(WorldServer w:server.worlds)if(w!=null&&w.provider.getDimension()!=0&&SurvivorRoster.get(w).contains(k))return true;return false;}
+    boolean parkedElsewhere(MinecraftServer server,String k){var n=SurvivorRoster.get(server.getWorld(0)).snapshot(k);return n!=null&&SurvivorRoster.dimension(n)!=0;}
     BlockPos overworldCamp(WorldServer world){for(SurvivorPlayer bot:bots.values())if(bot.world==world)return bot.homePosition();return null;}
     BlockPos broAnchor(WorldServer world){
         for(EntityPlayerMP p:world.getMinecraftServer().getPlayerList().getPlayers())
@@ -516,14 +523,14 @@ public final class SurvivorService extends CommandBase {
         return null;
     }
     boolean autoResume(MinecraftServer server,WorldServer world,String k,BlockPos fallback)throws CommandException{
-        var n=SurvivorRoster.get(world).snapshot(k);if(n==null)return false;
+        var n=SurvivorRoster.get(world).snapshot(k);if(n==null||SurvivorRoster.dimension(n)!=world.provider.getDimension())return false;
         BlockPos pos=SurvivorRoster.position(n);
         if(savedSite(world,pos)&&restoreParked(server,world,k,pos,false))return true;
         return fallback!=null&&resumeSite(world,fallback)&&restoreParked(server,world,k,fallback,true);
     }
     private boolean restoreParked(MinecraftServer server,WorldServer world,String k,BlockPos pos,boolean relocated)throws CommandException{
         SurvivorRoster roster=SurvivorRoster.get(world);var n=roster.snapshot(k);
-        if(n==null||!(relocated?resumeSite(world,pos):savedSite(world,pos)))return false;
+        if(n==null||SurvivorRoster.dimension(n)!=world.provider.getDimension()||!(relocated?resumeSite(world,pos):savedSite(world,pos)))return false;
         String name=plainName(n.getString("name"));
         if(!name.matches("[A-Za-z0-9_]{1,16}")||!key(name).equals(k)||activeName(name)||server.getPlayerList().getPlayerByUsername(name)!=null||bots.size()>=MAX)return false;
         BlockPos home=relocated?pos:SurvivorRoster.home(n);
@@ -540,6 +547,41 @@ public final class SurvivorService extends CommandBase {
         var message=new net.minecraft.util.text.TextComponentTranslation(joined?"multiplayer.player.joined":"multiplayer.player.left",bot.getName());
         message.getStyle().setColor(net.minecraft.util.text.TextFormatting.YELLOW);
         for(EntityPlayerMP p:server.getPlayerList().getPlayers())p.sendMessage(message.createCopy());
+    }
+    // Called only after a genuine vanilla portal collision requested a transfer.
+    private boolean advanceJourney(SurvivorPlayer old){
+        int dim=old.journey().pendingDimension();if(dim==Integer.MIN_VALUE)return false;
+        WorldServer destination=net.minecraftforge.common.DimensionManager.getWorld(dim);
+        BlockPos exit=old.journey().findExit(destination,old.ageTicks());if(exit==null||destination==null)return false;
+        MinecraftServer server=old.getServer();int sourceDim=old.world.provider.getDimension();
+        if(dim==sourceDim||!old.isEntityAlive()||!SurvivorTerrain.stand(destination,exit)
+            ||server.getPlayerList().getPlayerByUUID(old.getUniqueID())!=null||destination.getEntityFromUuid(old.getUniqueID())!=null)return false;
+        if(!net.minecraftforge.common.ForgeHooks.onTravelToDimension(old,dim)){old.journey().failed();return false;}
+        String k=key(old.getName());SurvivorRoster roster=SurvivorRoster.get((WorldServer)old.world);
+        if(!roster.park(k,old))return false;
+        var snapshot=roster.snapshot(k);var player=snapshot.getCompoundTag("player");player.setInteger("Dimension",dim);snapshot.setTag("player",player);
+        SurvivorPlayer replacement=null;boolean spawned=false;
+        try{
+            replacement=new SurvivorPlayer(server,destination,old.getGameProfile(),old.journey().arrivalHome(dim,exit));
+            SurvivorRoster.restore(replacement,snapshot);
+            replacement.dimension=dim;
+            replacement.setPositionAndRotation(exit.getX()+.5,exit.getY(),exit.getZ()+.5,old.rotationYaw,0);
+            replacement.motionX=0;replacement.motionY=0;replacement.motionZ=0;
+            replacement.journey().arrived();
+            if(!SurvivorFaction.human(replacement,false)||!destination.spawnEntity(replacement)){old.journey().failed();return false;}
+            spawned=true;
+            if(!roster.park(k,replacement)){destination.removeEntityDangerously(replacement);old.journey().failed();return false;}
+            old.cancelPlanning();
+            ((WorldServer)old.world).removeEntityDangerously(old);
+            bots.put(k,replacement);
+        }catch(RuntimeException|LinkageError ex){
+            if(spawned&&replacement!=null)destination.removeEntityDangerously(replacement);
+            if(old.isEntityAlive())roster.park(k,old);
+            old.journey().failed();AutomataMod.LOGGER.warn("AI portal transfer failed",ex);return false;
+        }
+        try{net.minecraftforge.fml.common.FMLCommonHandler.instance().firePlayerChangedDimensionEvent(replacement,sourceDim,dim);}
+        catch(RuntimeException|LinkageError ex){AutomataMod.LOGGER.warn("AI dimension notification failed",ex);}
+        AutomataMod.LOGGER.info("AI {} used portal from {} to {}",old.getName(),sourceDim,dim);return true;
     }
     private void activate(MinecraftServer server,WorldServer world,SurvivorPlayer bot)throws CommandException{activate(server,world,bot,true);}
     private void activate(MinecraftServer server,WorldServer world,SurvivorPlayer bot,boolean allowChoice)throws CommandException{
@@ -788,7 +830,7 @@ public final class SurvivorService extends CommandBase {
             MinecraftServer server = bot.getServer();
             if (server == null) continue;
             if (!bot.isEntityAlive() || com.x4yi.automata.compat.ManhuntCompat.isParasite(bot) || server.getPlayerList().getPlayerByUsername(bot.getName()) != null) { if(!bot.isEntityAlive()||com.x4yi.automata.compat.ManhuntCompat.isParasite(bot))SurvivorRoster.get((WorldServer)bot.world).forget(key(bot.getName()));else SurvivorRoster.get((WorldServer)bot.world).park(key(bot.getName()),bot);population.lost(bot.getName(),!bot.isEntityAlive());remove(server, bot); continue; }
-            try { bot.setStressed(stressed || (System.nanoTime()-start)>4_000_000L); bot.drive(); if(bot.isEntityAlive()&&Math.floorMod(ticks+Math.floorMod(bot.getUniqueID().hashCode(),1200),1200)==0)SurvivorRoster.get((WorldServer)bot.world).park(key(bot.getName()),bot); } catch (RuntimeException | LinkageError e) {
+            try { bot.setStressed(stressed || (System.nanoTime()-start)>4_000_000L); bot.drive(); if(bot.isEntityAlive()&&advanceJourney(bot))continue; if(bot.isEntityAlive()&&Math.floorMod(ticks+Math.floorMod(bot.getUniqueID().hashCode(),1200),1200)==0)SurvivorRoster.get((WorldServer)bot.world).park(key(bot.getName()),bot); } catch (RuntimeException | LinkageError e) {
                 AutomataMod.LOGGER.error("Manhunt AI disabled after error: " + bot.getName(), e);
                 population.lost(bot.getName(),false);remove(server, bot);
             }
