@@ -471,13 +471,47 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         return false;
     }
     private final java.util.LinkedHashMap<Integer,Integer> failedLoot=new java.util.LinkedHashMap<>();
+    private int nextInventoryCleanup;
+    private boolean freeInventorySlot(){
+        if(age<nextInventoryCleanup||target!=null||stressed||dangerousHere()||isHandActive())return false;
+        nextInventoryCleanup=age+100;
+        for(int i=0;i<36;i++)if(inventory.getStackInSlot(i).isEmpty())return true;
+        int chosen=-1,score=-1;
+        for(int i=0;i<36;i++){
+            ItemStack stack=inventory.getStackInSlot(i);
+            if(stack.isEmpty()||stack.getItem().getRegistryName()==null)continue;
+            int total=0;
+            for(int j=0;j<36;j++){ItemStack other=inventory.getStackInSlot(j);if(!other.isEmpty()&&ItemStack.areItemsEqual(stack,other))total+=other.getCount();}
+            boolean protectedStack=work.wantsIngredient(stack)||SurvivorSeason.useful(stack)||SurvivorWeapons.isGun(stack)||SurvivorWeapons.isAmmo(stack)
+                ||buildItem!=null&&buildItem.equals(stack.getItem().getRegistryName());
+            int value=SurvivorInventoryPolicy.discardScore(stack.getItem().getRegistryName().toString(),stack.getCount(),total,protectedStack,stack.hasTagCompound());
+            if(value>score){score=value;chosen=i;}
+        }
+        if(chosen<0)return false;
+        int previous=inventory.currentItem,slot=equipInventorySlot(chosen);
+        var dropped=dropItem(true); // ordinary Forge toss event, not direct inventory deletion
+        if(chosen>=9){
+            ItemStack replacement=inventory.getStackInSlot(slot);
+            inventory.setInventorySlotContents(slot,inventory.getStackInSlot(chosen));
+            inventory.setInventorySlotContents(chosen,replacement);
+        }
+        inventory.currentItem=previous;inventory.markDirty();
+        gunSlot=SurvivorWeapons.loadedGun(this);bowSlot=findBow();foodSlot=findFood();
+        if(dropped!=null){
+            dropped.setPickupDelay(200);failedLoot.put(dropped.getEntityId(),age+1200);
+            while(failedLoot.size()>32)failedLoot.remove(failedLoot.keySet().iterator().next());
+            return true;
+        }
+        return false;
+    }
     private void scanLoot() {
         loot=null; double distance=144; int checked=0;
         for(net.minecraft.entity.item.EntityItem item:world.getEntitiesWithinAABB(net.minecraft.entity.item.EntityItem.class,getEntityBoundingBox().grow(12))) {
             if(++checked>48) break;
             if(item.isDead || item.getItem().isEmpty() || item.cannotPickup() || item.getOwner()!=null) continue;
             ItemStack stack=item.getItem();
-            if(!wantsLoot(stack)||!canAcceptLoot(stack)||failedLoot.getOrDefault(item.getEntityId(),0)>age)continue;
+            if(!wantsLoot(stack)||failedLoot.getOrDefault(item.getEntityId(),0)>age)continue;
+            if(!canAcceptLoot(stack)&&(!freeInventorySlot()||!canAcceptLoot(stack)))continue;
             double d=getDistanceSq(item);
             if(d<distance && canEntityBeSeen(item)) {loot=item;distance=d;}
         }
@@ -737,6 +771,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
             nextScan=age+SurvivorBrain.scanInterval(target!=null || age<alertUntil,stressed);
         }
         if(age>=nextHazardScan) {nextHazardScan=age+(stressed?12:target!=null?3:8);scanHazards();}
+        if(target==null&&!stressed&&age%100==0&&autonomousEnabled())freeInventorySlot();
         if(target==null && !stressed && age>=nextLootScan) {nextLootScan=age+40;scanLoot();}
         if(loot!=null && (loot.isDead || loot.cannotPickup() || !canAcceptLoot(loot.getItem()) || getDistanceSq(loot)>144)) loot=null;
         if(target==null)closeEnemies=0;

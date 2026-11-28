@@ -37,6 +37,12 @@ final class SurvivorResourceCatalogue {
         block(Blocks.NETHERRACK,Blocks.NETHERRACK,1,-1);
         block(Blocks.SOUL_SAND,Blocks.SOUL_SAND,0,-1);
         block(Blocks.END_STONE,Blocks.END_STONE,1,1);
+        block(Blocks.HAY_BLOCK,Blocks.HAY_BLOCK,0,0);
+        block(Blocks.CACTUS,Blocks.CACTUS,0,0);
+        block(Blocks.PUMPKIN,Blocks.PUMPKIN,0,0);
+        register(Items.MELON,Blocks.MELON_BLOCK,-1,0,0);
+        block(Blocks.BROWN_MUSHROOM,Blocks.BROWN_MUSHROOM,0,ANY);
+        block(Blocks.RED_MUSHROOM,Blocks.RED_MUSHROOM,0,ANY);
         block(Blocks.LOG,Blocks.LOG,0,0);
         block(Blocks.LOG2,Blocks.LOG2,0,0);
         block(Blocks.PLANKS,Blocks.PLANKS,0,0);

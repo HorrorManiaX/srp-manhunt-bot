@@ -173,7 +173,7 @@ final class SurvivorWork {
     private boolean matches(BlockPos p,SurvivorProgression.Task kind){
         if(!world().isBlockLoaded(p)||!inRange(p))return false;
         var block=world().getBlockState(p).getBlock();
-        if(requestedOre!=null)return block==requestedOre;
+        if(requestedOre!=null)return block==requestedOre&&(requestedMeta<0||block.damageDropped(world().getBlockState(p))==requestedMeta);
         return kind==SurvivorProgression.Task.WOOD?(block==Blocks.LOG||block==Blocks.LOG2||block==Blocks.PLANKS):
             kind==SurvivorProgression.Task.STONE?(block==Blocks.STONE||block==Blocks.COBBLESTONE):false;
     }
@@ -328,6 +328,12 @@ final class SurvivorWork {
         acquisition=String.valueOf(item.getRegistryName());
         if(item==Item.getItemFromBlock(Blocks.LOG)||item==Item.getItemFromBlock(Blocks.LOG2)||item==Item.getItemFromBlock(Blocks.PLANKS)){
             if(item==Item.getItemFromBlock(Blocks.PLANKS)&&SurvivorCrafting.craftOutput(bot,item,need.getMetadata()==32767?-1:need.getMetadata(),false))return true;
+            if(need.getMetadata()!=32767){
+                int meta=need.getMetadata();
+                if(item==Item.getItemFromBlock(Blocks.PLANKS)&&meta>=0&&meta<=5)return mineOre(meta<4?Blocks.LOG:Blocks.LOG2,meta%4);
+                if(item==Item.getItemFromBlock(Blocks.LOG))return mineOre(Blocks.LOG,meta%4);
+                if(item==Item.getItemFromBlock(Blocks.LOG2))return mineOre(Blocks.LOG2,meta%4);
+            }
             if(task!=SurvivorProgression.Task.WOOD||requestedOre!=null){clear();requestedOre=null;task=SurvivorProgression.Task.WOOD;}
             return findResource();
         }
@@ -349,6 +355,9 @@ final class SurvivorWork {
         if(item==Items.ARROW&&SurvivorCrafting.craftOutput(bot,item,false))return true;
         if(SurvivorGatherTask.supported(need))return gather.plan(need,age);
         if(item==Items.FLINT)return mineOre(Blocks.GRAVEL);
+        if(item==Items.WHEAT_SEEDS)return mineOre(Blocks.TALLGRASS,1);
+        if(item==Items.REEDS)return mineOre(Blocks.REEDS);
+        if(item==Items.NETHER_WART)return mineOre(Blocks.NETHER_WART);
         if(item==Items.FLINT_AND_STEEL){if(craft(item,false))return true;if(!has(Items.FLINT))return acquire(new ItemStack(Items.FLINT),depth+1,chain);if(!has(Items.IRON_INGOT))return industrialStep(true);return false;}
         if(item==Item.getItemFromBlock(Blocks.TORCH)){if(craft(item,false))return true;if(!has(Items.STICK))return acquire(new ItemStack(Items.STICK),depth+1,chain);if(!has(Items.COAL))return acquire(new ItemStack(Items.COAL),depth+1,chain);return false;}
         if(item==Items.ENDER_EYE){if(craft(item,false))return true;if(!has(Items.BLAZE_POWDER)&&has(Items.BLAZE_ROD))return craft(Items.BLAZE_POWDER,false);acquisition="hunt enderman or collect blaze rods";return gather.plan(new ItemStack(has(Items.BLAZE_POWDER,Items.BLAZE_ROD)?Items.ENDER_PEARL:Items.BLAZE_ROD),age);}
@@ -390,7 +399,7 @@ final class SurvivorWork {
             if(source.tier()>=3&&!has(Items.IRON_PICKAXE,Items.DIAMOND_PICKAXE))return industrialStep();
             if(source.tier()>=2&&!has(Items.STONE_PICKAXE,Items.IRON_PICKAXE,Items.DIAMOND_PICKAXE))return false;
             if(source.tier()>=1&&!has(Items.WOODEN_PICKAXE,Items.STONE_PICKAXE,Items.IRON_PICKAXE,Items.DIAMOND_PICKAXE))return false;
-            if(mineOre(source.block()))return true;
+            if(mineOre(source.block(),source.meta()))return true;
             catalogueSource++;return false;
         }
         if(!SurvivorCrafting.recipesFor(item).isEmpty()){
@@ -434,8 +443,10 @@ final class SurvivorWork {
         if(!has(ore))return mineOre(Blocks.IRON_ORE);
         return bot.furnaceBusy()||bot.smelt(ore.getRegistryName());
     }
-    private boolean mineOre(net.minecraft.block.Block ore){
-        if(requestedOre!=ore){clear();requestedOre=ore;}
+    private int requestedMeta=-1;
+    private boolean mineOre(net.minecraft.block.Block ore){return mineOre(ore,-1);}
+    private boolean mineOre(net.minecraft.block.Block ore,int meta){
+        if(requestedOre!=ore||requestedMeta!=meta){clear();requestedOre=ore;requestedMeta=meta;}
         task=SurvivorProgression.Task.STONE;return findResource();
     }
     boolean act(){
