@@ -25,7 +25,8 @@ final class SurvivorExitPortal {
         for(var e:plan.entrySet()){if(!permittedEmpty(world,e.getKey()))return false;old.put(e.getKey(),world.getBlockState(e.getKey()));}
         try{
             for(var e:plan.entrySet())if(!world.setBlockState(e.getKey(),e.getValue(),2))throw new IllegalStateException("portal placement rejected");
-            if(ignite!=null&&!Blocks.PORTAL.trySpawnPortal(world,ignite))throw new IllegalStateException("portal frame rejected");
+            if(ignite!=null){for(var o:SurvivorPortalPolicy.interior()){BlockPos q=ignite.add(o.x(),o.y(),o.z());if(!permittedEmpty(world,q))throw new IllegalStateException("portal interior obstructed");old.put(q,world.getBlockState(q));}
+                if(!Blocks.PORTAL.trySpawnPortal(world,ignite))throw new IllegalStateException("portal frame rejected");}
             return true;
         }catch(RuntimeException|LinkageError ex){
             for(var e:old.entrySet())world.setBlockState(e.getKey(),e.getValue(),2);

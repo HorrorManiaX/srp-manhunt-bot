@@ -1,0 +1,20 @@
+# AltoClef / Automatone compatibility and port coverage
+
+Source baselines: AltoClef 0.4.0 (Minecraft 1.18.2, 337 Java files), Automatone 0.8.0 (Minecraft 1.20.2, 306 Java files). Target: server-only Minecraft 1.12.2 / Cleanroom, Java 25. The original Fabric projects are not drop-in libraries. This is an adapted implementation, not a complete class-by-class port.
+
+| Source subsystem | Target implementation | Scope / outstanding |
+|---|---|---|
+| Automatone FakeServerPlayerEntity and ServerPlayerController | SurvivorPlayer, SurvivorWork, SurvivorPermissions | server body, ordinary item interactions, Forge event and claim checks; actual server validation needed |
+| Automatone pathing, MineProcess, ExploreProcess | SurvivorRouteSearch, SurvivorServerNavigation, SurvivorWork | bounded A*, loaded snapshots, walk/jump/climb, block break, bridges, pillar, resource scanning; full swimming, long parkour and all movement variants not equivalent |
+| Automatone BuilderProcess | SurvivorPlayer, SurvivorPortalConstruction, SurvivorArena, SurvivorBossQuest | task-specific building; generic schematic builder and BackfillProcess not ported |
+| Automatone FarmProcess / AltoClef CollectCropTask | SurvivorFarm, SurvivorFood | mature wheat, carrot, potato, beetroot and replanting; not a generic farm area manager |
+| AltoClef tasksystem / ResourceTask / MineAndCollectTask / recipe tasks | SurvivorTaskChain, SurvivorTechnology, SurvivorCrafting, SurvivorWork | inventory prerequisites, craft, smelt, mine and gather; not all catalogue recipes or container/task APIs |
+| AltoClef food and survival | SurvivorFood, SurvivorFarm, SurvivorPlayer | food, hunting, crops, real water-bucket rescue; no full MLG cone solver |
+| AltoClef Nether portal / stronghold / dragon tasks | SurvivorJourney, SurvivorPortalConstruction, SurvivorExitPortal, SurvivorStrongholdSearch, SurvivorBossQuest | physical portal, paired destination, observed eye triangulation, frame fill, boss action logic, egg; no full bed speedrun strategy or verified complete run |
+| Modern-only content | not applicable | piglin bartering, netherite, deepslate, amethyst, modern smithing and other post-1.12.2 mechanics require new content or replacement tasks |
+| Client/UI/chat command modules | not included | server-only by design; client Baritone API and Fabric mixins not compatible |
+| SRP Manhunt | existing Cotesia, Clans, OverLast, Modular Warfare adapters, full NBT checkpoints | live modpack integration and performance not verified in CI |
+
+Build regression tests cover pure algorithms and compile Java sources, not real gameplay. Do not represent the result as complete or as verified full season completion until an actual server test demonstrates mining, crafting, persistence, portal travel, boss loot, OverLast activation and all required wave participation.
+
+Portal generation may create a vanilla-style counterpart only in a permitted empty destination after real portal contact. Config manhunt-ai.cfg navigation.generatePortalDestination controls this. Generation is bounded by one chunk-load attempt per 20 server ticks shared with ordinary chunk loading. Existing navigation.generateNewChunks values are preserved; new config defaults to true for autonomous exploration.

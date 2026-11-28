@@ -68,6 +68,11 @@ final class SurvivorWork {
     private final java.util.LinkedHashMap<BlockPos,Integer> failedTargets=new java.util.LinkedHashMap<>();
     private static final int SCAN_SIZE=SurvivorExplorationPolicy.SCAN_SIZE+SurvivorExplorationPolicy.RESOURCE_SCAN_SIZE;
     private boolean inRange(BlockPos p){return p.distanceSq(bot.getPosition())<=128*128;}
+    boolean wantsIngredient(ItemStack stack){
+        if(stack.isEmpty())return false;
+        for(ItemStack need:new ItemStack[]{technology.missingResource(),bot.seasonMissingResource(),bot.journey().supplyNeed()})if(!need.isEmpty()&&need.getItem()==stack.getItem()&&(need.getMetadata()==32767||need.getMetadata()==stack.getMetadata()))return true;
+        return false;
+    }
     String searchStatus(){return searchStatus+" | acquisition="+acquisition+" | tasks="+taskChain.status()+" | wood seen="+woodSeen+" denied="+woodDenied+" unreachable="+woodUnreachable+(target==null?"":" target="+target+" progress="+Math.round(progress*100)+"%");}
     private void reject(BlockPos p){if(p==null)return;failedTargets.put(p.toImmutable(),age+2400);while(failedTargets.size()>64)failedTargets.remove(failedTargets.keySet().iterator().next());}
     private boolean rejected(BlockPos p){return failedTargets.getOrDefault(p,0)>age;}
