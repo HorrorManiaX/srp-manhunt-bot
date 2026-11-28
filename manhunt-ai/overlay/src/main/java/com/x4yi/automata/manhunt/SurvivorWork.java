@@ -245,6 +245,8 @@ final class SurvivorWork {
         if(target!=null && (age>=deadline||!matches(target,task))){if(age>=deadline)reject(target);clear();}
         if(target!=null)return;
         if(age<nextPlan)return;nextPlan=age+10;
+        ItemStack journeyNeed=bot.journey().supplyNeed();
+        if(!journeyNeed.isEmpty()&&acquire(journeyNeed))return;
         if(expedition!=null&&findResource())return;
         if(world().provider.getDimension()==-1&&count(Item.getItemFromBlock(Blocks.SOUL_SAND))<4){if(mineOre(Blocks.SOUL_SAND))return;}
         if(bot.seasonWork(age))return;
@@ -291,6 +293,8 @@ final class SurvivorWork {
             return findResource();
         }
         if(item==Items.COAL)return mineOre(Blocks.COAL_ORE);
+        if(item==Items.FLINT)return mineOre(Blocks.GRAVEL);
+        if(item==Items.FLINT_AND_STEEL)return craft(item,false);
         if(item==Items.DIAMOND||item==Items.REDSTONE||item==Item.getItemFromBlock(Blocks.OBSIDIAN)){
             if(item==Item.getItemFromBlock(Blocks.OBSIDIAN)&&!has(Items.DIAMOND_PICKAXE)){
                 if(count(Items.DIAMOND)>=3){if(count(Items.STICK)<2)return craft(Items.STICK,false);if(ensureBench())craft(Items.DIAMOND_PICKAXE,true);return true;}
