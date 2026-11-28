@@ -72,6 +72,8 @@ jobs:
           java -cp /tmp/manhunt-ai-test com.x4yi.automata.manhunt.FarmPolicySelfTest
           javac -encoding UTF-8 -cp /tmp/manhunt-ai-test -d /tmp/manhunt-ai-test manhunt-ai/overlay/src/main/java/com/x4yi/automata/manhunt/SurvivorGoalOrder.java manhunt-ai/tests/GoalOrderSelfTest.java
           java -cp /tmp/manhunt-ai-test com.x4yi.automata.manhunt.GoalOrderSelfTest
+          javac -encoding UTF-8 -cp /tmp/manhunt-ai-test -d /tmp/manhunt-ai-test manhunt-ai/overlay/src/main/java/com/x4yi/automata/manhunt/SurvivorChunkExplorePolicy.java manhunt-ai/tests/ChunkExploreSelfTest.java
+          java -cp /tmp/manhunt-ai-test com.x4yi.automata.manhunt.ChunkExploreSelfTest
       - name: Build and test
         working-directory: automata-upstream
         run: bash gradlew build --no-daemon

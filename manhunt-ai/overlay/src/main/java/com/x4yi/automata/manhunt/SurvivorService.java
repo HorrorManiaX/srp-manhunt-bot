@@ -264,7 +264,7 @@ public final class SurvivorService extends CommandBase {
         for(SurvivorPlayer bot:bots.values()) if(bot.world==event.getWorld() && bot.getDistanceSqToCenter(pos)<=144) bot.explosionAlert(pos);
     }
     @Override public String getName() { return "manhuntai"; }
-    @Override public String getUsage(ICommandSender sender) { return "/manhuntai spawn <name> | reinforce | population <on|off|0..6> | list | progress <name> | population status | park <name> | resume <name> [x y z] | parked | pause | remove <name> | clear | furnace <name> | smelt <name> <item-id> | vehicle <name> <recipe-id> | preparearena <name> <x> <y> <z> | arena <x> <y> <z> | goal <name> <item-id|clear> | goto <name> <x> <y> <z> | follow <name> <player> | nav <name> <block|xz|y|near|adjacent|two|away|direction|axis|any> <args> | farm <name> <radius> <x> <y> <z> [fertilize] | orderclear <name> | backfill <name> <on|off> | chest <name> <take|store> <x> <y> <z> <item-id> <meta> <count> | collect <name> <item-id> <meta|32767> <count> | collect <name> clear | shape <name> <fill|shell|walls> <block-id> <meta> <x> <y> <z> <width> <height> <length> | schematic <name> <file.schematic|file.schem> <x> <y> <z> | schematic <name> <pause|resume|clear> | journey <name> <-1|0|1> | industry <name> <on|off> | auto <name> <on|off> | fortify <name> | squadbuild <name> | lava <name> <x> <y> <z> | defense <name> <x> <y> <z> <ammo-id> <side> | defense <name> clear | supply <name> | craft <name> <recipe-id> | place <name> <x> <y> <z> [item-id]"; }
+    @Override public String getUsage(ICommandSender sender) { return "/manhuntai spawn <name> | reinforce | population <on|off|0..6> | list | progress <name> | population status | park <name> | resume <name> [x y z] | parked | pause | remove <name> | clear | furnace <name> | smelt <name> <item-id> | vehicle <name> <recipe-id> | preparearena <name> <x> <y> <z> | arena <x> <y> <z> | goal <name> <item-id|clear> | goto <name> <x> <y> <z> | follow <name> <player> | nav <name> <block|xz|y|near|adjacent|two|away|direction|axis|any> <args> | farm <name> <radius> <x> <y> <z> [fertilize] | explore <name> <radiusChunks> <x> <z> [filter.json] [invert] | orderclear <name> | backfill <name> <on|off> | chest <name> <take|store> <x> <y> <z> <item-id> <meta> <count> | collect <name> <item-id> <meta|32767> <count> | collect <name> clear | shape <name> <fill|shell|walls> <block-id> <meta> <x> <y> <z> <width> <height> <length> | schematic <name> <file.schematic|file.schem> <x> <y> <z> | schematic <name> <pause|resume|clear> | journey <name> <-1|0|1> | industry <name> <on|off> | auto <name> <on|off> | fortify <name> | squadbuild <name> | lava <name> <x> <y> <z> | defense <name> <x> <y> <z> <ammo-id> <side> | defense <name> clear | supply <name> | craft <name> <recipe-id> | place <name> <x> <y> <z> [item-id]"; }
     @Override public int getRequiredPermissionLevel() { return 2; }
     @Override public void execute(MinecraftServer server, ICommandSender sender, String[] args) throws CommandException {
         if(args.length==1&&args[0].equals("rosterjson")){
@@ -391,6 +391,13 @@ public final class SurvivorService extends CommandBase {
             SurvivorPlayer bot=bots.get(key(args[1]));if(bot==null)throw new CommandException("AI survivor not found");
             if(!args[2].equals("on")&&!args[2].equals("off"))throw new CommandException(getUsage(sender));
             bot.backfill(args[2].equals("on"));sender.sendMessage(new TextComponentString("Backfill "+args[2]));return;
+        }
+        if(args.length>=5&&args.length<=7&&args[0].equals("explore")){
+            SurvivorPlayer bot=bots.get(key(args[1]));if(bot==null)throw new CommandException("AI survivor not found");
+            if(args.length==7&&!args[6].equals("invert"))throw new CommandException(getUsage(sender));
+            try{bot.orders().explore(new BlockPos(parseInt(args[3],-29999700,29999700),bot.getPosition().getY(),parseInt(args[4],-29999700,29999700)),parseInt(args[2],1,16),args.length>=6?args[5]:null,args.length==7);}
+            catch(java.io.IOException|IllegalArgumentException e){throw new CommandException("Explore rejected: "+e.getMessage());}
+            sender.sendMessage(new TextComponentString(bot.orders().status()));return;
         }
         if(args.length>=4&&args[0].equals("nav")){
             SurvivorPlayer bot=bots.get(key(args[1]));if(bot==null)throw new CommandException("AI survivor not found");
