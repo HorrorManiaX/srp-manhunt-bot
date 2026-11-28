@@ -39,6 +39,12 @@ final class SurvivorResourceCatalogue {
         block(Blocks.END_STONE,Blocks.END_STONE,1,1);
         block(Blocks.HAY_BLOCK,Blocks.HAY_BLOCK,0,0);
         block(Blocks.CACTUS,Blocks.CACTUS,0,0);
+        block(Blocks.SANDSTONE,Blocks.SANDSTONE,1,0);
+        block(Blocks.RED_SANDSTONE,Blocks.RED_SANDSTONE,1,0);
+        block(Blocks.HARDENED_CLAY,Blocks.HARDENED_CLAY,1,0);
+        block(Blocks.STAINED_HARDENED_CLAY,Blocks.STAINED_HARDENED_CLAY,1,0);
+        block(Blocks.NETHER_BRICK,Blocks.NETHER_BRICK,1,-1);
+        block(Blocks.MAGMA,Blocks.MAGMA,1,-1);
         block(Blocks.PUMPKIN,Blocks.PUMPKIN,0,0);
         register(Items.MELON,Blocks.MELON_BLOCK,-1,0,0);
         block(Blocks.BROWN_MUSHROOM,Blocks.BROWN_MUSHROOM,0,ANY);
@@ -52,6 +58,12 @@ final class SurvivorResourceCatalogue {
     static List<Source> sources(ItemStack need,int dim){
         if(need.isEmpty())return List.of();
         if(need.getItem()==Items.DYE&&need.getMetadata()!=4&&need.getMetadata()!=32767)return List.of();
-        return SOURCES.getOrDefault(need.getItem(),List.of()).stream().filter(s->s.dimension()==ANY||s.dimension()==dim).toList();
+        if(need.getItem()==Item.getItemFromBlock(Blocks.STONE)&&need.getMetadata()>=1&&need.getMetadata()<=6)return dim==0?List.of(new Source(Blocks.STONE,need.getMetadata(),1,0)):List.of();
+        return SOURCES.getOrDefault(need.getItem(),List.of()).stream().filter(s->s.dimension()==ANY||s.dimension()==dim).map(s->{
+            if(need.getMetadata()==32767||s.meta()>=0)return s;
+            // For blocks that drop themselves, preserve subtype instead of mining arbitrary variants.
+            if(Item.getItemFromBlock(s.block())==need.getItem())return new Source(s.block(),need.getMetadata(),s.tier(),s.dimension());
+            return s;
+        }).toList();
     }
 }

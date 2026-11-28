@@ -22,6 +22,7 @@ final class SurvivorFurnace {
     private BlockPos station, destination;
     private TileEntityFurnace owned;
     private Item goal;
+    private ItemStack requestedInput=ItemStack.EMPTY, requestedOutput=ItemStack.EMPTY;
     private ItemStack expected=ItemStack.EMPTY;
     private boolean running,ownFuel;
     private ItemStack inserted=ItemStack.EMPTY;
@@ -32,6 +33,8 @@ final class SurvivorFurnace {
         n.setLong("furnacePos",station.toLong());n.setInteger("furnaceDim",bot.world.provider.getDimension());
         n.setBoolean("furnaceRunning",running);n.setBoolean("furnaceOwnFuel",ownFuel);
         if(goal!=null)n.setString("furnaceGoal",goal.getRegistryName().toString());
+        if(!requestedInput.isEmpty())n.setTag("furnaceRequestedInput",requestedInput.writeToNBT(new NBTTagCompound()));
+        if(!requestedOutput.isEmpty())n.setTag("furnaceRequestedOutput",requestedOutput.writeToNBT(new NBTTagCompound()));
         if(!expected.isEmpty())n.setTag("furnaceExpected",expected.writeToNBT(new NBTTagCompound()));
         if(!inserted.isEmpty())n.setTag("furnaceInput",inserted.writeToNBT(new NBTTagCompound()));
     }
@@ -40,6 +43,8 @@ final class SurvivorFurnace {
         station=BlockPos.fromLong(n.getLong("furnacePos"));owned=null;expires=0;nextCheck=0;
         if(n.hasKey("furnaceGoal",8))goal=ForgeRegistries.ITEMS.getValue(new ResourceLocation(n.getString("furnaceGoal")));
         if(goal==Items.AIR)goal=null;
+        requestedInput=new ItemStack(n.getCompoundTag("furnaceRequestedInput"));requestedOutput=new ItemStack(n.getCompoundTag("furnaceRequestedOutput"));
+        if(goal!=null&&requestedInput.isEmpty())requestedInput=new ItemStack(goal,1,32767);
         expected=new ItemStack(n.getCompoundTag("furnaceExpected"));inserted=new ItemStack(n.getCompoundTag("furnaceInput"));
         running=n.getBoolean("furnaceRunning")&&!expected.isEmpty()&&!inserted.isEmpty();ownFuel=n.getBoolean("furnaceOwnFuel");
         if(running||goal!=null)status="restored production";
@@ -53,15 +58,26 @@ final class SurvivorFurnace {
     BlockPos destination(){return destination;}
     boolean request(ResourceLocation id){
         Item item=ForgeRegistries.ITEMS.getValue(id);
-        if(item==null||item==Items.AIR||active())return false;
+        if(item==null||item==Items.AIR)return false;
+        return request(new ItemStack(item,1,32767),ItemStack.EMPTY);
+    }
+    private static boolean matches(ItemStack actual,ItemStack wanted){
+        return !actual.isEmpty()&&!wanted.isEmpty()&&actual.getItem()==wanted.getItem()&&SurvivorSmeltPolicy.metadata(wanted.getMetadata(),actual.getMetadata());
+    }
+    static boolean suitable(ItemStack actual,ItemStack input,ItemStack output){
+        if(!matches(actual,input))return false;
+        ItemStack result=FurnaceRecipes.instance().getSmeltingResult(actual);
+        return !result.isEmpty()&&(output.isEmpty()||matches(result,output));
+    }
+    boolean request(ItemStack input,ItemStack output){
+        if(input.isEmpty()||active())return false;
         boolean valid=false;
         for(int i=0;i<36;i++){
-            ItemStack s=bot.inventory.getStackInSlot(i);
-            if(!s.isEmpty()&&s.getItem()==item&&!FurnaceRecipes.instance().getSmeltingResult(s).isEmpty()){valid=true;break;}
+            if(suitable(bot.inventory.getStackInSlot(i),input,output)){valid=true;break;}
         }
         if(!valid)return false;
         if(!validStation()){boolean carried=false;for(int i=0;i<36;i++)if(bot.inventory.getStackInSlot(i).getItem()==Item.getItemFromBlock(Blocks.FURNACE)){carried=true;break;}if(!carried)return false;}
-        goal=item;expires=0;status="queued";return true;
+        goal=input.getItem();requestedInput=input.copy();requestedInput.setCount(1);requestedOutput=output.copy();expires=0;status="queued";return true;
     }
     void placed(BlockPos pos){
         if(validStation())return;
@@ -83,7 +99,7 @@ final class SurvivorFurnace {
         return (item==Items.COAL||item==Item.getItemFromBlock(Blocks.LOG)||item==Item.getItemFromBlock(Blocks.LOG2)||item==Item.getItemFromBlock(Blocks.PLANKS))&&TileEntityFurnace.getItemBurnTime(s)>=200;
     }
     private boolean emptyStation(){ItemStack fuel=owned.getStackInSlot(1);return owned.getStackInSlot(0).isEmpty()&&owned.getStackInSlot(2).isEmpty()&&(fuel.isEmpty()||(ownFuel&&usableFuel(fuel)&&fuel.getCount()==1));}
-    private void stop(String reason){goal=null;running=false;expected=ItemStack.EMPTY;inserted=ItemStack.EMPTY;destination=null;status=reason;}
+    private void stop(String reason){goal=null;requestedInput=ItemStack.EMPTY;requestedOutput=ItemStack.EMPTY;running=false;expected=ItemStack.EMPTY;inserted=ItemStack.EMPTY;destination=null;status=reason;}
     private BlockPos adjacent(BlockPos p){
         BlockPos best=null;double d=Double.MAX_VALUE;
         for(EnumFacing face:EnumFacing.HORIZONTALS){
@@ -141,13 +157,14 @@ final class SurvivorFurnace {
         if(!emptyStation()){status="station not empty";return;}
         int input=-1,fuel=-1;
         for(int i=0;i<36;i++){
+            if(suitable(bot.inventory.getStackInSlot(i),requestedInput,requestedOutput)){input=i;break;}
+        }
+        for(int i=0;i<36;i++){
             ItemStack s=bot.inventory.getStackInSlot(i);
-            if(s.isEmpty())continue;
-            if(input<0&&s.getItem()==goal&&!FurnaceRecipes.instance().getSmeltingResult(s).isEmpty())input=i;
-            if(usableFuel(s)&&(fuel<0||s.getItem()==Items.COAL&&bot.inventory.getStackInSlot(fuel).getItem()!=Items.COAL))fuel=i;
+            if(usableFuel(s)&&SurvivorSmeltPolicy.fuelAvailable(i==input,s.getCount())&&(fuel<0||s.getItem()==Items.COAL&&bot.inventory.getStackInSlot(fuel).getItem()!=Items.COAL))fuel=i;
         }
         boolean needFuel=owned.getField(0)<200&&owned.getStackInSlot(1).isEmpty();
-        if(input<0||(needFuel&&(fuel<0||input==fuel))){status="needs input and fuel";return;}
+        if(input<0||(needFuel&&fuel<0)){status="needs matching input and fuel";return;}
         ItemStack source=bot.inventory.getStackInSlot(input);
         expected=FurnaceRecipes.instance().getSmeltingResult(source).copy();
         inserted=source.copy();inserted.setCount(1);

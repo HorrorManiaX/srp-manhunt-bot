@@ -369,7 +369,7 @@ final class SurvivorWork {
             if(task!=SurvivorProgression.Task.WOOD||requestedOre!=null){clear();requestedOre=null;task=SurvivorProgression.Task.WOOD;}
             return findResource();
         }
-        if(item==Items.COAL){if(!stock().pickaxe())return false;return mineOre(Blocks.COAL_ORE);}
+        if(item==Items.COAL&&need.getMetadata()!=1){if(!stock().pickaxe())return false;return mineOre(Blocks.COAL_ORE);}
         if(item==Item.getItemFromBlock(Blocks.WOOL)){
             if(SurvivorCrafting.craftOutput(bot,item,need.getMetadata()==32767?-1:need.getMetadata(),false))return true;
             if(!has(Items.SHEARS)){if(count(Items.IRON_INGOT)<2)return industrialStep(true);return craft(Items.SHEARS,false);}
@@ -406,11 +406,16 @@ final class SurvivorWork {
             ItemStack output=entry.getValue(),input=entry.getKey();
             if(output.isEmpty()||output.getItem()!=item||(need.getMetadata()!=32767&&output.getMetadata()!=need.getMetadata()))continue;
             var block=net.minecraft.block.Block.getBlockFromItem(input.getItem());
-            if(block!=Blocks.IRON_ORE&&block!=Blocks.GOLD_ORE&&block!=Blocks.SAND&&block!=Blocks.COBBLESTONE&&block!=Blocks.LOG&&block!=Blocks.LOG2)continue;
-            if(!has(input.getItem())){
+            Item raw=input.getItem();
+            if(block!=Blocks.IRON_ORE&&block!=Blocks.GOLD_ORE&&block!=Blocks.SAND&&block!=Blocks.COBBLESTONE&&block!=Blocks.LOG&&block!=Blocks.LOG2&&block!=Blocks.CACTUS&&block!=Blocks.CLAY&&block!=Blocks.STONE&&block!=Blocks.NETHERRACK
+                &&raw!=Items.CLAY_BALL&&raw!=Items.BEEF&&raw!=Items.PORKCHOP&&raw!=Items.CHICKEN&&raw!=Items.MUTTON&&raw!=Items.RABBIT&&raw!=Items.POTATO)continue;
+            boolean available=false;
+            for(int i=0;i<36;i++)if(SurvivorFurnace.suitable(bot.inventory.getStackInSlot(i),input,need)){available=true;break;}
+            if(!available){
                 if(block==Blocks.GOLD_ORE&&!has(Items.IRON_PICKAXE,Items.DIAMOND_PICKAXE))return industrialStep();
                 if(block==Blocks.IRON_ORE&&!has(Items.STONE_PICKAXE,Items.IRON_PICKAXE,Items.DIAMOND_PICKAXE))return false;
-                return mineOre(block);
+                if(acquire(input,depth+1,new java.util.HashSet<>(chain)))return true;
+                continue;
             }
             if(bot.furnaceBusy())return true;
             if(!bot.hasFurnaceStation()){
@@ -423,7 +428,7 @@ final class SurvivorWork {
             }
             boolean fuel=false;for(int i=0;i<36;i++)if(SurvivorFurnace.usableFuel(bot.inventory.getStackInSlot(i))){fuel=true;break;}
             if(!fuel){if(!stock().pickaxe())return false;return mineOre(Blocks.COAL_ORE);}
-            return bot.smelt(input.getItem().getRegistryName());
+            return bot.smelt(input,need);
         }
         var sources=SurvivorResourceCatalogue.sources(need,world().provider.getDimension());
         if(!sources.isEmpty()){

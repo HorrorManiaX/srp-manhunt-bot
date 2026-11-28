@@ -344,6 +344,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
     void industry(boolean enabled){work.industry(enabled);invalidateRoute();}
     boolean industryEnabled(){return work.industryEnabled();}
     boolean smelt(net.minecraft.util.ResourceLocation id){return furnace.request(id);}
+    boolean smelt(ItemStack input,ItemStack output){return furnace.request(input,output);}
     boolean furnaceStation(){return buildGoal==null&&furnace.queueStation();}
     void autonomous(boolean enable){work.enabled(enable);invalidateRoute();}
     boolean techGoal(net.minecraft.util.ResourceLocation id){return work.goal(id);}

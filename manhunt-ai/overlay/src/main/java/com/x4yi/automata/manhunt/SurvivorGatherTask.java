@@ -39,14 +39,17 @@ final class SurvivorGatherTask {
     static boolean supported(ItemStack stack){
         if(stack.isEmpty())return false;
         Item i=stack.getItem();
-        return i==WOOL||i==Items.MILK_BUCKET||i==Items.EGG||i==Items.MAGMA_CREAM||i==Items.RABBIT_HIDE||i==Items.RABBIT||i==Items.WATER_BUCKET||i==Items.LAVA_BUCKET||i==Items.ENDER_PEARL||i==Items.BLAZE_ROD||i==Items.BONE||i==Items.ARROW||i==Items.STRING||i==Items.SPIDER_EYE||i==Items.GUNPOWDER||i==Items.ROTTEN_FLESH||i==Items.SLIME_BALL||i==Items.LEATHER||i==Items.FEATHER||i==Items.BEEF||i==Items.PORKCHOP||i==Items.CHICKEN||i==Items.MUTTON||i==Items.SKULL&&stack.getMetadata()==1;
+        return i==WOOL||i==Items.MILK_BUCKET||i==Items.EGG||i==Items.MAGMA_CREAM||i==Items.RABBIT_HIDE||i==Items.RABBIT||i==Items.RABBIT_FOOT||i==Items.GHAST_TEAR||i==Items.SHULKER_SHELL||i==Items.PRISMARINE_SHARD||i==Items.PRISMARINE_CRYSTALS||i==Items.WATER_BUCKET||i==Items.LAVA_BUCKET||i==Items.ENDER_PEARL||i==Items.BLAZE_ROD||i==Items.BONE||i==Items.ARROW||i==Items.STRING||i==Items.SPIDER_EYE||i==Items.GUNPOWDER||i==Items.ROTTEN_FLESH||i==Items.SLIME_BALL||i==Items.LEATHER||i==Items.FEATHER||i==Items.BEEF||i==Items.PORKCHOP||i==Items.CHICKEN||i==Items.MUTTON||i==Items.SKULL&&stack.getMetadata()==1;
     }
     private boolean matches(EntityLivingBase e){
         if(wanted==WOOL)return e instanceof EntitySheep sheep&&!sheep.getSheared()&&(meta==32767||sheep.getFleeceColor().getMetadata()==meta);
         if(wanted==Items.MILK_BUCKET)return e.getClass()==EntityCow.class;
         if(wanted==Items.EGG)return e.getClass()==EntityChicken.class;
         if(wanted==Items.MAGMA_CREAM)return e instanceof EntityMagmaCube;
-        if(wanted==Items.RABBIT_HIDE||wanted==Items.RABBIT)return e.getClass()==EntityRabbit.class;
+        if(wanted==Items.RABBIT_HIDE||wanted==Items.RABBIT||wanted==Items.RABBIT_FOOT)return e.getClass()==EntityRabbit.class;
+        if(wanted==Items.GHAST_TEAR)return e instanceof EntityGhast;
+        if(wanted==Items.SHULKER_SHELL)return e instanceof EntityShulker;
+        if(wanted==Items.PRISMARINE_SHARD||wanted==Items.PRISMARINE_CRYSTALS)return e instanceof EntityGuardian;
         if(wanted==Items.ENDER_PEARL)return e instanceof EntityEnderman;
         if(wanted==Items.BLAZE_ROD)return e instanceof EntityBlaze;
         if(wanted==Items.BONE)return e instanceof AbstractSkeleton;
