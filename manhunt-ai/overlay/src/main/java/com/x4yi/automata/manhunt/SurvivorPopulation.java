@@ -59,6 +59,7 @@ final class SurvivorPopulation {
         if(!SurvivorPopulationPolicy.mayJoin(enabled,stressed,service.activeCount(),target,tick,nextJoin)){status=!enabled?"disabled":stressed?"server load":service.activeCount()>=target?"full":"waiting";return;}
         WorldServer world=server.getWorld(0);
         if(world==null){status="overworld unavailable";nextJoin=tick+200;return;}
+        for(WorldServer loaded:server.worlds)if(loaded!=null)SurvivorRoster.get(loaded);
         status="no eligible candidate";
         // Exactly one candidate attempt per pass. Restore only loaded snapshots.
         for(int attempt=0;attempt<NAMES.length;attempt++){
@@ -67,9 +68,15 @@ final class SurvivorPopulation {
             try{
                 SurvivorRoster roster=SurvivorRoster.get(world);
                 if(roster.contains(k)){
-                    if(service.autoResume(server,world,k,null)){success();return;}
-                    BlockPos fallback=pickSite(world,service);
-                    if(fallback!=null&&service.autoResume(server,world,k,fallback)){camp=fallback;success();return;}
+                    int dim=SurvivorRoster.dimension(roster.snapshot(k));
+                    WorldServer savedWorld=net.minecraftforge.common.DimensionManager.getWorld(dim);
+                    if(savedWorld==null){status="parked "+full+": dimension "+dim+" unavailable";break;}
+                    if(service.autoResume(server,savedWorld,k,null)){success();return;}
+                    // Never relocate a saved traveller into another dimension or away from an unknown portal.
+                    if(dim==0){
+                        BlockPos fallback=pickSite(world,service);
+                        if(fallback!=null&&service.autoResume(server,world,k,fallback)){camp=fallback;success();return;}
+                    }
                     status="parked "+full+": saved site unavailable; no permitted safe fallback";
                     break;
                 }
