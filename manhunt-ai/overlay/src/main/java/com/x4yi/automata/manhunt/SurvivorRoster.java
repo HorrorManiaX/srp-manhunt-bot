@@ -12,12 +12,34 @@ public final class SurvivorRoster extends WorldSavedData {
     private NBTTagCompound parked=new NBTTagCompound(), recruited=new NBTTagCompound();
     public SurvivorRoster(){super(KEY);}
     public SurvivorRoster(String name){super(name);}
-    static SurvivorRoster get(WorldServer world){
+    private NBTTagCompound imported=new NBTTagCompound();
+    private static SurvivorRoster local(WorldServer world){
         var storage=world.getPerWorldStorage();
         SurvivorRoster roster=(SurvivorRoster)storage.getOrLoadData(SurvivorRoster.class,KEY);
         if(roster==null){roster=new SurvivorRoster();storage.setData(KEY,roster);}
         return roster;
     }
+    static SurvivorRoster get(WorldServer world){
+        WorldServer overworld=world.getMinecraftServer().getWorld(0);
+        SurvivorRoster central=local(overworld==null?world:overworld);
+        if(overworld==null||world==overworld)return central;
+        String dim=Integer.toString(world.provider.getDimension());
+        if(!central.imported.getBoolean(dim)){
+            SurvivorRoster previous=local(world);
+            if(previous!=central){
+                for(String k:previous.names()){
+                    NBTTagCompound old=previous.snapshot(k);
+                    if(!old.hasKey("dimension"))old.setInteger("dimension",world.provider.getDimension());
+                    NBTTagCompound current=central.snapshot(k);
+                    if(current==null||old.getLong("checkpoint")>current.getLong("checkpoint"))central.parked.setTag(k,old);
+                }
+                for(String k:previous.recruited.getKeySet())if(previous.recruited(k))central.recruited.setBoolean(k,true);
+            }
+            central.imported.setBoolean(dim,true);central.markDirty();
+        }
+        return central;
+    }
+    static int dimension(NBTTagCompound n){return n.getInteger("dimension");}
     boolean recruited(String key){return recruited.getBoolean(key);}
     void markRecruited(String key){recruited.setBoolean(key,true);markDirty();}
     boolean contains(String key){return parked.hasKey(key,10);}
@@ -72,6 +94,6 @@ public final class SurvivorRoster extends WorldSavedData {
         if(!goal.isEmpty())bot.techGoal(new net.minecraft.util.ResourceLocation(goal));
         bot.journey().load(n);bot.inventory.markDirty();
     }
-    @Override public void readFromNBT(NBTTagCompound n){parked=n.getCompoundTag("parked");recruited=n.getCompoundTag("recruited");}
-    @Override public NBTTagCompound writeToNBT(NBTTagCompound n){n.setTag("parked",parked);n.setTag("recruited",recruited);return n;}
+    @Override public void readFromNBT(NBTTagCompound n){parked=n.getCompoundTag("parked");recruited=n.getCompoundTag("recruited");imported=n.getCompoundTag("imported");}
+    @Override public NBTTagCompound writeToNBT(NBTTagCompound n){n.setTag("parked",parked);n.setTag("recruited",recruited);n.setTag("imported",imported);return n;}
 }
