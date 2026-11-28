@@ -268,7 +268,7 @@ final class SurvivorWork {
         if(age<nextPlan)return;nextPlan=age+(scanOrigin!=null?3:10);
         if(!collectGoal.isEmpty()){
             if(exactCount(collectGoal)>=collectGoal.getCount()){collectGoal=ItemStack.EMPTY;gather.clear();acquisition="collection complete";}
-            else if(age>=nextCatalogue){nextCatalogue=age+10;if(acquire(collectGoal))return;}
+            else if(acquire(collectGoal))return;
         }
         ItemStack schematicNeed=bot.schematic().need();
         if(!schematicNeed.isEmpty()&&acquire(schematicNeed))return;
@@ -323,6 +323,7 @@ final class SurvivorWork {
         if(item==Items.WATER_BUCKET||item==Items.LAVA_BUCKET){
             if(!has(Items.BUCKET)){
                 if(count(Items.IRON_INGOT)<3)return industrialStep(true);
+                if(!stock().bench()&&stock().planks()<4)return false;
                 if(ensureBench())craft(Items.BUCKET,true);
                 return true;
             }
@@ -335,7 +336,7 @@ final class SurvivorWork {
         if(item==Items.ENDER_EYE){if(craft(item,false))return true;if(!has(Items.BLAZE_POWDER)&&has(Items.BLAZE_ROD))return craft(Items.BLAZE_POWDER,false);acquisition="hunt enderman or collect blaze rods";return gather.plan(new ItemStack(has(Items.BLAZE_POWDER,Items.BLAZE_ROD)?Items.ENDER_PEARL:Items.BLAZE_ROD),age);}
         if(item==Items.DIAMOND||item==Items.REDSTONE||item==Item.getItemFromBlock(Blocks.OBSIDIAN)){
             if(item==Item.getItemFromBlock(Blocks.OBSIDIAN)&&!has(Items.DIAMOND_PICKAXE)){
-                if(count(Items.DIAMOND)>=3){if(count(Items.STICK)<2)return craft(Items.STICK,false);if(ensureBench())craft(Items.DIAMOND_PICKAXE,true);return true;}
+                if(count(Items.DIAMOND)>=3){if(count(Items.STICK)<2)return craft(Items.STICK,false);if(!stock().bench()&&stock().planks()<4)return false;if(ensureBench())craft(Items.DIAMOND_PICKAXE,true);return true;}
                 return acquire(new ItemStack(Items.DIAMOND));
             }
             if(!has(Items.IRON_PICKAXE,Items.DIAMOND_PICKAXE))return industrialStep();
@@ -356,11 +357,13 @@ final class SurvivorWork {
             if(!bot.hasFurnaceStation()){
                 Item furnace=Item.getItemFromBlock(Blocks.FURNACE);
                 if(has(furnace))return bot.furnaceStation();
+                if(!stock().pickaxe())return false;
                 if(count(Item.getItemFromBlock(Blocks.COBBLESTONE))<8)return mineOre(Blocks.STONE);
+                if(!stock().bench()&&stock().planks()<4)return false;
                 if(ensureBench())craft(furnace,true);return true;
             }
             boolean fuel=false;for(int i=0;i<36;i++)if(SurvivorFurnace.usableFuel(bot.inventory.getStackInSlot(i))){fuel=true;break;}
-            if(!fuel)return mineOre(Blocks.COAL_ORE);
+            if(!fuel){if(!stock().pickaxe())return false;return mineOre(Blocks.COAL_ORE);}
             return bot.smelt(input.getItem().getRegistryName());
         }
         var sources=SurvivorResourceCatalogue.sources(need,world().provider.getDimension());

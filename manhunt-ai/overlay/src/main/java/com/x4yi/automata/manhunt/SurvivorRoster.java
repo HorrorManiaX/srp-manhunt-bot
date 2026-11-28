@@ -60,7 +60,7 @@ public final class SurvivorRoster extends WorldSavedData {
         bot.getFoodStats().writeNBT(n);
         n.setInteger("hotbar",bot.inventory.currentItem);
         n.setBoolean("autonomous",bot.autonomousEnabled());
-        n.setBoolean("industry",bot.industryEnabled());
+        n.setBoolean("industry",bot.industryEnabled());n.setBoolean("backfill",bot.backfillEnabled());
         n.setString("goal",bot.technologyGoalId());
         if(!bot.collectGoal().isEmpty())n.setTag("collect",bot.collectGoal().writeToNBT(new NBTTagCompound()));
         parked.setTag(key,n);markDirty();return true;
@@ -90,7 +90,7 @@ public final class SurvivorRoster extends WorldSavedData {
         bot.setHealth(Float.isFinite(health)?Math.max(1,Math.min(bot.getMaxHealth(),health)):1);
         bot.getFoodStats().readNBT(n);
         bot.autonomous(n.getBoolean("autonomous"));
-        bot.industry(n.getBoolean("industry"));
+        bot.industry(n.getBoolean("industry"));bot.backfill(n.getBoolean("backfill"));
         String goal=n.getString("goal");
         if(!goal.isEmpty())bot.techGoal(new net.minecraft.util.ResourceLocation(goal));
         bot.journey().load(n);bot.bosses().load(n);bot.arena().load(n);bot.schematic().load(n);bot.orders().load(n);if(n.hasKey("collect",10))bot.restoreCollect(new net.minecraft.item.ItemStack(n.getCompoundTag("collect")));bot.inventory.markDirty();
