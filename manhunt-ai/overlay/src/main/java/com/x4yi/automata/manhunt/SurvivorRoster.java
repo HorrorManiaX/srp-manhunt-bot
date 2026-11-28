@@ -33,6 +33,7 @@ public final class SurvivorRoster extends WorldSavedData {
         bot.writeToNBT(player); // Vanilla player data plus ForgeCaps and ForgeData.
         n.setTag("player",player);
         n.setInteger("dimension",bot.world.provider.getDimension());
+        n.setLong("checkpoint",System.currentTimeMillis());bot.journey().save(n);
         n.setFloat("health",bot.getHealth());
         bot.getFoodStats().writeNBT(n);
         n.setInteger("hotbar",bot.inventory.currentItem);
@@ -69,7 +70,7 @@ public final class SurvivorRoster extends WorldSavedData {
         bot.industry(n.getBoolean("industry"));
         String goal=n.getString("goal");
         if(!goal.isEmpty())bot.techGoal(new net.minecraft.util.ResourceLocation(goal));
-        bot.inventory.markDirty();
+        bot.journey().load(n);bot.inventory.markDirty();
     }
     @Override public void readFromNBT(NBTTagCompound n){parked=n.getCompoundTag("parked");recruited=n.getCompoundTag("recruited");}
     @Override public NBTTagCompound writeToNBT(NBTTagCompound n){n.setTag("parked",parked);n.setTag("recruited",recruited);return n;}
