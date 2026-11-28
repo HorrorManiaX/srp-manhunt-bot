@@ -31,7 +31,7 @@ public final class SurvivorServerNavigation {
         int x=p.x(),y=p.y(),z=p.z();
         for(int[] d:CARDINAL){
             int nx=x+d[0],nz=z+d[1];
-            if(stand(w,nx,y,nz)){
+            if(stand(w,nx,y,nz)||w.isLadder(nx,y,nz)&&body(w,nx,y,nz)){
                 add(out,penalties,nx,y,nz,PathNodeAction.WALK,1+(w.isClosedDoor(nx,y,nz)?1.5:0));
             }else if(w.isPassable(x,y+2,z)&&stand(w,nx,y+1,nz)){
                 add(out,penalties,nx,y+1,nz,PathNodeAction.JUMP,1.5);
@@ -44,6 +44,7 @@ public final class SurvivorServerNavigation {
                 add(out,penalties,nx,y,nz,PathNodeAction.BREAK_THROUGH,18);
             }
         }
+        if(settings.allowScaffolding()&&settings.availableScaffoldBlocks()>0&&w.getCellType(x,y,z)==BlockCellType.AIR&&w.isSolidSupport(x,y-1,z)&&body(w,x,y+1,z))add(out,penalties,x,y+1,z,PathNodeAction.PILLAR_UP,10);
         if(w.isLadder(x,y,z)){
             if(body(w,x,y+1,z)&&w.isLadder(x,y+1,z))add(out,penalties,x,y+1,z,PathNodeAction.CLIMB,1.6);
             if(body(w,x,y-1,z)&&w.isLadder(x,y-1,z))add(out,penalties,x,y-1,z,PathNodeAction.CLIMB,1.4);
