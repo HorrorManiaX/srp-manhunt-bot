@@ -24,6 +24,9 @@ final class SurvivorOrders {
     private final SurvivorFarmProcess farm;
     private int farmRadius;
     private boolean farmFertilize;
+    private SurvivorGoalOrder.Spec customGoal;
+    private SurvivorRouteSearch.Cell customOrigin;
+    private String customSpec="";
     private String mode="idle",status="idle";
     private BlockPos goal;
     private UUID follow;
@@ -32,7 +35,7 @@ final class SurvivorOrders {
     SurvivorOrders(SurvivorPlayer bot){this.bot=bot;farm=new SurvivorFarmProcess(bot);}
     String status(){return status;}
     boolean active(){return !"idle".equals(mode);}
-    void clear(){farm.clear();farmRadius=0;mode="idle";status="idle";goal=null;follow=null;transfer=ItemStack.EMPTY;remaining=0;failures=0;next=0;lastDestination=null;}
+    void clear(){farm.clear();farmRadius=0;customGoal=null;customOrigin=null;customSpec="";mode="idle";status="idle";goal=null;follow=null;transfer=ItemStack.EMPTY;remaining=0;failures=0;next=0;lastDestination=null;}
     void go(BlockPos pos){clear();mode="goto";goal=pos;dim=bot.world.provider.getDimension();status="moving to "+pos;}
     boolean follow(EntityLivingBase entity){
         if(entity==null||entity==bot||entity.world!=bot.world||!entity.isEntityAlive()||ManhuntCompat.isHostile(entity))return false;
@@ -44,6 +47,17 @@ final class SurvivorOrders {
     void farm(BlockPos center,int radius,boolean fertilize){
         clear();mode="farm";goal=center;dim=bot.world.provider.getDimension();farmRadius=radius;farmFertilize=fertilize;farm.start(center,radius,fertilize);status="farm queued";
     }
+    private static SurvivorRouteSearch.Cell cell(BlockPos p){return new SurvivorRouteSearch.Cell(p.getX(),p.getY(),p.getZ());}
+    void custom(String spec){
+        var start=cell(bot.getPosition());var parsed=SurvivorGoalOrder.parse(spec,start);
+        var p=parsed.anchor();BlockPos anchor=new BlockPos(p.x(),p.y(),p.z());
+        if(!bot.world.getWorldBorder().contains(anchor))throw new IllegalArgumentException("goal outside world border");
+        clear();mode="custom";customOrigin=start;customSpec=spec;customGoal=parsed;goal=anchor;dim=bot.world.provider.getDimension();status="custom goal "+spec;
+    }
+    SurvivorGoals.Goal navigationGoal(BlockPos anchor){
+        return customGoal!=null&&goal!=null&&anchor!=null&&(goal.equals(anchor)||customSpec.startsWith("y "))?customGoal.predicate():null;
+    }
+    boolean exactNavigation(BlockPos anchor){return navigationGoal(anchor)!=null;}
     boolean wantsFarmLoot(ItemStack stack){return "farm".equals(mode)&&SurvivorFarmProcess.cropLoot(stack);}
     void routeFailed(BlockPos p,int age){if("farm".equals(mode)){farm.failed(p,age);next=0;lastDestination=null;}}
     void act(int age){if("farm".equals(mode)&&dim==bot.world.provider.getDimension())farm.act(age);}
@@ -82,6 +96,7 @@ final class SurvivorOrders {
     BlockPos plan(int age){
         if(!active())return null;
         if(dim!=bot.world.provider.getDimension()){status="waiting in assigned dimension "+dim;return null;}
+        if(customGoal!=null&&customGoal.predicate().isInGoal(cell(bot.getPosition()))){clear();status="custom goal reached";return null;}
         if(age<next)return lastDestination;
         next=age+10;lastDestination=null;
         if("follow".equals(mode)){
@@ -92,6 +107,17 @@ final class SurvivorOrders {
             return lastDestination=toward(goal);
         }
         if(goal==null){clear();return null;}
+        if("custom".equals(mode)){
+            status="custom goal "+customSpec;
+            if(bot.getDistanceSqToCenter(goal)>40*40){
+                // For vertical goals, keep a nearby snapshot anchor even when the final Y is far.
+                if(customSpec.startsWith("y ")){
+                    BlockPos here=bot.getPosition();return lastDestination=here.up(Math.max(-24,Math.min(24,goal.getY()-here.getY())));
+                }
+                return lastDestination=toward(goal);
+            }
+            return lastDestination=goal;
+        }
         if("farm".equals(mode)){
             if(bot.getDistanceSqToCenter(goal)>(farmRadius+8)*(farmRadius+8)){status="approaching farm";return lastDestination=toward(goal);}
             lastDestination=farm.plan(age);status=farm.status();return lastDestination;
@@ -154,13 +180,18 @@ final class SurvivorOrders {
         if(!transfer.isEmpty())n.setTag("orderStack",transfer.writeToNBT(new NBTTagCompound()));
         n.setInteger("orderRemaining",remaining);
         if("farm".equals(mode)){n.setInteger("orderFarmRadius",farmRadius);n.setBoolean("orderFarmFertilize",farmFertilize);}
+        if(customGoal!=null&&customOrigin!=null){n.setString("orderCustomSpec",customSpec);n.setLong("orderCustomOrigin",new BlockPos(customOrigin.x(),customOrigin.y(),customOrigin.z()).toLong());}
     }
     void load(NBTTagCompound n){
         if(!n.hasKey("orderMode"))return;
-        mode=n.getString("orderMode");if(!java.util.Set.of("goto","follow","take","store","farm").contains(mode)){clear();return;}
+        mode=n.getString("orderMode");if(!java.util.Set.of("goto","follow","take","store","farm","custom").contains(mode)){clear();return;}
         dim=n.getInteger("orderDimension");if(n.hasKey("orderGoal"))goal=BlockPos.fromLong(n.getLong("orderGoal"));
         if(n.hasKey("orderFollow"))try{follow=UUID.fromString(n.getString("orderFollow"));}catch(IllegalArgumentException e){clear();return;}
         if(n.hasKey("orderStack"))transfer=new ItemStack(n.getCompoundTag("orderStack"));
+        if("custom".equals(mode)){
+            try{if(goal==null||!n.hasKey("orderCustomOrigin"))throw new IllegalArgumentException();customSpec=n.getString("orderCustomSpec");customOrigin=cell(BlockPos.fromLong(n.getLong("orderCustomOrigin")));customGoal=SurvivorGoalOrder.parse(customSpec,customOrigin);}
+            catch(IllegalArgumentException e){clear();return;}
+        }
         if("farm".equals(mode)){farmRadius=n.getInteger("orderFarmRadius");farmFertilize=n.getBoolean("orderFarmFertilize");if(goal==null||farmRadius<1||farmRadius>24){clear();return;}farm.start(goal,farmRadius,farmFertilize);}
         remaining=Math.max(0,Math.min(64,n.getInteger("orderRemaining")));if("follow".equals(mode)&&follow==null){clear();return;}
         if(("take".equals(mode)||"store".equals(mode))&&(transfer.isEmpty()||remaining==0)){clear();return;}status="restored "+mode;
