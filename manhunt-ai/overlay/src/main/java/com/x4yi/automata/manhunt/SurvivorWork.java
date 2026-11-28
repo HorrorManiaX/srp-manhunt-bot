@@ -295,6 +295,7 @@ final class SurvivorWork {
         if(item==Items.COAL)return mineOre(Blocks.COAL_ORE);
         if(item==Items.FLINT)return mineOre(Blocks.GRAVEL);
         if(item==Items.FLINT_AND_STEEL)return craft(item,false);
+        if(item==Items.ENDER_EYE){if(craft(item,false))return true;if(!has(Items.BLAZE_POWDER)&&has(Items.BLAZE_ROD))return craft(Items.BLAZE_POWDER,false);acquisition="hunt enderman or collect blaze rods";return false;}
         if(item==Items.DIAMOND||item==Items.REDSTONE||item==Item.getItemFromBlock(Blocks.OBSIDIAN)){
             if(item==Item.getItemFromBlock(Blocks.OBSIDIAN)&&!has(Items.DIAMOND_PICKAXE)){
                 if(count(Items.DIAMOND)>=3){if(count(Items.STICK)<2)return craft(Items.STICK,false);if(ensureBench())craft(Items.DIAMOND_PICKAXE,true);return true;}
