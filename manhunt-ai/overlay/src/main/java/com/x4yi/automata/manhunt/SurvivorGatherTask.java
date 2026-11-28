@@ -26,14 +26,16 @@ final class SurvivorGatherTask {
     private static final Item WOOL=Item.getItemFromBlock(Blocks.WOOL);
     private boolean peaceful(){return wanted==Items.MILK_BUCKET||wanted==Items.EGG||wanted==WOOL;}
     private int slot(Item item){for(int i=0;i<36;i++)if(!bot.inventory.getStackInSlot(i).isEmpty()&&bot.inventory.getStackInSlot(i).getItem()==item)return i;return -1;}
-    private BlockPos origin,liquid,destination;
+    private BlockPos origin,liquid,destination,exploreGoal;
+    private final SurvivorExploreMemory explored=new SurvivorExploreMemory();
+    private int exploreCursor,exploreUntil;
     private EntityLivingBase quarry;
     SurvivorGatherTask(SurvivorPlayer bot){this.bot=bot;}
     BlockPos destination(){return destination;}
     ItemStack wanted(){return wanted==null?ItemStack.EMPTY:new ItemStack(wanted,1,meta);}
-    void routeFailed(BlockPos p){if(p!=null&&p.equals(destination)){clear();nextScan=0;}}
+    void routeFailed(BlockPos p){if(p!=null&&p.equals(destination)){explored.visit(p.getX(),p.getZ(),bot.ageTicks()+2400);clear();nextScan=0;}}
     boolean targets(EntityLivingBase e){return !peaceful()&&e!=null&&e==quarry&&e.isEntityAlive();}
-    void clear(){wanted=null;quarry=null;liquid=null;origin=null;destination=null;cursor=0;waitingSince=0;}
+    void clear(){wanted=null;quarry=null;liquid=null;origin=null;destination=null;exploreGoal=null;cursor=0;waitingSince=0;}
     static boolean supported(ItemStack stack){
         if(stack.isEmpty())return false;
         Item i=stack.getItem();
@@ -91,6 +93,28 @@ final class SurvivorGatherTask {
         }
         return best;
     }
+    private boolean explore(int age){
+        BlockPos here=bot.getPosition();
+        explored.visit(here.getX(),here.getZ(),bot.ageTicks()+1200);
+        if(exploreGoal!=null){
+            if(bot.getDistanceSqToCenter(exploreGoal)<9||age>=exploreUntil){
+                explored.visit(exploreGoal.getX(),exploreGoal.getZ(),bot.ageTicks()+1200);
+                exploreGoal=null;origin=null;cursor=0;
+            }else {destination=exploreGoal;return true;}
+        }
+        long stop=System.nanoTime()+500_000L;
+        for(int i=0;i<12&&System.nanoTime()<stop;i++){
+            int[] off=SurvivorExplorationPolicy.waypoint(exploreCursor++);
+            BlockPos col=here.add(off[0],0,off[1]);
+            if(explored.recent(col.getX(),col.getZ(),bot.ageTicks()))continue;
+            for(int dy:new int[]{0,1,-1,3,-3,6,-6,12,-12,20,-20}){
+                BlockPos p=col.up(dy);
+                if(!SurvivorTerrain.stand(bot.world,p)||SurvivorTerrain.safeExits(bot.world,p)==0)continue;
+                exploreGoal=p;exploreUntil=age+500;destination=p;return true;
+            }
+        }
+        destination=null;return false;
+    }
     boolean plan(ItemStack need,int age){
         if(!supported(need)){clear();return false;}
         if(wanted!=need.getItem()||meta!=need.getMetadata()){clear();wanted=need.getItem();meta=need.getMetadata();deadline=age+600;nextScan=0;}
@@ -100,6 +124,7 @@ final class SurvivorGatherTask {
             if(bucket()<0){clear();return false;}
             if(liquidAt(liquid)&&destination!=null)return true;
             liquid=null;destination=null;
+            if(exploreGoal!=null&&bot.getDistanceSqToCenter(exploreGoal)>9&&age<exploreUntil){destination=exploreGoal;return true;}
             if(age<nextScan)return false;nextScan=age+3;
             if(origin==null||origin.distanceSq(bot.getPosition())>16){origin=bot.getPosition();cursor=0;}
             int size=SurvivorExplorationPolicy.SCAN_SIZE;
@@ -107,8 +132,10 @@ final class SurvivorGatherTask {
             for(int n=0;n<128&&System.nanoTime()<until;n++){
                 int[] o=SurvivorExplorationPolicy.scanOffset(Math.floorMod(cursor++,size));
                 BlockPos p=origin.add(o[0],o[1],o[2]);if(!liquidAt(p))continue;
-                BlockPos q=approach(p);if(q!=null){liquid=p;destination=q;return true;}
+                BlockPos q=approach(p);if(q!=null){liquid=p;destination=q;exploreGoal=null;return true;}
             }
+            if(cursor>=size){cursor=0;return explore(age);}
+            if(SurvivorTerrain.stand(bot.world,origin)){destination=origin;return true;}
             return false;
         }
         if(peaceful()){
@@ -116,14 +143,14 @@ final class SurvivorGatherTask {
         }else if(bot.bestMelee()<0&&!bot.hasLoadedGun()){clear();return false;}
         if(allowed(quarry)&&bot.getDistanceSq(quarry)<24*24){destination=wanted==Items.EGG&&bot.getDistanceSq(quarry)<16?bot.getPosition():quarry.getPosition();return true;}
         quarry=null;destination=null;
-        if(age<nextScan)return false;nextScan=age+20;
+        if(age<nextScan)return exploreGoal!=null&&explore(age);nextScan=age+20;
         double score=24*24;
         for(EntityLivingBase e:bot.world.getEntitiesWithinAABB(EntityLivingBase.class,bot.getEntityBoundingBox().grow(24))){
             if(e==bot||!allowed(e)||!bot.canEntityBeSeen(e))continue;
             double d=bot.getDistanceSq(e);if(d<score){score=d;quarry=e;}
         }
-        if(quarry==null)return false;
-        destination=quarry.getPosition();waitingSince=age;return true;
+        if(quarry==null)return explore(age);
+        exploreGoal=null;destination=quarry.getPosition();waitingSince=age;return true;
     }
     boolean act(int age){
         if(liquidAt(liquid)&&bot.getDistanceSqToCenter(liquid)<=16){

@@ -395,7 +395,10 @@ final class SurvivorWork {
         }
         if(!SurvivorCrafting.recipesFor(item).isEmpty()){
             if(SurvivorCrafting.craftOutput(bot,item,need.getMetadata()==32767?-1:need.getMetadata(),false))return true;
-            if(!SurvivorCrafting.nearbyBench(bot)){if(!stock().bench()&&stock().planks()<4)return false;ensureBench();return true;}
+            if(!SurvivorCrafting.nearbyBench(bot)){
+                if(!stock().bench()&&stock().planks()<4){if(has(Item.getItemFromBlock(Blocks.LOG),Item.getItemFromBlock(Blocks.LOG2)))return craft(Item.getItemFromBlock(Blocks.PLANKS),false);return acquire(new ItemStack(Item.getItemFromBlock(Blocks.LOG),1,32767),depth+1,chain);}
+                ensureBench();return true;
+            }
             if(catalogueCraft.produceOnce(item.getRegistryName(),need.getMetadata()==32767?-1:need.getMetadata()))return true;
             ItemStack leaf=catalogueCraft.missingResource();
             if(!leaf.isEmpty()&&leaf.getItem()!=item&&acquire(leaf,depth+1,chain))return true;

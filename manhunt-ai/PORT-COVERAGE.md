@@ -26,3 +26,5 @@ Revision after build319: bounded descending mining steps, expedition priority ov
 Additional AltoClef resource tasks adapted from public CollectWoolTask, ShearSheepTask, CollectMilkTask and CollectEggsTask: color-specific wool from real shearing or crafting, milk using a bucket and natural egg collection while waiting near chickens. Rabbit and magma-cube drop objectives use real combat/loot. Inaccessible remembered workbenches no longer block field workbench placement.
 
 Autonomous ranged fallback: gather actual string, feathers, flint, sticks and arrows to craft bows and ammunition; clear failed gather goals and skip pickups without inventory capacity. Natural chests now honor the Forge right-click event.
+
+Gather subtasks now keep a bounded visited-area history and explore loaded reachable waypoints when no resource mob or liquid is found. Food recovery follows the current expedition rather than a hard radius around the original home. Missing field workbench ingredients are gathered recursively.
