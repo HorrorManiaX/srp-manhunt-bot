@@ -21,7 +21,7 @@ final class SurvivorSeason {
     static boolean useful(ItemStack s){
         if(s.isEmpty()||s.getItem().getRegistryName()==null)return false;
         String id=s.getItem().getRegistryName().toString();
-        return id.startsWith("srparasites:lurecomponent")||id.equals("srparasites:evolutionlure")||id.equals("srparasites:biomeheart")||id.equals("srparasites:colonyheart")||id.equals("srparasites:biomepurifier")||id.equals("overlast:final_specimen")||id.equals("minecraft:nether_star")||id.equals("minecraft:dragon_egg")||id.startsWith("openmodularturrets:")||id.startsWith("mcheli:")||SurvivorWeapons.isGun(s)||SurvivorWeapons.isAmmo(s)||id.startsWith("thermalfoundation:")||id.startsWith("thermalexpansion:")||id.startsWith("tetra:");
+        return java.util.Set.of("minecraft:blaze_rod","minecraft:blaze_powder","minecraft:ender_pearl","minecraft:ender_eye","minecraft:skull","minecraft:soul_sand","minecraft:diamond","minecraft:gold_ingot","minecraft:redstone","minecraft:obsidian","minecraft:flint","minecraft:flint_and_steel","minecraft:bow","minecraft:arrow","srparasites:itemthrow").contains(id)||id.startsWith("srparasites:lurecomponent")||id.equals("srparasites:evolutionlure")||id.equals("srparasites:biomeheart")||id.equals("srparasites:colonyheart")||id.equals("srparasites:biomepurifier")||id.equals("overlast:final_specimen")||id.equals("minecraft:nether_star")||id.equals("minecraft:dragon_egg")||id.startsWith("openmodularturrets:")||id.startsWith("mcheli:")||SurvivorWeapons.isGun(s)||SurvivorWeapons.isAmmo(s)||id.startsWith("thermalfoundation:")||id.startsWith("thermalexpansion:")||id.startsWith("tetra:");
     }
     int count(ResourceLocation id,int meta){
         int total=0;
