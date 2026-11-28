@@ -30,3 +30,5 @@ Autonomous ranged fallback: gather actual string, feathers, flint, sticks and ar
 Gather subtasks now keep a bounded visited-area history and explore loaded reachable waypoints when no resource mob or liquid is found. Food recovery follows the current expedition rather than a hard radius around the original home. Missing field workbench ingredients are gathered recursively.
 
 Furnace tasks now persist input, expected result, dimension and a UUID ownership mark on the real tile entity. Restore accepts only the matching marked furnace and rejects changed contents. Population restore retains original home and uses only nearby safe recovery positions instead of assigning a new camp. Full runtime validation remains outstanding.
+
+TaskRunner / PathingControlManager: single per-agent chain arbitration now controls navigation and interaction. Combat and emergency food preempt ordinary processes, strategic task owners retain their own state, and ownership changes invalidate old routes. Base fortification cannot queue during expeditions, explicit orders, schematic or furnace tasks. This is not API-compatible with the Fabric originals.

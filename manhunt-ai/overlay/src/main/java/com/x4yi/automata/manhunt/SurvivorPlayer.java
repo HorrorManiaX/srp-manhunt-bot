@@ -30,6 +30,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
     private final BlockPos home;
     private final it.unimi.dsi.fastutil.longs.Long2FloatOpenHashMap routeFailures=new it.unimi.dsi.fastutil.longs.Long2FloatOpenHashMap();
     private final SurvivorWork work;
+    private final SurvivorTaskArbiter taskArbiter=new SurvivorTaskArbiter();
     private final SurvivorFurnace furnace;
     private final SurvivorSeason season;
     private final SurvivorTurret autoTurret;
@@ -317,7 +318,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
             items.append(i).append(":").append(s.getItem().getRegistryName()).append("@").append(s.getMetadata()).append(" x").append(s.getCount());
         }
         return getName()+" | HP="+getHealth()+"/"+getMaxHealth()+" hunger="+getFoodStats().getFoodLevel()+" | position="+getPosition()+" home="+home+" dimension="+world.provider.getDimension()+"\n"
-            +activity()+" | auto="+autonomousEnabled()+" | industry="+industryEnabled()+" | orderTask="+orders.status()+" | schematic="+schematic.status()+" | boss="+bosses.status()+" | journey="+journey.status()+" | search="+work.searchStatus()+" | navigation="+navigation+" empty="+emptyRoutes+" resets="+routeResets+" timeouts="+routeTimeouts+" bridges="+routeBuilt+" pendingTicks="+(pending==null?0:age-submittedAt)+" step="+step+"/"+path.length()+" goal="+plannedGoal+" | "+infrastructureStatus()+"\n"
+            +activity()+" | auto="+autonomousEnabled()+" | industry="+industryEnabled()+" | chain="+taskArbiter.current()+" | orderTask="+orders.status()+" | schematic="+schematic.status()+" | boss="+bosses.status()+" | journey="+journey.status()+" | search="+work.searchStatus()+" | navigation="+navigation+" empty="+emptyRoutes+" resets="+routeResets+" timeouts="+routeTimeouts+" bridges="+routeBuilt+" pendingTicks="+(pending==null?0:age-submittedAt)+" step="+step+"/"+path.length()+" goal="+plannedGoal+" | "+infrastructureStatus()+"\n"
             +"Historical tracked counters: "+SurvivorMemory.get((WorldServer)world).progress(getUniqueID())+"\nInventory: "+(items.length()==0?"empty":items.toString());
     }
     void recordVictory(){
@@ -601,7 +602,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
     }
     private void planFortification() {
         if(buildGoal!=null && age>=buildDeadline){buildGoal=null;buildApproach=null;skippedBlocks++;invalidateRoute();}
-        if(buildGoal==null && !fortification.isEmpty() && age%20==1) {
+        if(buildGoal==null && !fortification.isEmpty() && age%20==1&&!journey.expeditionActive()&&!orders.active()&&!schematic.active()&&!furnace.active()&&getFoodStats().getFoodLevel()>=12) {
             BlockPos p=fortification.removeFirst();
             if(!hasBuildSupport(p)||!requestBuild(p))skippedBlocks++;
         }
@@ -752,7 +753,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         if(target==null&&action==SurvivorBrain.Action.PATROL&&!journey.expeditionActive()&&!orders.active()&&!schematic.active()){planBackfill();planDefenseRepair();}
         assessCombat(visible);
         if(target!=null&&action!=SurvivorBrain.Action.EVADE){
-            if(getPosition().distanceSq(home)>32*32&&!visible)action=SurvivorBrain.Action.RETREAT;
+            if(!journey.expeditionActive()&&!work.huntTarget(target)&&getPosition().distanceSq(home)>32*32&&!visible)action=SurvivorBrain.Action.RETREAT;
             if(combatOrder==SurvivorCombatPolicy.Order.WITHDRAW||combatOrder==SurvivorCombatPolicy.Order.COVER&&(!visible||getDistanceSq(target)<100||getDistanceSq(target)>576))action=SurvivorBrain.Action.RETREAT;
             else if(SurvivorDefense.overwhelmed(getHealth(),getMaxHealth(),closeEnemies,target.getHealth(),hasLoadedGun(),getHeldItemOffhand().getItem()==Items.SHIELD)&&combatOrder!=SurvivorCombatPolicy.Order.ENGAGE) action=SurvivorBrain.Action.RETREAT;
             else if(SurvivorDefense.recovery(getHealth(),getMaxHealth(),getFoodStats().getFoodLevel(),foodSlot>=0,visible,getDistanceSq(target))) action=SurvivorBrain.Action.EAT;
@@ -764,33 +765,76 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         if(action!=SurvivorBrain.Action.EVADE&&getHealth()<getMaxHealth()*.7f&&!isPotionActive(net.minecraft.init.MobEffects.ABSORPTION)&&!isPotionActive(net.minecraft.init.MobEffects.REGENERATION)&&(target==null||!visible||getDistanceSq(target)>196)){
             for(int i=0;i<36;i++){ItemStack apple=inventory.getStackInSlot(i);if(!apple.isEmpty()&&apple.getItem()==Items.GOLDEN_APPLE){foodSlot=i;action=SurvivorBrain.Action.EAT;break;}}
         }
-        if(action==SurvivorBrain.Action.APPROACH&&target!=null&&getPosition().distanceSq(home)>32*32&&!(target instanceof net.minecraft.entity.boss.EntityWither)&&!(target instanceof net.minecraft.entity.boss.EntityDragon)&&world.provider.getDimension()!=-1)action=SurvivorBrain.Action.RETREAT;
+        if(action==SurvivorBrain.Action.APPROACH&&target!=null&&!journey.expeditionActive()&&!work.huntTarget(target)&&getPosition().distanceSq(home)>32*32&&!(target instanceof net.minecraft.entity.boss.EntityWither)&&!(target instanceof net.minecraft.entity.boss.EntityDragon)&&world.provider.getDimension()!=-1)action=SurvivorBrain.Action.RETREAT;
         if(!dangerousHere()&&autonomousEnabled()&&!stressed&&(target==null||target instanceof net.minecraft.entity.boss.EntityDragon)&&bosses.dragonCombat(age)){activity="boss combat";invalidateRoute();onUpdateEntity();return;}
         if(action==SurvivorBrain.Action.RANGED&&gunSlot<0&&target!=null&&getDistanceSq(target)<9)action=findMelee()>=0&&target.getHealth()<=getMaxHealth()*2?SurvivorBrain.Action.MELEE:SurvivorBrain.Action.RETREAT;
         boolean retreat=action==SurvivorBrain.Action.RETREAT || action==SurvivorBrain.Action.EVADE;
         activity=retreat?"retreat":action==SurvivorBrain.Action.EAT?"eat":target!=null?"combat":action==SurvivorBrain.Action.BUILD?"build":action==SurvivorBrain.Action.SCAVENGE?"scavenge":action==SurvivorBrain.Action.EAT?"eat":"patrol";
         if(action!=previousAction) {invalidateRoute();escapeGoal=null;previousAction=action;work.interrupt();}
         if(helpCaller!=null&&(!helpCaller.isEntityAlive()||helpCaller.world!=world))clearHelp();
-        BlockPos assistance=helpDestination();
-        if(assistance==null)assistance=humanHelpDestination();
-        if(assistance==null&&autonomousEnabled()&&target==null)assistance=SurvivorFinalBattle.rendezvous(this);
-        if(assistance==null&&autonomousEnabled()&&target==null&&action==SurvivorBrain.Action.PATROL&&!stressed&&orders.active())assistance=orders.plan(age);
-        if(assistance==null&&!orders.active()&&autonomousEnabled()&&target==null&&action==SurvivorBrain.Action.PATROL&&!stressed&&schematic.active())assistance=schematic.plan(age);
-        if(assistance==null&&!orders.active()&&!schematic.active()&&autonomousEnabled()&&target==null&&action==SurvivorBrain.Action.PATROL&&!stressed)assistance=journey.plan(age);
-        if(action==SurvivorBrain.Action.PATROL&&assistance==null&&!orders.active()&&!journey.expeditionActive()&&!schematic.active()&&buildGoal==null&&!stressed&&autonomousEnabled()){
-            boolean handled=vehicleWork(age);
-            if(!handled&&vehicles.destination()==null&&buildGoal==null&&(role()==SurvivorProgression.Role.ENGINEER||role()==SurvivorProgression.Role.GUARD))turretWork(age);
+        // Chain arbitration: emergency food can interrupt a strategic expedition.
+        // A suspended chain's state stays in its owner, but its path never leaks to another chain.
+        boolean calm=target==null&&(action==SurvivorBrain.Action.PATROL||action==SurvivorBrain.Action.BUILD||action==SurvivorBrain.Action.SCAVENGE)&&!stressed&&autonomousEnabled();
+        BlockPos assistance=null, infrastructure=null, jobGoal=null;
+        BlockPos support=null, seasonGoal=null;
+        boolean urgentFood=calm&&foodSlot<0&&getFoodStats().getFoodLevel()<=12;
+        if(calm){
+            if(urgentFood)foodRecovery.plan(age,stressed);
+            if(!urgentFood||foodRecovery.destination()==null){
+                support=helpDestination();if(support==null)support=humanHelpDestination();
+                if(support==null)seasonGoal=SurvivorFinalBattle.rendezvous(this);
+            }
         }
-        BlockPos infrastructure=journey.expeditionActive()||schematic.active()?null:lavaTrap.destination()!=null?lavaTrap.destination():defenseStation.destination()!=null?defenseStation.destination():vehicles.destination()!=null?vehicles.destination():autoTurret.destination();
-        if(action==SurvivorBrain.Action.PATROL&&assistance==null&&!orders.active()&&!journey.expeditionActive()&&!schematic.active()&&buildGoal==null&&!stressed)defenseStation.tick(age);
-        if(action==SurvivorBrain.Action.PATROL && assistance==null && !orders.active() && buildGoal==null&&!stressed&&furnace.active())furnace.tick(age);
-        if(action==SurvivorBrain.Action.PATROL&&assistance==null&&!orders.active()&&infrastructure==null&&buildGoal==null&&!furnace.active())foodRecovery.plan(age,stressed);
-        else foodRecovery.interrupt();
-        if(action==SurvivorBrain.Action.PATROL && assistance==null && !orders.active() && infrastructure==null && buildGoal==null && foodRecovery.destination()==null&&(!furnace.active()||furnace.destination()==null))work.plan(stressed);
-        else work.interrupt();
-        BlockPos jobGoal=assistance!=null?assistance:orders.active()?getPosition():infrastructure!=null?infrastructure:furnace.active()&&furnace.destination()!=null?furnace.destination():foodRecovery.destination()!=null?foodRecovery.destination():work.destination();
-        if(assistance!=null&&action==SurvivorBrain.Action.BUILD){action=SurvivorBrain.Action.PATROL;activity="assist";}
+        boolean foodReady=urgentFood&&foodRecovery.destination()!=null;
+        var chain=SurvivorTaskArbiter.choose(new SurvivorTaskArbiter.Situation(
+            action==SurvivorBrain.Action.EVADE, target!=null||action==SurvivorBrain.Action.RETREAT,
+            action==SurvivorBrain.Action.EAT,foodReady,action==SurvivorBrain.Action.SCAVENGE,
+            support!=null,seasonGoal!=null,calm&&orders.active(),buildGoal!=null,
+            calm&&schematic.active(),calm&&journey.expeditionActive(),calm&&furnace.active(),
+            calm&&(lavaTrap.destination()!=null||defenseStation.destination()!=null||vehicles.destination()!=null||autoTurret.destination()!=null),
+            calm));
+        switch(chain){
+            case FOOD -> {jobGoal=foodRecovery.destination();action=SurvivorBrain.Action.PATROL;}
+            case SUPPORT -> {assistance=support;jobGoal=support;action=SurvivorBrain.Action.PATROL;}
+            case SEASON -> {assistance=seasonGoal;jobGoal=seasonGoal;action=SurvivorBrain.Action.PATROL;}
+            case BUILD -> action=SurvivorBrain.Action.BUILD;
+            case ORDER -> {assistance=orders.plan(age);jobGoal=assistance==null?getPosition():assistance;action=SurvivorBrain.Action.PATROL;}
+            case SCHEMATIC, JOURNEY, FURNACE, INFRASTRUCTURE, RESOURCE -> {
+                action=SurvivorBrain.Action.PATROL;
+                if(chain==SurvivorTaskArbiter.Chain.SCHEMATIC)assistance=schematic.plan(age);
+                else if(chain==SurvivorTaskArbiter.Chain.JOURNEY||chain==SurvivorTaskArbiter.Chain.RESOURCE&&!orders.active()&&!schematic.active())assistance=journey.plan(age);
+                if(assistance!=null)jobGoal=assistance;
+                else if(buildGoal!=null){chain=SurvivorTaskArbiter.Chain.BUILD;action=SurvivorBrain.Action.BUILD;}
+                else {
+                    boolean field=journey.expeditionActive()||schematic.active();
+                    // Furnace work and food are valid prerequisites for an expedition or schematic.
+                    if(furnace.active())furnace.tick(age);
+                    if(furnace.active()&&furnace.destination()!=null){
+                        chain=SurvivorTaskArbiter.Chain.FURNACE;jobGoal=furnace.destination();
+                    }else{
+                        foodRecovery.plan(age,stressed);
+                        if(foodRecovery.destination()!=null){chain=SurvivorTaskArbiter.Chain.FOOD;jobGoal=foodRecovery.destination();}
+                        else if(!field){
+                            boolean handled=vehicleWork(age);
+                            if(!handled&&vehicles.destination()==null&&buildGoal==null&&(role()==SurvivorProgression.Role.ENGINEER||role()==SurvivorProgression.Role.GUARD))turretWork(age);
+                            if(buildGoal==null)defenseStation.tick(age);
+                            infrastructure=lavaTrap.destination()!=null?lavaTrap.destination():defenseStation.destination()!=null?defenseStation.destination():vehicles.destination()!=null?vehicles.destination():autoTurret.destination();
+                            if(infrastructure!=null){chain=SurvivorTaskArbiter.Chain.INFRASTRUCTURE;jobGoal=infrastructure;}
+                        }
+                        if(jobGoal==null&&buildGoal==null){
+                            chain=SurvivorTaskArbiter.Chain.RESOURCE;work.plan(stressed);jobGoal=work.destination();
+                        }
+                        if(buildGoal!=null){chain=SurvivorTaskArbiter.Chain.BUILD;action=SurvivorBrain.Action.BUILD;jobGoal=null;}
+                    }
+                }
+            }
+            default -> {}
+        }
+        if(chain!=SurvivorTaskArbiter.Chain.RESOURCE)work.interrupt();
+        if(chain!=SurvivorTaskArbiter.Chain.FOOD)foodRecovery.interrupt();
+        if(taskArbiter.update(chain)){invalidateRoute();escapeGoal=null;}
         if(assistance!=null&&action==SurvivorBrain.Action.PATROL)activity="assist";
+        if(chain==SurvivorTaskArbiter.Chain.FOOD)activity="food";
         if(action==SurvivorBrain.Action.PATROL && jobGoal!=null && (plannedGoal==null||jobGoal.distanceSq(plannedGoal)>4) && pending==null){invalidateRoute();nextPlan=0;}
         if((action==SurvivorBrain.Action.PATROL||action==SurvivorBrain.Action.RETREAT&&target!=null&&getDistanceSq(target)>144)&&gunSlot<0&&age>=nextReload&&!stressed&&!isHandActive()){
             nextReload=age+40;
@@ -865,7 +909,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
             if(isHandActive()&&!(action==SurvivorBrain.Action.RANGED&&gunSlot<0&&getActiveItemStack().getItem()==Items.BOW)&&!(action==SurvivorBrain.Action.MELEE&&getActiveHand()==EnumHand.OFF_HAND&&(age<nextAttack||getCooledAttackStrength(0)<.9F)))cancelActiveUse();
             if (action==SurvivorBrain.Action.BUILD) placeRequestedBlock();
             if(action==SurvivorBrain.Action.SCAVENGE && loot!=null && getDistanceSq(loot)<1.44){int before=loot.getItem().getCount();loot.onCollideWithPlayer(this);if(loot.isDead||loot.getItem().getCount()<before)SurvivorMemory.get((WorldServer)world).count(getUniqueID(),"loot");else{failedLoot.put(loot.getEntityId(),age+200);while(failedLoot.size()>32)failedLoot.remove(failedLoot.keySet().iterator().next());}loot=null;}
-            if(action==SurvivorBrain.Action.PATROL&&assistance==null&&!orders.active()&&buildGoal==null&&!stressed){if(!journey.expeditionActive()&&!schematic.active()&&lavaTrap.destination()!=null)lavaTrap.tick(age);else if(infrastructure==null&&(!furnace.active()||furnace.destination()==null)){if(foodRecovery.destination()!=null)foodRecovery.act(age);else work.act();}}
+            if(action==SurvivorBrain.Action.PATROL&&buildGoal==null&&!stressed){switch(taskArbiter.current()){case FOOD -> foodRecovery.act(age);case RESOURCE -> work.act();case INFRASTRUCTURE -> {if(lavaTrap.destination()!=null)lavaTrap.tick(age);}default -> {}}}
         }
         onUpdateEntity();
     }
