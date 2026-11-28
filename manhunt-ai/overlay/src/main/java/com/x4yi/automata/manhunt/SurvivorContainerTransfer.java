@@ -26,7 +26,7 @@ final class SurvivorContainerTransfer {
     static boolean available(TileEntity tile){
         if(tile==null||tile.isInvalid())return false;
         if(tile instanceof net.minecraft.world.ILockableContainer locked&&locked.isLocked())return false;
-        if(tile instanceof net.minecraft.tileentity.TileEntityLootContainer loot&&loot.writeToNBT(new net.minecraft.nbt.NBTTagCompound()).hasKey("LootTable",8))return false;
+        if(tile instanceof net.minecraft.tileentity.TileEntityLockableLoot loot&&loot.writeToNBT(new net.minecraft.nbt.NBTTagCompound()).hasKey("LootTable",8))return false;
         return true;
     }
     static boolean usable(SurvivorPlayer bot,TileEntity tile){
