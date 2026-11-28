@@ -10,7 +10,10 @@ final class SurvivorJourney {
     private final SurvivorPlayer bot;
     private int desired=Integer.MIN_VALUE, cursor,nextSearch,requested=Integer.MIN_VALUE,exitCursor,contactAge=-1;
     private BlockPos exitOrigin,overworldHome;
-    private BlockPos origin,portal;
+    private BlockPos origin,portal,netherWaypoint;
+    private int nextNetherWaypoint,netherCursor;
+    private int skulls(){int n=0;for(int i=0;i<36;i++){ItemStack s=bot.inventory.getStackInSlot(i);if(!s.isEmpty()&&s.getItem()==Items.SKULL&&s.getMetadata()==1)n+=s.getCount();}return n;}
+    private int soulSand(){return count(net.minecraft.item.Item.getItemFromBlock(Blocks.SOUL_SAND));}
     private String status="idle";
     SurvivorJourney(SurvivorPlayer bot){this.bot=bot;}
     String status(){return status;}
@@ -37,7 +40,11 @@ final class SurvivorJourney {
         if(desired==Integer.MIN_VALUE&&bot.industryEnabled()&&bot.autonomousEnabled()
             &&bot.world.provider.getDimension()==0&&count(Items.BLAZE_ROD)<6&&count(Items.IRON_PICKAXE)+count(Items.DIAMOND_PICKAXE)>0
             &&bot.getTotalArmorValue()>=8&&bot.getFoodStats().getFoodLevel()>=16&&bot.bestMelee()>=0)request(-1);
-        if(desired==Integer.MIN_VALUE&&bot.world.provider.getDimension()==-1&&count(Items.BLAZE_ROD)>=6)request(0);
+        if(desired==Integer.MIN_VALUE&&bot.world.provider.getDimension()==-1){
+            if(count(Items.BLAZE_ROD)>=6&&skulls()>=3&&soulSand()>=4)request(0);
+            else if(soulSand()<4&&count(Items.BLAZE_ROD)>=6&&skulls()>=3){status="collecting soul sand";return null;}
+            else return netherExpedition(age);
+        }
         if(desired==Integer.MIN_VALUE)return null;
         if(bot.world.provider.getDimension()==desired){desired=Integer.MIN_VALUE;return null;}
         if(portalAt(portal)){
@@ -55,6 +62,24 @@ final class SurvivorJourney {
             if(portalAt(p)&&SurvivorTerrain.stand(bot.world,p)&&bot.getDistanceSqToCenter(p)<40*40){portal=p;status="portal found";return p;}
         }
         status="seeking existing portal to "+desired+" ("+(cursor%size)+"/"+size+")";
+        return null;
+    }
+    private BlockPos netherExpedition(int age){
+        status="nether expedition: rods="+count(Items.BLAZE_ROD)+"/6 skulls="+skulls()+"/3 sand="+soulSand()+"/4";
+        // Approach observed fortress mobs only. Normal combat still evaluates equipment and danger.
+        var observed=bot.world.getEntitiesWithinAABB(net.minecraft.entity.EntityLivingBase.class,bot.getEntityBoundingBox().grow(28),e->
+            e.isEntityAlive()&&(e instanceof net.minecraft.entity.monster.EntityBlaze&&count(Items.BLAZE_ROD)<6||e instanceof net.minecraft.entity.monster.EntityWitherSkeleton&&skulls()<3));
+        net.minecraft.entity.EntityLivingBase best=null;double distance=28*28;
+        for(var e:observed){double d=bot.getDistanceSq(e);if(d<distance&&bot.canEntityBeSeen(e)&&SurvivorTerrain.stand(bot.world,e.getPosition())){best=e;distance=d;}}
+        if(best!=null)return best.getPosition();
+        if(netherWaypoint!=null&&age<nextNetherWaypoint&&bot.getDistanceSqToCenter(netherWaypoint)>4)return netherWaypoint;
+        netherWaypoint=null;nextNetherWaypoint=age+120;
+        BlockPos here=bot.getPosition();
+        for(int i=0;i<12;i++){
+            int[] o=SurvivorExplorationPolicy.waypoint(netherCursor++);
+            BlockPos col=here.add(o[0],0,o[1]);
+            for(int dy:new int[]{0,1,-1,3,-3,6,-6}){BlockPos p=col.up(dy);if(SurvivorTerrain.stand(bot.world,p)&&SurvivorTerrain.safeExits(bot.world,p)>0){netherWaypoint=p;return p;}}
+        }
         return null;
     }
     boolean contact(int dim){
