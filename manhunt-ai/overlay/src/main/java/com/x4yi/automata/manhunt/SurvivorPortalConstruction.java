@@ -16,14 +16,18 @@ import net.minecraft.util.math.Vec3d;
  */
 final class SurvivorPortalConstruction {
     private final SurvivorPlayer bot;
+    private final SurvivorObsidianCast cast;
+    private boolean casting;
     private BlockPos origin;
     private int next,siteCursor,failed;
     private String status="idle";
     private static final Item OBSIDIAN=Item.getItemFromBlock(Blocks.OBSIDIAN);
-    SurvivorPortalConstruction(SurvivorPlayer bot){this.bot=bot;}
-    String status(){return status;}
-    void save(net.minecraft.nbt.NBTTagCompound n){if(origin!=null)n.setLong("netherFrame",origin.toLong());}
-    void load(net.minecraft.nbt.NBTTagCompound n){if(n.hasKey("netherFrame"))origin=BlockPos.fromLong(n.getLong("netherFrame"));}
+    SurvivorPortalConstruction(SurvivorPlayer bot){this.bot=bot;cast=new SurvivorObsidianCast(bot);}
+    String status(){return status+(casting?" | "+cast.status():"");}
+    boolean protects(BlockPos p){return cast.protects(p);}
+    void placed(BlockPos p){cast.placed(p);}
+    void save(net.minecraft.nbt.NBTTagCompound n){if(origin!=null)n.setLong("netherFrame",origin.toLong());n.setBoolean("portalCasting",casting);cast.save(n);}
+    void load(net.minecraft.nbt.NBTTagCompound n){if(n.hasKey("netherFrame"))origin=BlockPos.fromLong(n.getLong("netherFrame"));casting=n.getBoolean("portalCasting");cast.load(n);}
     private int count(Item item){int n=0;for(int i=0;i<36;i++){ItemStack s=bot.inventory.getStackInSlot(i);if(!s.isEmpty()&&s.getItem()==item)n+=s.getCount();}return n;}
     private BlockPos at(BlockPos origin,SurvivorPortalPolicy.Offset d){return origin.add(d.x(),d.y(),d.z());}
     private int remaining(){
@@ -31,7 +35,14 @@ final class SurvivorPortalConstruction {
         int n=0;for(var d:SurvivorPortalPolicy.frame()){BlockPos p=at(origin,d);if(!bot.world.isBlockLoaded(p)||bot.world.getBlockState(p).getBlock()!=Blocks.OBSIDIAN)n++;}return n;
     }
     ItemStack need(){
-        if(count(OBSIDIAN)<remaining())return new ItemStack(OBSIDIAN,remaining()-count(OBSIDIAN));
+        if(cast.active())return cast.need();
+        if(origin==null&&count(OBSIDIAN)<remaining()&&count(Items.DIAMOND_PICKAXE)==0)casting=true;
+        if(!casting&&count(OBSIDIAN)<remaining())return new ItemStack(OBSIDIAN,remaining()-count(OBSIDIAN));
+        if(casting&&remaining()>count(OBSIDIAN)){
+            if(count(Items.WATER_BUCKET)==0)return new ItemStack(Items.WATER_BUCKET);
+            if(count(Items.LAVA_BUCKET)==0)return new ItemStack(Items.LAVA_BUCKET);
+            if(count(Item.getItemFromBlock(Blocks.COBBLESTONE))<9)return new ItemStack(Item.getItemFromBlock(Blocks.COBBLESTONE),9);
+        }
         if(count(Items.FLINT_AND_STEEL)==0){
             if(count(Items.FLINT)==0)return new ItemStack(Items.FLINT);
             if(count(Items.IRON_INGOT)==0)return new ItemStack(Items.IRON_INGOT);
@@ -55,6 +66,7 @@ final class SurvivorPortalConstruction {
         return SurvivorTerrain.stand(bot.world,p.add(1,-1,0))&&SurvivorTerrain.stand(bot.world,p.add(1,-1,1));
     }
     BlockPos tick(int age){
+        if(cast.active())return cast.tick(age);
         if(origin!=null&&bot.world.isBlockLoaded(origin)&&bot.world.getBlockState(origin).getBlock()==Blocks.PORTAL){status="portal ready";return origin;}
         if(age<next)return null;next=age+20;
         if(!need().isEmpty()){status="need "+need().getItem().getRegistryName()+" x"+need().getCount();return null;}
@@ -72,6 +84,7 @@ final class SurvivorPortalConstruction {
         for(var d:SurvivorPortalPolicy.frame()){
             BlockPos p=at(origin,d);
             if(bot.world.getBlockState(p).getBlock()==Blocks.OBSIDIAN)continue;
+            if(casting&&count(OBSIDIAN)==0){cast.start(p);status="casting frame "+(14-remaining())+"/14";return cast.tick(age);}
             if(bot.requestJourneyBlock(p,new ResourceLocation("minecraft:obsidian"))){status="placing frame "+(14-remaining())+"/14";failed=0;return null;}
             if(++failed>=8){origin=null;failed=0;}
             status="frame placement waiting";return null;

@@ -28,6 +28,8 @@ final class SurvivorJourney {
         return ItemStack.EMPTY;
     }
     String status(){return status+(constructPortal?" | "+construction.status():"")+(desired==1?" | "+stronghold.status():"");}
+    boolean castProtects(BlockPos p){return construction.protects(p);}
+    void castPlaced(BlockPos p){construction.placed(p);}
     int desired(){return desired;}
     boolean expeditionActive(){return desired!=Integer.MIN_VALUE||bot.world.provider.getDimension()!=0||bot.bosses().ritualActive();}
     void restore(int dim){desired=dim;}

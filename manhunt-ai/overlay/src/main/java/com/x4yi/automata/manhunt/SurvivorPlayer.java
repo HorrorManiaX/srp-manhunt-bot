@@ -265,6 +265,12 @@ public final class SurvivorPlayer extends EntityPlayerMP {
     @Override protected void updateFallState(double y,boolean ground,net.minecraft.block.state.IBlockState state,BlockPos pos){handleFalling(y,ground);}
     boolean hasBowForBoss(){return findBow()>=0;}
     boolean mineEggSupport(BlockPos p){return routeMine(p);}
+    private boolean castCleanup;
+    boolean mineCastSupport(BlockPos p){castCleanup=true;try{return routeMine(p);}finally{castCleanup=false;}}
+    void castLook(net.minecraft.util.math.Vec3d hit){
+        double dx=hit.x-posX,dz=hit.z-posZ,dy=hit.y-posY-getEyeHeight();
+        rotationYaw=(float)Math.toDegrees(Math.atan2(dz,dx))-90F;rotationPitch=(float)-Math.toDegrees(Math.atan2(dy,Math.hypot(dx,dz)));rotationYawHead=rotationYaw;
+    }
     void bossMelee(net.minecraft.entity.Entity part){
         int slot=findMelee();if(slot<0||getDistanceSq(part)>8||!canEntityBeSeen(part))return;
         cancelActiveUse();equipInventorySlot(slot);lookAt(part.posX,part.posY+part.height*.5,part.posZ);
@@ -768,7 +774,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
                     result=interactionManager.processRightClickBlock(this,world,getHeldItemMainhand(),EnumHand.MAIN_HAND,support,side,hx,hy,hz);
                 }finally{setSneaking(wasSneaking);}
                 if(result==EnumActionResult.SUCCESS&&!world.isAirBlock(buildGoal)){
-                    swingArm(EnumHand.MAIN_HAND);furnace.placed(buildGoal);autoTurret.placed(buildGoal);vehicles.placed(buildGoal);placedBlocks++;
+                    swingArm(EnumHand.MAIN_HAND);furnace.placed(buildGoal);autoTurret.placed(buildGoal);vehicles.placed(buildGoal);journey.castPlaced(buildGoal);placedBlocks++;
                     SurvivorMemory.get((WorldServer)world).count(getUniqueID(),"placed");buildGoal=null;buildApproach=null;buildState=null;invalidateRoute();
                 }
                 return;
@@ -1179,6 +1185,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
     }
     private boolean routeMine(BlockPos p){return routeMine(p,false);}
     private boolean routeMine(BlockPos p,boolean refill){
+        if(!castCleanup&&journey.castProtects(p))return false;
         if(!world.isBlockLoaded(p)||getDistanceSqToCenter(p)>16||!SurvivorPermissions.allowed(this,p,false))return false;
         var state=world.getBlockState(p);var block=state.getBlock();
         // No containers, machinery, claims, ritual blocks, portals or structural supports.
