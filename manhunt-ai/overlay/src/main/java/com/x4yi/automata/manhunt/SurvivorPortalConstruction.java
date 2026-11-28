@@ -22,6 +22,8 @@ final class SurvivorPortalConstruction {
     private static final Item OBSIDIAN=Item.getItemFromBlock(Blocks.OBSIDIAN);
     SurvivorPortalConstruction(SurvivorPlayer bot){this.bot=bot;}
     String status(){return status;}
+    void save(net.minecraft.nbt.NBTTagCompound n){if(origin!=null)n.setLong("netherFrame",origin.toLong());}
+    void load(net.minecraft.nbt.NBTTagCompound n){if(n.hasKey("netherFrame"))origin=BlockPos.fromLong(n.getLong("netherFrame"));}
     private int count(Item item){int n=0;for(int i=0;i<36;i++){ItemStack s=bot.inventory.getStackInSlot(i);if(!s.isEmpty()&&s.getItem()==item)n+=s.getCount();}return n;}
     private BlockPos at(BlockPos origin,SurvivorPortalPolicy.Offset d){return origin.add(d.x(),d.y(),d.z());}
     private int remaining(){

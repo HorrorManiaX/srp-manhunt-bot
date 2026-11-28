@@ -24,6 +24,16 @@ final class SurvivorStrongholdSearch {
     private String status="not started";
     SurvivorStrongholdSearch(SurvivorPlayer bot){this.bot=bot;}
     String status(){return status;}
+    void save(net.minecraft.nbt.NBTTagCompound n){
+        if(frame!=null)n.setLong("endFrame",frame.toLong());
+        if(first!=null){n.setBoolean("eyeRay",true);n.setDouble("eyeX",first.x());n.setDouble("eyeZ",first.z());n.setDouble("eyeDX",first.dx());n.setDouble("eyeDZ",first.dz());}
+        if(estimate!=null){n.setBoolean("strongholdEstimate",true);n.setDouble("strongholdX",estimate.x());n.setDouble("strongholdZ",estimate.z());}
+    }
+    void load(net.minecraft.nbt.NBTTagCompound n){
+        if(n.hasKey("endFrame"))frame=BlockPos.fromLong(n.getLong("endFrame"));
+        if(n.getBoolean("eyeRay"))first=new SurvivorPortalPolicy.Ray(n.getDouble("eyeX"),n.getDouble("eyeZ"),n.getDouble("eyeDX"),n.getDouble("eyeDZ"));
+        if(n.getBoolean("strongholdEstimate"))estimate=new SurvivorPortalPolicy.Estimate(n.getDouble("strongholdX"),n.getDouble("strongholdZ"));
+    }
     private int count(net.minecraft.item.Item item){int n=0;for(int i=0;i<36;i++){var s=bot.inventory.getStackInSlot(i);if(!s.isEmpty()&&s.getItem()==item)n+=s.getCount();}return n;}
     private int eyeSlot(){for(int i=0;i<36;i++)if(!bot.inventory.getStackInSlot(i).isEmpty()&&bot.inventory.getStackInSlot(i).getItem()==Items.ENDER_EYE)return i;return -1;}
     boolean needsEyes(){return count(Items.ENDER_EYE)<(frame!=null?1:first==null?14:13);}

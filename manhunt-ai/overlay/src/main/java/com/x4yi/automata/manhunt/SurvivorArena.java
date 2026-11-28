@@ -4,7 +4,7 @@ import net.minecraft.util.math.BlockPos;
 import net.minecraft.init.Blocks;
 import net.minecraft.item.ItemStack;
 
-/** Prepare a separate, operator-designated arena without launching the global event. */
+/** Prepare and activate a real OverLast arena by placing the final beacon normally. */
 final class SurvivorArena {
     private final SurvivorPlayer bot;
     private BlockPos origin;
@@ -12,6 +12,9 @@ final class SurvivorArena {
     private String status="not assigned";
     SurvivorArena(SurvivorPlayer bot){this.bot=bot;}
     String status(){return status;}
+    boolean hasBeacon(){return origin!=null&&bot.world.isBlockLoaded(origin)&&bot.world.getBlockState(origin).getBlock()==Blocks.BEACON;}
+    void save(net.minecraft.nbt.NBTTagCompound n){if(origin!=null)n.setLong("arenaOrigin",origin.toLong());n.setInteger("arenaDimension",bot.world.provider.getDimension());}
+    void load(net.minecraft.nbt.NBTTagCompound n){if(n.hasKey("arenaOrigin")&&n.getInteger("arenaDimension")==bot.world.provider.getDimension())origin=BlockPos.fromLong(n.getLong("arenaOrigin"));}
     boolean hasSpecimen(){return origin!=null&&bot.world.isBlockLoaded(origin.east())&&new ResourceLocation("overlast:final_specimen").equals(bot.world.getBlockState(origin.east()).getBlock().getRegistryName());}
     boolean request(BlockPos p){
         if(p.distanceSq(bot.getPosition())>100||p.distanceSq(bot.homePosition())>128*128||!bot.world.isBlockLoaded(p)||!bot.world.isAirBlock(p))return false;
@@ -51,6 +54,7 @@ final class SurvivorArena {
             }
             if(origin==null)return false;
         }
+        if(hasBeacon()){status="beacon placed; OverLast validation: "+SurvivorFinalBattle.validate(bot.world,origin);return false;}
         if(!bot.world.isBlockLoaded(origin)||!bot.world.isAirBlock(origin)){status="beacon site occupied";return false;}
         for(int x=-1;x<=1;x++)for(int z=-1;z<=1;z++){
             BlockPos p=origin.add(x,-1,z);
@@ -73,7 +77,11 @@ final class SurvivorArena {
             if(bot.world.isBlockLoaded(p)&&bot.world.isAirBlock(p)&&bot.requestArenaBlock(p,specimen))return true;
             status="specimen site unavailable";return false;
         }
-        status=carrying("minecraft:beacon")?"foundation and specimen ready; beacon carried; operator must validate and start at "+origin:"foundation and specimen ready; requires beacon";
-        return false;
+        if(!carrying("minecraft:beacon")){status="foundation and specimen ready; requires beacon";return false;}
+        if(bot.getHealth()<bot.getMaxHealth()*.85f||bot.getTotalArmorValue()<12||!bot.hasLoadedGun()||bot.getFoodStats().getFoodLevel()<16){status="waiting for combat readiness";return false;}
+        // OverLast 1.0.1 FinalBattleEvents.onBeaconPlaced performs its own structure validation.
+        // No debug score commands and no call to the manager's start method.
+        if(bot.requestArenaBlock(origin,new ResourceLocation("minecraft:beacon"))){status="placing final beacon through ordinary interaction";return true;}
+        status="beacon placement unavailable";return false;
     }
 }

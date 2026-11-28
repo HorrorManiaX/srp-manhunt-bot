@@ -249,6 +249,8 @@ public final class SurvivorPlayer extends EntityPlayerMP {
     ItemStack seasonMissingResource(){return season.missingResource();}
     boolean seasonWork(int age){return season.plan(age)||arena.plan(age);}
     boolean arenaSpecimen(){return arena.hasSpecimen();}
+    boolean arenaBeacon(){return arena.hasBeacon();}
+    SurvivorArena arena(){return arena;}
     boolean prepareArena(BlockPos p){return arena.request(p);}
     boolean turretWork(int age){return autoTurret.plan(age);}
     boolean vehicleWork(int age){return vehicles.plan(age);}
@@ -410,7 +412,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         return requestBuild(pos,item,true);
     }
     boolean requestArenaBlock(BlockPos pos,net.minecraft.util.ResourceLocation item){
-        if(!item.toString().equals("minecraft:iron_block")&&!item.toString().equals("overlast:final_specimen"))return false;
+        if(!java.util.Set.of("minecraft:iron_block","overlast:final_specimen","minecraft:beacon").contains(item.toString()))return false;
         return requestBuild(pos,item,true);
     }
     private boolean requestBuild(BlockPos pos, net.minecraft.util.ResourceLocation item,boolean fieldBench) {
@@ -431,7 +433,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         for(int x=-2;x<=2;x++)for(int z=-2;z<=2;z++)for(int dy=-4;dy<=0;dy++){
             if(x==0&&z==0)continue;
             BlockPos p=buildGoal.add(x,dy,z);
-            if(!standable(p)||p.distanceSq(home)>(buildItem!=null&&(buildItem.toString().equals("minecraft:crafting_table")||buildItem.toString().equals("minecraft:furnace")||buildItem.toString().equals("minecraft:iron_block")||buildItem.toString().equals("overlast:final_specimen")||buildItem.toString().equals("minecraft:obsidian")||buildItem.toString().equals("minecraft:soul_sand")||buildItem.toString().equals("minecraft:torch"))?128*128:144))continue;
+            if(!standable(p)||p.distanceSq(home)>(buildItem!=null&&(buildItem.toString().equals("minecraft:crafting_table")||buildItem.toString().equals("minecraft:furnace")||buildItem.toString().equals("minecraft:iron_block")||buildItem.toString().equals("overlast:final_specimen")||buildItem.toString().equals("minecraft:beacon")||buildItem.toString().equals("minecraft:obsidian")||buildItem.toString().equals("minecraft:soul_sand")||buildItem.toString().equals("minecraft:torch"))?128*128:144))continue;
             double d=getDistanceSqToCenter(p)+.25*p.distanceSq(buildGoal);
             if(d<best){best=d;buildApproach=p;}
         }

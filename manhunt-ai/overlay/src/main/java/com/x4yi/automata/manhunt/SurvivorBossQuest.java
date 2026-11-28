@@ -33,7 +33,7 @@ final class SurvivorBossQuest {
     int count(Item item,int meta){int n=0;for(int i=0;i<36;i++){ItemStack s=bot.inventory.getStackInSlot(i);if(!s.isEmpty()&&s.getItem()==item&&(meta<0||s.getMetadata()==meta))n+=s.getCount();}return n;}
     boolean hasEgg(){return count(EGG,-1)>0;}
     boolean specimen(){return bot.arenaSpecimen()||count(net.minecraftforge.fml.common.registry.ForgeRegistries.ITEMS.getValue(new ResourceLocation("overlast:final_specimen")),-1)>0;}
-    int starRequirement(){return (specimen()?0:2)+(count(Item.getItemFromBlock(Blocks.BEACON),-1)>0?0:1);}
+    int starRequirement(){return (specimen()?0:2)+(bot.arenaBeacon()||count(Item.getItemFromBlock(Blocks.BEACON),-1)>0?0:1);}
     boolean needsStar(){return count(Items.NETHER_STAR,-1)<starRequirement();}
     boolean readyWither(){return needsStar()&&count(Items.SKULL,1)>=3&&count(SAND,-1)>=4;}
     boolean ritualActive(){return waitingWither||altar!=null;}
