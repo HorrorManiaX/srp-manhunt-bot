@@ -1,38 +1,39 @@
 package com.x4yi.automata.manhunt;
 import net.minecraft.entity.EntityList;
 import net.minecraft.entity.EntityLivingBase;
+import net.minecraft.entity.SharedMonsterAttributes;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.util.ResourceLocation;
-import java.util.Set;
-/** Conservative SRP threat handling based on actual registry keys and visible observations.
- * Never assumes a fictional weak point or bypasses damage/adaptation. */
 final class SurvivorParasiteTactics {
-    private static final Set<String> HEAVY=Set.of("draconite","anc_dreadnaut","anc_overlord","anc_dreadnaut_ten","crux","sim_dragone","hi_golem","vigilante");
-    private static final Set<String> VOLATILE=Set.of("carrier_heavy","carrier_light","carrier_flying","bomber_light","bomber_heavy");
-    private static final Set<String> AURA=Set.of("pri_reeker","ada_reeker","pri_tozoon","ada_tozoon","pri_bolster","ada_bolster");
     private SurvivorParasiteTactics(){}
-    static String path(EntityLivingBase e){ResourceLocation id=EntityList.getKey(e);return id!=null&&id.getNamespace().equals("srparasites")?id.getPath():"";}
-    static boolean heavy(EntityLivingBase e){return e!=null&&(HEAVY.contains(path(e))||e.getMaxHealth()>=100);}
+    static String path(EntityLivingBase e){if(e==null)return "";ResourceLocation id=EntityList.getKey(e);return id!=null&&id.getNamespace().equals("srparasites")?id.getPath():"";}
+    static double attack(EntityLivingBase e){
+        if(e==null)return 0;
+        var a=e.getEntityAttribute(SharedMonsterAttributes.ATTACK_DAMAGE);
+        return a==null?0:Math.max(0,a.getAttributeValue());
+    }
+    static boolean overwhelming(EntityLivingBase e,float ownHealth){
+        String key=path(e);return !key.isEmpty()&&SurvivorSrpKnowledge.catastrophic(e.getHealth(),attack(e),ownHealth,SurvivorSrpKnowledge.profile(key).avoidMelee());
+    }
+    static boolean heavy(EntityLivingBase e){return e!=null&&(e.getMaxHealth()>=100||SurvivorSrpKnowledge.profile(path(e)).threat()==SurvivorSrpKnowledge.Threat.SIEGE);}
     static double minRange(EntityLivingBase e){
-        String key=path(e);
-        if(HEAVY.contains(key)||e.getMaxHealth()>=100)return 14;
-        if(VOLATILE.contains(key)||AURA.contains(key))return 9;
+        if(e==null)return 3;
         if(e instanceof EntityPlayer)return 6;
-        return 3;
+        return SurvivorSrpKnowledge.separation(e.getHealth(),attack(e),20,SurvivorSrpKnowledge.profile(path(e)));
     }
-    static boolean noMelee(EntityLivingBase e){return heavy(e)||VOLATILE.contains(path(e))||AURA.contains(path(e));}
-    static double risk(EntityLivingBase e){
-        String key=path(e);
-        if(HEAVY.contains(key))return 1.65;
-        if(VOLATILE.contains(key)||AURA.contains(key))return 1.35;
-        if(key.startsWith("ada_"))return 1.25;
-        return 1;
-    }
+    static boolean noMelee(EntityLivingBase e){return e!=null&&(heavy(e)||SurvivorSrpKnowledge.profile(path(e)).avoidMelee());}
+    static double risk(EntityLivingBase e){return SurvivorSrpKnowledge.profile(path(e)).risk();}
     static String warning(EntityLivingBase e){
-        String key=path(e);
-        if(HEAVY.contains(key)||e.getMaxHealth()>=100)return "Тяжелый паразит! ХП "+Math.round(e.getHealth())+", не лезем в ближний бой.";
-        if(VOLATILE.contains(key))return "Носитель! Отходим, стреляем с расстояния.";
-        if(AURA.contains(key))return "Ядовитый паразит, держите дистанцию!";
-        return "";
+        if(e==null||path(e).isEmpty())return "";
+        return switch(SurvivorSrpKnowledge.profile(path(e)).threat()){
+            case CHARGE -> "Рывок! В сторону от линии атаки.";
+            case SWEEP -> "Удар по площади, держим дистанцию.";
+            case RANGED -> "Снаряды, ищите укрытие!";
+            case PULL,AMBUSH -> "Опасное сближение, отходим.";
+            case SUMMON -> "Призыватель, не даём окружить себя.";
+            case AQUATIC -> "Не уходите в воду!";
+            case EXPLOSIVE,CLOUD,WAVE -> "Опасная зона, покидаем её.";
+            default -> heavy(e)?"Тяжелый паразит, ХП "+Math.round(e.getHealth())+". Отходим.":"";
+        };
     }
 }
