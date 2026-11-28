@@ -39,6 +39,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
     private final SurvivorDefenseStation defenseStation;
     private final SurvivorFood foodRecovery;
     private final SurvivorJourney journey;
+    private final SurvivorBossQuest bosses;
     private int reloadUntil, nextReload;
     private AtomicBoolean cancelled = new AtomicBoolean();
     private CompletableFuture<PathResult> pending;
@@ -96,6 +97,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         if(!dangerousHere()&&visible&&closeEnemies<=1&&getHealth()>=getMaxHealth()*.8f&&findMelee()>=0
             &&(target.getClass()==net.minecraft.entity.monster.EntityZombie.class||target.getClass()==net.minecraft.entity.monster.EntitySpider.class)
             &&target.getHealth()<=getMaxHealth()&&getFoodStats().getFoodLevel()>=8)next=SurvivorCombatPolicy.Order.ENGAGE;
+        if(visible&&!dangerousHere()&&getHealth()>=getMaxHealth()*.75f&&getFoodStats().getFoodLevel()>=12&&getTotalArmorValue()>=12&&hasLoadedGun()&&(target instanceof net.minecraft.entity.boss.EntityWither||target instanceof net.minecraft.entity.boss.EntityDragon||world.provider.getDimension()==-1&&(target instanceof net.minecraft.entity.monster.EntityBlaze||target instanceof net.minecraft.entity.monster.EntityWitherSkeleton)))next=SurvivorCombatPolicy.Order.ENGAGE;
         if(next==SurvivorCombatPolicy.Order.WITHDRAW&&combatOrder!=next)withdrawUntil=age+40;
         if(age<withdrawUntil&&next==SurvivorCombatPolicy.Order.ENGAGE)next=hasLoadedGun()?SurvivorCombatPolicy.Order.COVER:SurvivorCombatPolicy.Order.WITHDRAW;
         if(next!=combatOrder&&visible&&age>=nextOrderReport){nextOrderReport=age+160;SurvivorService.INSTANCE.reportOrder(this,next);}
@@ -154,7 +156,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         this.furnace=new SurvivorFurnace(this);
         season=new SurvivorSeason(this);autoTurret=new SurvivorTurret(this);vehicles=new SurvivorVehicles(this);arena=new SurvivorArena(this);
         this.lavaTrap=new SurvivorLavaTrap(this);this.defenseStation=new SurvivorDefenseStation(this);
-        this.foodRecovery=new SurvivorFood(this);this.journey=new SurvivorJourney(this);
+        this.foodRecovery=new SurvivorFood(this);this.journey=new SurvivorJourney(this);this.bosses=new SurvivorBossQuest(this);
         // Forge mod packets bypass NetHandlerPlayServer.sendPacket and inspect channel().
         // An isolated channel without a Forge dispatcher makes those sends no-ops.
         this.connection = new NetHandlerPlayServer(server, new NetworkManager(EnumPacketDirection.SERVERBOUND) {
@@ -215,6 +217,28 @@ public final class SurvivorPlayer extends EntityPlayerMP {
     }
     BlockPos homePosition(){return home;}
     SurvivorJourney journey(){return journey;}
+    SurvivorBossQuest bosses(){return bosses;}
+    @Override protected void updateFallState(double y,boolean ground,net.minecraft.block.state.IBlockState state,BlockPos pos){handleFalling(y,ground);}
+    boolean hasBowForBoss(){return findBow()>=0;}
+    boolean mineEggSupport(BlockPos p){return routeMine(p);}
+    void bossMelee(net.minecraft.entity.Entity part){
+        int slot=findMelee();if(slot<0||getDistanceSq(part)>8||!canEntityBeSeen(part))return;
+        cancelActiveUse();equipInventorySlot(slot);lookAt(part.posX,part.posY+part.height*.5,part.posZ);
+        moveForward=0;moveStrafing=0;
+        if(age>=nextAttack&&getCooledAttackStrength(0)>=.9f){attackTargetEntityWithCurrentItem(part);swingArm(EnumHand.MAIN_HAND);nextAttack=age+8;}
+    }
+    void bossBow(net.minecraft.entity.Entity enemy){
+        int slot=findBow();if(slot<0||enemy.isDead||!canEntityBeSeen(enemy)){cancelActiveUse();return;}
+        double distance=Math.sqrt(getDistanceSq(enemy));if(distance<3||distance>48){cancelActiveUse();return;}
+        var from=getPositionEyes(1F);var to=new net.minecraft.util.math.Vec3d(enemy.posX,enemy.posY+enemy.height*.5,enemy.posZ);
+        for(EntityLivingBase ally:world.getEntitiesWithinAABB(EntityLivingBase.class,new net.minecraft.util.math.AxisAlignedBB(from.x,from.y,from.z,to.x,to.y,to.z).grow(1))){
+            if(ally==this||ManhuntCompat.isHostile(ally))continue;if(ally.getEntityBoundingBox().grow(.35).calculateIntercept(from,to)!=null){cancelActiveUse();return;}
+        }
+        bowSlot=equipInventorySlot(slot);moveForward=0;moveStrafing=0;
+        double lead=Math.min(15,distance/3);lookAt(enemy.posX+enemy.motionX*lead,enemy.posY+enemy.height*.5+.0028*distance*distance,enemy.posZ+enemy.motionZ*lead);
+        if(!isHandActive()&&age>=nextAttack)setActiveHand(EnumHand.MAIN_HAND);
+        if(isHandActive()&&getActiveItemStack().getItem()==Items.BOW&&getItemInUseMaxCount()>=20){stopActiveHand();nextAttack=age+15;}
+    }
     int ageTicks(){return age;}
     @Override public net.minecraft.entity.Entity changeDimension(int dim,net.minecraftforge.common.util.ITeleporter teleporter){
         if(teleporter.isVanilla()&&journey!=null&&journey.contact(dim))return this;
@@ -250,7 +274,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
             items.append(i).append(":").append(s.getItem().getRegistryName()).append("@").append(s.getMetadata()).append(" x").append(s.getCount());
         }
         return getName()+" | HP="+getHealth()+"/"+getMaxHealth()+" hunger="+getFoodStats().getFoodLevel()+" | position="+getPosition()+" home="+home+" dimension="+world.provider.getDimension()+"\n"
-            +activity()+" | auto="+autonomousEnabled()+" | industry="+industryEnabled()+" | journey="+journey.status()+" | search="+work.searchStatus()+" | navigation="+navigation+" empty="+emptyRoutes+" resets="+routeResets+" timeouts="+routeTimeouts+" bridges="+routeBuilt+" pendingTicks="+(pending==null?0:age-submittedAt)+" step="+step+"/"+path.length()+" goal="+plannedGoal+" | "+infrastructureStatus()+"\n"
+            +activity()+" | auto="+autonomousEnabled()+" | industry="+industryEnabled()+" | boss="+bosses.status()+" | journey="+journey.status()+" | search="+work.searchStatus()+" | navigation="+navigation+" empty="+emptyRoutes+" resets="+routeResets+" timeouts="+routeTimeouts+" bridges="+routeBuilt+" pendingTicks="+(pending==null?0:age-submittedAt)+" step="+step+"/"+path.length()+" goal="+plannedGoal+" | "+infrastructureStatus()+"\n"
             +"Historical tracked counters: "+SurvivorMemory.get((WorldServer)world).progress(getUniqueID())+"\nInventory: "+(items.length()==0?"empty":items.toString());
     }
     void recordVictory(){
@@ -325,7 +349,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
     private void scanThreats() {
         closeEnemies=0;
         java.util.List<EntityLivingBase> candidates=world.getEntitiesWithinAABB(EntityLivingBase.class,getEntityBoundingBox().grow(20),
-            e -> e!=this && e.isEntityAlive() && ManhuntCompat.isHostile(e));
+            e -> e!=this && e.isEntityAlive() && ManhuntCompat.isHostile(e)&&!(world.provider.getDimension()==1&&e instanceof net.minecraft.entity.monster.EntityEnderman enderman&&enderman.getAttackTarget()!=this));
         candidates.sort(java.util.Comparator.comparingDouble(e -> getDistanceSq(e)));
         EntityLivingBase best=null; double score=Double.MAX_VALUE;
         for(int i=0;i<Math.min(8,candidates.size());i++) {
@@ -422,7 +446,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
     }
     private static boolean safeBuildingBlock(ItemBlock b){
         var block=b.getBlock();
-        return block==net.minecraft.init.Blocks.OBSIDIAN||block==net.minecraft.init.Blocks.COBBLESTONE||block==net.minecraft.init.Blocks.STONE||block==net.minecraft.init.Blocks.PLANKS||block==net.minecraft.init.Blocks.BRICK_BLOCK||block==net.minecraft.init.Blocks.STONEBRICK;
+        return block==net.minecraft.init.Blocks.OBSIDIAN||block==net.minecraft.init.Blocks.COBBLESTONE||block==net.minecraft.init.Blocks.STONE||block==net.minecraft.init.Blocks.PLANKS||block==net.minecraft.init.Blocks.BRICK_BLOCK||block==net.minecraft.init.Blocks.STONEBRICK||block==net.minecraft.init.Blocks.END_STONE||block==net.minecraft.init.Blocks.NETHERRACK;
     }
     int missingWallBlocks(){
         int missing=0;
@@ -650,7 +674,8 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         if(action!=SurvivorBrain.Action.EVADE&&getHealth()<getMaxHealth()*.7f&&!isPotionActive(net.minecraft.init.MobEffects.ABSORPTION)&&!isPotionActive(net.minecraft.init.MobEffects.REGENERATION)&&(target==null||!visible||getDistanceSq(target)>196)){
             for(int i=0;i<36;i++){ItemStack apple=inventory.getStackInSlot(i);if(!apple.isEmpty()&&apple.getItem()==Items.GOLDEN_APPLE){foodSlot=i;action=SurvivorBrain.Action.EAT;break;}}
         }
-        if(action==SurvivorBrain.Action.APPROACH&&target!=null&&getPosition().distanceSq(home)>32*32)action=SurvivorBrain.Action.RETREAT;
+        if(action==SurvivorBrain.Action.APPROACH&&target!=null&&getPosition().distanceSq(home)>32*32&&!(target instanceof net.minecraft.entity.boss.EntityWither)&&!(target instanceof net.minecraft.entity.boss.EntityDragon)&&world.provider.getDimension()!=-1)action=SurvivorBrain.Action.RETREAT;
+        if(!dangerousHere()&&autonomousEnabled()&&!stressed&&(target==null||target instanceof net.minecraft.entity.boss.EntityDragon)&&bosses.dragonCombat(age)){activity="boss combat";invalidateRoute();onUpdateEntity();return;}
         if(action==SurvivorBrain.Action.RANGED&&gunSlot<0&&target!=null&&getDistanceSq(target)<9)action=findMelee()>=0&&target.getHealth()<=getMaxHealth()*2?SurvivorBrain.Action.MELEE:SurvivorBrain.Action.RETREAT;
         boolean retreat=action==SurvivorBrain.Action.RETREAT || action==SurvivorBrain.Action.EVADE;
         activity=retreat?"retreat":action==SurvivorBrain.Action.EAT?"eat":target!=null?"combat":action==SurvivorBrain.Action.BUILD?"build":action==SurvivorBrain.Action.SCAVENGE?"scavenge":action==SurvivorBrain.Action.EAT?"eat":"patrol";
@@ -942,7 +967,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         if(!world.isBlockLoaded(p)||getDistanceSqToCenter(p)>16||!SurvivorPermissions.allowed(this,p,false))return false;
         var state=world.getBlockState(p);var block=state.getBlock();
         // No containers, machinery, claims, ritual blocks, portals or structural supports.
-        if(block.hasTileEntity(state)||!java.util.Set.of(net.minecraft.init.Blocks.STONE,net.minecraft.init.Blocks.COBBLESTONE,net.minecraft.init.Blocks.DIRT,net.minecraft.init.Blocks.GRASS,net.minecraft.init.Blocks.PLANKS,net.minecraft.init.Blocks.LOG,net.minecraft.init.Blocks.LOG2,net.minecraft.init.Blocks.LEAVES,net.minecraft.init.Blocks.LEAVES2,net.minecraft.init.Blocks.BRICK_BLOCK,net.minecraft.init.Blocks.STONEBRICK).contains(block))return false;
+        if(block.hasTileEntity(state)||!java.util.Set.of(net.minecraft.init.Blocks.STONE,net.minecraft.init.Blocks.COBBLESTONE,net.minecraft.init.Blocks.DIRT,net.minecraft.init.Blocks.GRASS,net.minecraft.init.Blocks.PLANKS,net.minecraft.init.Blocks.LOG,net.minecraft.init.Blocks.LOG2,net.minecraft.init.Blocks.LEAVES,net.minecraft.init.Blocks.LEAVES2,net.minecraft.init.Blocks.BRICK_BLOCK,net.minecraft.init.Blocks.STONEBRICK,net.minecraft.init.Blocks.END_STONE,net.minecraft.init.Blocks.NETHERRACK).contains(block))return false;
         var hit=world.rayTraceBlocks(getPositionEyes(1F),new net.minecraft.util.math.Vec3d(p).add(.5,.5,.5),false,true,false);
         if(hit==null||!p.equals(hit.getBlockPos()))return false;
         if(!p.equals(routeDig)||!state.equals(routeDigState)){resetRouteDig();routeDig=p.toImmutable();routeDigState=state;}
