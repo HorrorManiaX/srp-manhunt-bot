@@ -246,6 +246,7 @@ final class SurvivorWork {
         if(target!=null)return;
         if(age<nextPlan)return;nextPlan=age+10;
         if(expedition!=null&&findResource())return;
+        if(world().provider.getDimension()==-1&&count(Item.getItemFromBlock(Blocks.SOUL_SAND))<4){if(mineOre(Blocks.SOUL_SAND))return;}
         if(bot.seasonWork(age))return;
         if(age>=nextEquipment){
             nextEquipment=age+100;
