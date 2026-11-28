@@ -28,3 +28,5 @@ Additional AltoClef resource tasks adapted from public CollectWoolTask, ShearShe
 Autonomous ranged fallback: gather actual string, feathers, flint, sticks and arrows to craft bows and ammunition; clear failed gather goals and skip pickups without inventory capacity. Natural chests now honor the Forge right-click event.
 
 Gather subtasks now keep a bounded visited-area history and explore loaded reachable waypoints when no resource mob or liquid is found. Food recovery follows the current expedition rather than a hard radius around the original home. Missing field workbench ingredients are gathered recursively.
+
+Furnace tasks now persist input, expected result, dimension and a UUID ownership mark on the real tile entity. Restore accepts only the matching marked furnace and rejects changed contents. Population restore retains original home and uses only nearby safe recovery positions instead of assigning a new camp. Full runtime validation remains outstanding.

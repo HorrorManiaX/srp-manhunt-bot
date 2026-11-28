@@ -70,15 +70,12 @@ final class SurvivorPopulation {
                 if(roster.contains(k)){
                     int dim=SurvivorRoster.dimension(roster.snapshot(k));
                     WorldServer savedWorld=net.minecraftforge.common.DimensionManager.getWorld(dim);
-                    if(savedWorld==null){status="parked "+full+": dimension "+dim+" unavailable";break;}
+                    if(savedWorld==null&&net.minecraftforge.common.DimensionManager.isDimensionRegistered(dim)&&(dim!=-1||server.getAllowNether())){net.minecraftforge.common.DimensionManager.initDimension(dim);savedWorld=net.minecraftforge.common.DimensionManager.getWorld(dim);}
+                    if(savedWorld==null){status="parked "+full+": dimension "+dim+" unavailable";continue;}
                     if(service.autoResume(server,savedWorld,k,null)){success();return;}
                     // Never relocate a saved traveller into another dimension or away from an unknown portal.
-                    if(dim==0){
-                        BlockPos fallback=pickSite(world,service);
-                        if(fallback!=null&&service.autoResume(server,world,k,fallback)){camp=fallback;success();return;}
-                    }
-                    status="parked "+full+": saved site unavailable; no permitted safe fallback";
-                    break;
+                    status="parked "+full+": saved site unavailable; preserving snapshot";
+                    continue;
                 }
                 if(service.parkedElsewhere(server,k)){status="parked "+full+" in another dimension";continue;}
                 BlockPos site=pickSite(world,service);

@@ -562,14 +562,16 @@ public final class SurvivorService extends CommandBase {
         var n=SurvivorRoster.get(world).snapshot(k);if(n==null||SurvivorRoster.dimension(n)!=world.provider.getDimension())return false;
         BlockPos pos=SurvivorRoster.position(n);
         if(savedSite(world,pos)&&restoreParked(server,world,k,pos,false))return true;
-        return fallback!=null&&resumeSite(world,fallback)&&restoreParked(server,world,k,fallback,true);
+        // A collision or unsafe saved feet position is not a reason to reset the camp.
+        if(world.isBlockLoaded(pos)){BlockPos nearby=nearResumeSite(world,pos);if(nearby!=null&&restoreParked(server,world,k,nearby,true))return true;}
+        return false;
     }
     private boolean restoreParked(MinecraftServer server,WorldServer world,String k,BlockPos pos,boolean relocated)throws CommandException{
         SurvivorRoster roster=SurvivorRoster.get(world);var n=roster.snapshot(k);
         if(n==null||SurvivorRoster.dimension(n)!=world.provider.getDimension()||!(relocated?resumeSite(world,pos):savedSite(world,pos)))return false;
         String name=plainName(n.getString("name"));
         if(!name.matches("[A-Za-z0-9_]{1,16}")||!key(name).equals(k)||activeName(name)||server.getPlayerList().getPlayerByUsername(name)!=null||bots.size()>=MAX)return false;
-        BlockPos home=relocated?pos:SurvivorRoster.home(n);
+        BlockPos home=SurvivorRoster.home(n);
         SurvivorPlayer bot=new SurvivorPlayer(server,world,new GameProfile(SurvivorRoster.uuid(n),name),home);
         bot.setPositionAndRotation(pos.getX()+.5,pos.getY(),pos.getZ()+.5,0,0);
         SurvivorRoster.restore(bot,n);

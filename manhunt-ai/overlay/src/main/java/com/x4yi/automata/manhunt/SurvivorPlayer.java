@@ -328,6 +328,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         SurvivorService.INSTANCE.reportVictory(this);
     }
     public String activity() { return "order="+combatOrder+"/kills="+victories+"/"+activity+"/"+work.status()+"/furnace="+furnace.status()+"/build="+buildStatus()+"/season="+season.status()+"/OMT="+autoTurret.status()+"/MCH="+vehicles.status()+"/arena="+arena.status(); }
+    SurvivorFurnace furnace(){return furnace;}
     boolean hasFurnaceStation(){return furnace.validStation();}
     boolean furnaceBusy(){return furnace.active();}
     void industry(boolean enabled){work.industry(enabled);invalidateRoute();}
