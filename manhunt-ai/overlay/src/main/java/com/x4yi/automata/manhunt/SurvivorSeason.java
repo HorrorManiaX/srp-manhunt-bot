@@ -16,6 +16,7 @@ final class SurvivorSeason {
     private static final ResourceLocation LURE=new ResourceLocation("srparasites:evolutionlure"),SPECIMEN=new ResourceLocation("overlast:final_specimen");
     SurvivorSeason(SurvivorPlayer bot){this.bot=bot;technology=new SurvivorTechnology(bot);}
     String status(){return status;}
+    ItemStack missingResource(){return technology.missingResource();}
     boolean needsIron(){return (count(SPECIMEN,-1)>0||bot.arenaSpecimen())&&count(new ResourceLocation("minecraft:iron_block"),-1)<9&&count(new ResourceLocation("minecraft:iron_ingot"),-1)<81;}
     static boolean useful(ItemStack s){
         if(s.isEmpty()||s.getItem().getRegistryName()==null)return false;
