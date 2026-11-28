@@ -137,3 +137,41 @@ patch('navigation/PathfindingExecutor.java', [
                         : PathResult.EMPTY;
                 if (result.isEmpty() && !cancelled.get()) result = AutomatonPathfinder.findPath(''')
 ])
+
+# Goal-aware live server submissions share the existing bounded queue, cancellation
+# and immutable snapshots. The anchor only controls snapshot coverage, not success.
+patch('navigation/PathfindingExecutor.java', [
+    ('''        if (world.isRemote) {
+            return CompletableFuture.completedFuture(PathResult.EMPTY);
+        }
+        long benchCacheStart''','''        return submitServerGoal(world,start,goal,cacheChunkRadius,settings,cancelled,nodePenalties,null);
+    }
+
+    public static CompletableFuture<PathResult> submitServerGoal(
+            World world, BlockPos start, BlockPos goal, int cacheChunkRadius,
+            PathfindingSettings settings, AtomicBoolean cancelled,
+            it.unimi.dsi.fastutil.longs.Long2FloatMap nodePenalties,
+            com.x4yi.automata.manhunt.SurvivorGoals.Goal searchGoal) {
+        if (world.isRemote) {
+            return CompletableFuture.completedFuture(PathResult.EMPTY);
+        }
+        long benchCacheStart'''),
+    ('new PathTask(snapshot, start, goal, settings, cancelled, future, nodePenalties)',
+     'new PathTask(snapshot, start, goal, settings, cancelled, future, nodePenalties, searchGoal)'),
+    ('private final BlockPos goal;',
+     'private final BlockPos goal;\n        private final com.x4yi.automata.manhunt.SurvivorGoals.Goal searchGoal;'),
+    ('''                it.unimi.dsi.fastutil.longs.Long2FloatMap nodePenalties) {
+            this.snapshot''',
+     '''                it.unimi.dsi.fastutil.longs.Long2FloatMap nodePenalties,
+                com.x4yi.automata.manhunt.SurvivorGoals.Goal searchGoal) {
+            this.searchGoal = searchGoal;
+            this.snapshot'''),
+    ('''PathResult result = settings.allowClimbing()''',
+     '''PathResult result = searchGoal != null
+                        ? com.x4yi.automata.manhunt.SurvivorServerNavigation.find(snapshot,
+                            start.getX(), start.getY(), start.getZ(), searchGoal,
+                            settings, cancelled, nodePenalties)
+                        : settings.allowClimbing()'''),
+    ('if (result.isEmpty() && !cancelled.get()) result = AutomatonPathfinder.findPath(',
+     'if (searchGoal == null && result.isEmpty() && !cancelled.get()) result = AutomatonPathfinder.findPath(')
+])

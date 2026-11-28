@@ -156,6 +156,31 @@ final class SurvivorWork {
     private boolean standable(BlockPos p){
         return inRange(p)&&SurvivorTerrain.stand(world(),p);
     }
+    // Choose all observed, reachable-in-principle mining stances. The pathfinder
+    // decides which is actually connected, instead of assuming nearest is best.
+    SurvivorGoals.Goal navigationGoal(BlockPos anchor){
+        if(anchor==null||target==null||!anchor.equals(destination)||gather.destination()!=null)return null;
+        if(!matches(target,task)||!SurvivorPermissions.allowed(bot,target,false))return null;
+        java.util.ArrayList<SurvivorGoals.Goal> candidates=new java.util.ArrayList<>();
+        for(EnumFacing face:EnumFacing.HORIZONTALS)for(int radius=1;radius<=2;radius++)for(int dy=-3;dy<=1;dy++){
+            BlockPos q=target.offset(face,radius).up(dy);
+            if(!standable(q)||rejected(q)||!world().getWorldBorder().contains(q))continue;
+            Vec3d eye=new Vec3d(q).add(.5,bot.getEyeHeight(),.5),center=new Vec3d(target).add(.5,.5,.5);
+            if(eye.squareDistanceTo(center)>16||q.distanceSq(target)>15)continue;
+            var hit=world().rayTraceBlocks(eye,center,false,false,false);
+            if(hit==null||!target.equals(hit.getBlockPos()))continue;
+            candidates.add(new SurvivorGoals.Block(new SurvivorRouteSearch.Cell(q.getX(),q.getY(),q.getZ())));
+        }
+        if(candidates.isEmpty())return null;
+        return new SurvivorGoals.Composite(candidates);
+    }
+    boolean adoptNavigationGoal(BlockPos anchor,BlockPos endpoint){
+        if(target==null||anchor==null||!anchor.equals(destination)||endpoint==null||!standable(endpoint))return false;
+        if(endpoint.distanceSq(target)>15)return false;
+        var hit=world().rayTraceBlocks(new Vec3d(endpoint).add(.5,bot.getEyeHeight(),.5),new Vec3d(target).add(.5,.5,.5),false,false,false);
+        if(hit==null||!target.equals(hit.getBlockPos()))return false;
+        destination=endpoint;return true;
+    }
     private BlockPos adjacent(BlockPos p){
         BlockPos best=null;double d=Double.MAX_VALUE;
         for(EnumFacing face:EnumFacing.HORIZONTALS)for(int radius=1;radius<=2;radius++)for(int dy=-3;dy<=1;dy++){
