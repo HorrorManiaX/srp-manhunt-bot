@@ -16,7 +16,7 @@ public final class SurvivorSrpKnowledge {
         if(PROJECTILES.contains(path))return new Profile(Threat.PROJECTILE,6,2.2,true,true);
         if(path.equals("cloudtoxic")||path.equals("orb")||path.equals("source")||path.equals("scent")||path.equals("biomass"))return new Profile(Threat.CLOUD,9,2.4,true,false);
         if(path.equals("bomb")||path.startsWith("bomber")||path.startsWith("carrier"))return new Profile(Threat.EXPLOSIVE,16,2.2,true,true);
-        if(SIEGE.contains(path)||path.startsWith("anc_")||path.startsWith("pure_")||path.startsWith("beckon")||path.startsWith("dispatcher"))return new Profile(Threat.SIEGE,32,3,true,false);
+        if(SIEGE.contains(path)||path.startsWith("anc_")||path.startsWith("pure_")||path.startsWith("beckon")||path.startsWith("dispatcher")||path.startsWith("rooter")||path.equals("cruxa")||path.equals("dredge")||path.equals("herd")||path.equals("worm_carrier"))return new Profile(Threat.SIEGE,32,3,true,false);
         boolean adapted=path.startsWith("ada_"),primitive=path.startsWith("pri_");
         String kind=adapted||primitive?path.substring(4):path;
         double k=adapted?1.6:1;
@@ -28,6 +28,9 @@ public final class SurvivorSrpKnowledge {
             case "manducater","burrower","tozoon","viscera" -> new Profile(Threat.AMBUSH,adapted?22:12,1.5*k,true,false);
             case "summoner" -> new Profile(Threat.SUMMON,adapted?30:16,1.65*k,true,true);
             case "devourer","sim_squid" -> new Profile(Threat.AQUATIC,adapted?24:12,1.5*k,true,true);
+            case "sim_enderman","fer_enderman","mar_enderman" -> new Profile(Threat.AMBUSH,14,1.7,true,false);
+            case "hi_skeleton" -> new Profile(Threat.RANGED,14,1.5,true,true);
+            case "sim_bigspider","sim_bear","fer_bear","mar_bear","hi_golem" -> new Profile(Threat.CONTACT,12,1.7,true,true);
             case "vermin","gnat","hi_blaze" -> new Profile(Threat.FLYING,adapted?24:10,1.4*k,adapted,true);
             default -> new Profile(Threat.CONTACT,adapted?24:primitive?12:6,adapted?2.4:primitive?1.5:1.15,adapted||primitive,true);
         };

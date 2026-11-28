@@ -235,6 +235,14 @@ public final class SurvivorService extends CommandBase {
             for(SurvivorPlayer ally:bots.values()) if(ally!=victim && ally.world==victim.world && ally.getDistanceSq(victim)<=144 && ally.canEntityBeSeen(victim)) ally.alert(living,living.getPosition());
         } else victim.alert(null,victim.getPosition());
     }
+    @SubscribeEvent(priority=net.minecraftforge.fml.common.eventhandler.EventPriority.LOWEST,receiveCanceled=false)
+    public void onSrpDamage(net.minecraftforge.event.entity.living.LivingDamageEvent event){
+        if(event.getEntityLiving().world.isRemote||!(event.getEntityLiving() instanceof SurvivorPlayer bot)||event.getAmount()<=0)return;
+        if(event.getSource().getTrueSource() instanceof net.minecraft.entity.EntityLivingBase attacker){
+            String id=SurvivorParasiteTactics.path(attacker);
+            if(!id.isEmpty())SurvivorMemory.get((WorldServer)bot.world).rememberSrpDamage(bot.getUniqueID(),id,event.getAmount(),bot.getPosition(),bot.world.getTotalWorldTime(),false);
+        }
+    }
     @SubscribeEvent(priority=net.minecraftforge.fml.common.eventhandler.EventPriority.HIGHEST,receiveCanceled=false)
     public void onDowned(net.minecraftforge.event.entity.living.LivingDeathEvent event){
         if(!event.getEntityLiving().world.isRemote&&event.getEntityLiving() instanceof SurvivorPlayer bot&&bots.get(key(bot.getName()))==bot&&bot.revival().intercept(event.getSource())){
@@ -253,7 +261,11 @@ public final class SurvivorService extends CommandBase {
     @SubscribeEvent(priority=net.minecraftforge.fml.common.eventhandler.EventPriority.LOWEST,receiveCanceled=false)
     public void onDeath(net.minecraftforge.event.entity.living.LivingDeathEvent event){
         if(!event.getEntityLiving().world.isRemote&&event.getEntityLiving() instanceof SurvivorPlayer bot&&bots.get(key(bot.getName()))==bot){
-            SurvivorMemory.get((WorldServer)bot.world).count(bot.getUniqueID(),"deaths");
+            SurvivorMemory memory=SurvivorMemory.get((WorldServer)bot.world);memory.count(bot.getUniqueID(),"deaths");
+            if(event.getSource().getTrueSource() instanceof net.minecraft.entity.EntityLivingBase attacker){
+                String id=SurvivorParasiteTactics.path(attacker);
+                if(!id.isEmpty())memory.rememberSrpDamage(bot.getUniqueID(),id,bot.getMaxHealth(),bot.getPosition(),bot.world.getTotalWorldTime(),true);
+            }
             SurvivorRoster roster=SurvivorRoster.get((WorldServer)bot.world);
             boolean parasite=SurvivorSrpEscape.parasiteDeath(event);
             boolean escape=parasite&&population.srpEscape()&&SurvivorSrpEscape.offered(bot);

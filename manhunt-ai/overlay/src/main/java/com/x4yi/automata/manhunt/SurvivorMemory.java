@@ -41,6 +41,28 @@ public final class SurvivorMemory extends WorldSavedData {
         if(!java.util.Set.of("mined","crafted","encounters","explored","placed","kills","deaths","loot","active_seconds").contains(kind))return;
         NBTTagCompound a=agent(id,true);a.setInteger(kind,Math.min(1000000,a.getInteger(kind)+1));markDirty();
     }
+    void rememberSrpDamage(UUID id,String kind,float damage,BlockPos pos,long tick,boolean fatal){
+        if(kind==null||kind.isEmpty()||!kind.matches("[a-z0-9_]{1,80}")||!Float.isFinite(damage))return;
+        NBTTagCompound a=agent(id,true), stats=a.getCompoundTag("srpCombat");
+        if(!stats.hasKey(kind,10)&&stats.getKeySet().size()>=128)return;
+        NBTTagCompound e=stats.getCompoundTag(kind);
+        e.setFloat("peak",Math.max(e.getFloat("peak"),Math.max(0,Math.min(10000,damage))));
+        e.setInteger("hits",Math.min(100000,e.getInteger("hits")+1));
+        if(fatal)e.setInteger("fatal",Math.min(10000,e.getInteger("fatal")+1));
+        e.setLong("tick",tick);stats.setTag(kind,e);a.setTag("srpCombat",stats);
+        if(fatal){
+            NBTTagCompound danger=a.getCompoundTag("srpFatalSite");danger.setLong("pos",pos.toLong());danger.setLong("tick",tick);a.setTag("srpFatalSite",danger);
+        }
+        markDirty();
+    }
+    double srpObservedDamage(UUID id,String kind){
+        return agent(id,false).getCompoundTag("srpCombat").getCompoundTag(kind).getFloat("peak");
+    }
+    BlockPos srpFatalSite(UUID id,long tick){
+        var a=agent(id,false);if(!a.hasKey("srpFatalSite",10))return null;
+        var n=a.getCompoundTag("srpFatalSite");long elapsed=tick-n.getLong("tick");
+        return elapsed>=0&&elapsed<12000?BlockPos.fromLong(n.getLong("pos")):null;
+    }
     String progress(UUID id){
         NBTTagCompound a=agent(id,false);
         return "mined="+a.getInteger("mined")+" crafted="+a.getInteger("crafted")+" explored="+a.getInteger("explored")+" placed="+a.getInteger("placed")+" kills="+a.getInteger("kills")+" deaths="+a.getInteger("deaths")+" loot_pickups="+a.getInteger("loot")+" tracked_minutes="+(a.getInteger("active_seconds")/60);

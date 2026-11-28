@@ -21,7 +21,8 @@ final class SurvivorSrpEvasion {
     boolean urgent(int age){return age<until&&!threats.isEmpty();}
     void scan(int age,boolean stressed){
         if(age<nextScan)return;
-        nextScan=age+(stressed?5:urgent(age)?1:3);
+        boolean high=SurvivorSrpPhase.state((net.minecraft.world.WorldServer)bot.world).phase()>=5;
+        nextScan=age+(stressed?5:urgent(age)?1:high?2:4);
         threats.clear();preferred=null;
         var entities=bot.world.getEntitiesWithinAABBExcludingEntity(bot,bot.getEntityBoundingBox().grow(18,10,18));
         entities.sort(Comparator.comparingDouble(bot::getDistanceSq));
@@ -32,9 +33,9 @@ final class SurvivorSrpEvasion {
             var id=EntityList.getKey(e);
             String key=id!=null&&"srparasites".equals(id.getNamespace())?id.getPath():"";
             var p=SurvivorSrpKnowledge.profile(key);
-            if(e instanceof EntityLivingBase living&&ManhuntCompat.isHostile(living)&&!key.isEmpty()){
+            if(e instanceof EntityLivingBase living&&ManhuntCompat.isHostile(living)&&!key.isEmpty()&&p.threat()!=SurvivorSrpKnowledge.Threat.PROJECTILE&&p.threat()!=SurvivorSrpKnowledge.Threat.WAVE&&p.threat()!=SurvivorSrpKnowledge.Threat.CLOUD){
                 if(!visible(e)||Math.abs(e.posY-bot.posY)>Math.max(6,e.height+2))continue;
-                double attack=SurvivorParasiteTactics.attack(living);
+                double attack=Math.max(SurvivorParasiteTactics.attack(living),bot.observedSrpDamage(key));
                 boolean lethal=SurvivorSrpKnowledge.catastrophic(living.getHealth(),attack,bot.getHealth(),p.avoidMelee());
                 boolean wind=ModCompatBridge.isCustomAoeAttacker(e)&&ModCompatBridge.getCustomAoeWindupProgress(e)>0;
                 double dx=bot.posX-e.posX,dz=bot.posZ-e.posZ;

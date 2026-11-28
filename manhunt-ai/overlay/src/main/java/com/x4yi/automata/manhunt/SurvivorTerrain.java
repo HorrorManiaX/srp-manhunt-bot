@@ -11,7 +11,7 @@ final class SurvivorTerrain {
         if(!w.isBlockLoaded(p))return true;
         var s=w.getBlockState(p);var b=s.getBlock();var m=s.getMaterial();
         String name=b.getClass().getSimpleName();
-        return m==Material.LAVA||m==Material.FIRE||b==Blocks.CACTUS||b==Blocks.MAGMA||b==Blocks.WEB||name.equals("BlockParasiteCactus")||name.equals("BlockParasiteMouth")||name.equals("BlockParasiteFog")||name.equals("BlockInfestedRemain");
+        return m==Material.LAVA||m==Material.FIRE||b==Blocks.CACTUS||b==Blocks.MAGMA||b==Blocks.WEB||name.equals("BlockParasiteCactus")||name.equals("BlockParasiteMouth")||name.equals("BlockParasiteFog")||name.equals("BlockInfestedRemain")||name.equals("BlockResidue")||name.equals("BlockWebBase");
     }
     static boolean stand(World w,BlockPos p){
         return p.getY()>0&&p.getY()<255&&w.getWorldBorder().contains(p)&&!hazardous(w,p)&&!hazardous(w,p.up())&&!hazardous(w,p.down())
