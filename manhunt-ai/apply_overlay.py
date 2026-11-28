@@ -125,3 +125,14 @@ s=gradle.read_text(encoding='utf-8')
 # implementation is a Gradle build dependency, not a bundled or mandatory Forge mod dependency.
 # Keep it unchanged for the upstream test suite.
 gradle.write_text(s,encoding='utf-8')
+
+# Per-survivor server path engine: no client Baritone bootstrap or Fabric mixins.
+# Use the ported search first on immutable snapshots, with legacy parkour fallback.
+patch('navigation/PathfindingExecutor.java', [
+    ('PathResult result = AutomatonPathfinder.findPath(', '''PathResult result = settings.allowClimbing()
+                        ? com.x4yi.automata.manhunt.SurvivorServerNavigation.find(snapshot,
+                            start.getX(), start.getY(), start.getZ(), goal.getX(), goal.getY(), goal.getZ(),
+                            settings, cancelled, nodePenalties)
+                        : PathResult.EMPTY;
+                if (result.isEmpty() && !cancelled.get()) result = AutomatonPathfinder.findPath(''')
+])
