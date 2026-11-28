@@ -537,7 +537,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         return requestBuild(pos,item,true);
     }
     private boolean requestBuild(BlockPos pos, net.minecraft.util.ResourceLocation item,boolean fieldBench) {
-        if (!world.isBlockLoaded(pos) || (fieldBench?(pos.distanceSq(home)>128*128||pos.distanceSq(getPosition())>36):pos.distanceSq(home)>12*12) || !world.isAirBlock(pos) || !SurvivorPermissions.allowed(this,pos,true)) return false;
+        if (!world.isBlockLoaded(pos) || (fieldBench?(pos.distanceSq(getPosition())>36):pos.distanceSq(home)>12*12) || !world.isAirBlock(pos) || !SurvivorPermissions.allowed(this,pos,true)) return false;
         if(buildGoal!=null)return buildGoal.equals(pos)&&java.util.Objects.equals(buildItem,item);
         buildGoal = pos; buildItem = item; buildMeta=-1;fieldBuild=fieldBench;buildDeadline = age + 400; buildApproach=null;nextBuildApproach=0;invalidateRoute();return true;
     }
