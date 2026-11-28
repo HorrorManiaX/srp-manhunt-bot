@@ -161,19 +161,26 @@ final class SurvivorWork {
         for(EnumFacing face:EnumFacing.HORIZONTALS)for(int radius=1;radius<=2;radius++)for(int dy=-3;dy<=1;dy++){
             BlockPos q=p.offset(face,radius).up(dy);
             if(!standable(q))continue;
-            var hit=world().rayTraceBlocks(new Vec3d(q).add(.5,bot.getEyeHeight(),.5),new Vec3d(p).add(.5,.5,.5),false,true,false);
+            var hit=world().rayTraceBlocks(new Vec3d(q).add(.5,bot.getEyeHeight(),.5),new Vec3d(p).add(.5,.5,.5),false,false,false);
             if(hit!=null&&p.equals(hit.getBlockPos())&&bot.getDistanceSqToCenter(q)<d){best=q;d=bot.getDistanceSqToCenter(q);}
         }
         return best;
     }
     private boolean visible(BlockPos p){
-        var hit=world().rayTraceBlocks(bot.getPositionEyes(1F),new Vec3d(p).add(.5,.5,.5),false,true,false);
+        var hit=world().rayTraceBlocks(bot.getPositionEyes(1F),new Vec3d(p).add(.5,.5,.5),false,false,false);
         return hit!=null&&p.equals(hit.getBlockPos());
     }
     private boolean matches(BlockPos p,SurvivorProgression.Task kind){
         if(!world().isBlockLoaded(p)||!inRange(p))return false;
         var block=world().getBlockState(p).getBlock();
-        if(requestedOre!=null)return block==requestedOre&&(requestedMeta<0||block.damageDropped(world().getBlockState(p))==requestedMeta);
+        if(requestedOre!=null){
+            if(block!=requestedOre)return false;
+            var state=world().getBlockState(p);
+            if(block==Blocks.TALLGRASS)return state.getValue(net.minecraft.block.BlockTallGrass.TYPE)==net.minecraft.block.BlockTallGrass.EnumType.GRASS;
+            if(block==Blocks.REEDS)return world().isBlockLoaded(p.down())&&world().getBlockState(p.down()).getBlock()==Blocks.REEDS;
+            if(block==Blocks.NETHER_WART)return state.getValue(net.minecraft.block.BlockNetherWart.AGE)==3;
+            return requestedMeta<0||block.damageDropped(state)==requestedMeta;
+        }
         return kind==SurvivorProgression.Task.WOOD?(block==Blocks.LOG||block==Blocks.LOG2||block==Blocks.PLANKS):
             kind==SurvivorProgression.Task.STONE?(block==Blocks.STONE||block==Blocks.COBBLESTONE):false;
     }
@@ -355,7 +362,7 @@ final class SurvivorWork {
         if(item==Items.ARROW&&SurvivorCrafting.craftOutput(bot,item,false))return true;
         if(SurvivorGatherTask.supported(need))return gather.plan(need,age);
         if(item==Items.FLINT)return mineOre(Blocks.GRAVEL);
-        if(item==Items.WHEAT_SEEDS)return mineOre(Blocks.TALLGRASS,1);
+        if(item==Items.WHEAT_SEEDS)return mineOre(Blocks.TALLGRASS);
         if(item==Items.REEDS)return mineOre(Blocks.REEDS);
         if(item==Items.NETHER_WART)return mineOre(Blocks.NETHER_WART);
         if(item==Items.FLINT_AND_STEEL){if(craft(item,false))return true;if(!has(Items.FLINT))return acquire(new ItemStack(Items.FLINT),depth+1,chain);if(!has(Items.IRON_INGOT))return industrialStep(true);return false;}
@@ -472,7 +479,7 @@ final class SurvivorWork {
         if(!state.getBlock().canHarvestBlock(world(),target,bot)){BlockPos p=target;reject(p);clear();searchStatus="tool cannot harvest "+p;return false;}
         bot.faceBlock(target);bot.moveForward=0;bot.moveStrafing=0;
         if(newMining){
-            var trace=world().rayTraceBlocks(bot.getPositionEyes(1F),new Vec3d(target).add(.5,.5,.5),false,true,false);
+            var trace=world().rayTraceBlocks(bot.getPositionEyes(1F),new Vec3d(target).add(.5,.5,.5),false,false,false);
             if(trace==null||!target.equals(trace.getBlockPos())){resetMining();return false;}
             var event=net.minecraftforge.common.ForgeHooks.onLeftClickBlock(bot,target,trace.sideHit,trace.hitVec);
             if(event.isCanceled()||event.getUseItem()==net.minecraftforge.fml.common.eventhandler.Event.Result.DENY||event.getUseBlock()==net.minecraftforge.fml.common.eventhandler.Event.Result.DENY){BlockPos p=target;reject(p);clear();searchStatus="left-click denied "+p;return false;}
