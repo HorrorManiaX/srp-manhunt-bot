@@ -551,12 +551,15 @@ public final class SurvivorService extends CommandBase {
     // Called only after a genuine vanilla portal collision requested a transfer.
     private boolean advanceJourney(SurvivorPlayer old){
         int dim=old.journey().pendingDimension();if(dim==Integer.MIN_VALUE)return false;
+        if(!old.journey().approveTravel())return false;
         WorldServer destination=net.minecraftforge.common.DimensionManager.getWorld(dim);
+        if(destination==null&&SurvivorChunkLoader.portalGeneration()&&net.minecraftforge.common.DimensionManager.isDimensionRegistered(dim)&&(dim!=-1||old.getServer().getAllowNether())){
+            net.minecraftforge.common.DimensionManager.initDimension(dim);destination=net.minecraftforge.common.DimensionManager.getWorld(dim);
+        }
         BlockPos exit=old.journey().findExit(destination,old.ageTicks());if(exit==null||destination==null)return false;
         MinecraftServer server=old.getServer();int sourceDim=old.world.provider.getDimension();
         if(dim==sourceDim||!old.isEntityAlive()||!SurvivorTerrain.stand(destination,exit)
             ||server.getPlayerList().getPlayerByUUID(old.getUniqueID())!=null||destination.getEntityFromUuid(old.getUniqueID())!=null)return false;
-        if(!net.minecraftforge.common.ForgeHooks.onTravelToDimension(old,dim)){old.journey().failed();return false;}
         String k=key(old.getName());SurvivorRoster roster=SurvivorRoster.get((WorldServer)old.world);
         if(!roster.park(k,old))return false;
         var snapshot=roster.snapshot(k);var player=snapshot.getCompoundTag("player");player.setInteger("Dimension",dim);snapshot.setTag("player",player);

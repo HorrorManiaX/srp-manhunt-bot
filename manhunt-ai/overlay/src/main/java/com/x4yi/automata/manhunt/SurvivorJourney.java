@@ -10,6 +10,8 @@ final class SurvivorJourney {
     private final SurvivorPlayer bot;
     private final SurvivorPortalConstruction construction;
     private final SurvivorStrongholdSearch stronghold;
+    private final SurvivorExitPortal exitBuilder;
+    private boolean travelApproved;
     private boolean constructPortal;
     private int desired=Integer.MIN_VALUE, cursor,nextSearch,requested=Integer.MIN_VALUE,exitCursor,contactAge=-1;
     private BlockPos exitOrigin,overworldHome;
@@ -18,7 +20,7 @@ final class SurvivorJourney {
     private int skulls(){int n=0;for(int i=0;i<36;i++){ItemStack s=bot.inventory.getStackInSlot(i);if(!s.isEmpty()&&s.getItem()==Items.SKULL&&s.getMetadata()==1)n+=s.getCount();}return n;}
     private int soulSand(){return count(net.minecraft.item.Item.getItemFromBlock(Blocks.SOUL_SAND));}
     private String status="idle";
-    SurvivorJourney(SurvivorPlayer bot){this.bot=bot;construction=new SurvivorPortalConstruction(bot);stronghold=new SurvivorStrongholdSearch(bot);}
+    SurvivorJourney(SurvivorPlayer bot){this.bot=bot;construction=new SurvivorPortalConstruction(bot);stronghold=new SurvivorStrongholdSearch(bot);exitBuilder=new SurvivorExitPortal(bot);}
     ItemStack supplyNeed(){
         if(constructPortal&&desired==-1)return construction.need();
         if(desired==1&&stronghold.needsEyes())return new ItemStack(Items.ENDER_EYE);
@@ -104,22 +106,24 @@ final class SurvivorJourney {
     boolean contact(int dim){
         int actual=bot.world.provider.getDimension()==1&&dim==1?0:dim;
         if(actual!=desired||!portalAt(bot.getPosition())&&!portalAt(bot.getPosition().up())&&!portalAt(bot.getPosition().down()))return false;
-        if(requested!=actual){requested=actual;contactAge=-1;exitCursor=0;exitOrigin=null;}status="portal contact";return true;
+        if(requested!=actual){requested=actual;contactAge=-1;exitCursor=0;exitOrigin=null;exitBuilder.reset();travelApproved=false;}status="portal contact";return true;
     }
     int pendingDimension(){return requested;}
+    boolean approveTravel(){if(travelApproved)return true;travelApproved=net.minecraftforge.common.ForgeHooks.onTravelToDimension(bot,requested);if(!travelApproved)failed();return travelApproved;}
     BlockPos findExit(WorldServer destination,int age){
         if(requested==Integer.MIN_VALUE)return null;
         if(contactAge<0)contactAge=age;
-        if(age-contactAge>600||!portalAt(bot.getPosition())&&!portalAt(bot.getPosition().up())&&!portalAt(bot.getPosition().down())){failed();return null;}
+        if(age-contactAge>2400||!portalAt(bot.getPosition())&&!portalAt(bot.getPosition().up())&&!portalAt(bot.getPosition().down())){failed();return null;}
         if(destination==null){status="destination dimension not loaded";return null;}
         int source=bot.world.provider.getDimension();
         if(requested==1||source==1){
             BlockPos p=requested==1?destination.getSpawnCoordinate():destination.getSpawnPoint();
             if(p==null)return null;
+            SurvivorChunkLoader.loadOne(destination,p.getX()>>4,p.getZ()>>4,SurvivorChunkLoader.portalGeneration());
             for(int dy:new int[]{0,1,2,-1,3,-2})for(int dx=-2;dx<=2;dx++)for(int dz=-2;dz<=2;dz++){
                 BlockPos q=p.add(dx,dy,dz);if(SurvivorTerrain.stand(destination,q))return q;
             }
-            status="end arrival platform unavailable";return null;
+            status="end arrival platform unavailable";return requested==1?exitBuilder.endPlatform(destination,p):null;
         }
         if(exitOrigin==null){
             double factor=bot.world.provider.getMovementFactor()/destination.provider.getMovementFactor();
@@ -137,9 +141,10 @@ final class SurvivorJourney {
                 if(destination.isBlockLoaded(q)&&destination.getBlockState(q).getBlock()!=Blocks.PORTAL&&SurvivorTerrain.stand(destination,q))return q;
             }
         }
-        if(exitCursor>=size)failed();else status="searching linked portal "+exitCursor+"/"+size;
-        return null;
+        if(exitCursor>=size){status="preparing linked portal";return exitBuilder.findOrCreate(destination,exitOrigin);}
+        status="searching linked portal "+exitCursor+"/"+size;
+        SurvivorChunkLoader.loadOne(destination,exitOrigin.getX()>>4,exitOrigin.getZ()>>4,SurvivorChunkLoader.portalGeneration());return null;
     }
-    void arrived(){desired=Integer.MIN_VALUE;requested=Integer.MIN_VALUE;status="arrived";}
-    void failed(){requested=Integer.MIN_VALUE;contactAge=-1;status="destination portal not loaded or unsafe";portal=null;origin=null;cursor=0;exitOrigin=null;}
+    void arrived(){desired=Integer.MIN_VALUE;requested=Integer.MIN_VALUE;travelApproved=false;status="arrived";}
+    void failed(){requested=Integer.MIN_VALUE;travelApproved=false;exitBuilder.reset();contactAge=-1;status="destination portal not loaded or unsafe";portal=null;origin=null;cursor=0;exitOrigin=null;}
 }

@@ -15,7 +15,8 @@ public final class SurvivorChunkLoader {
     private static Object owner;
     private static final Map<UUID,Lease> leases=new HashMap<>();
     private record Lease(WorldServer world,ForgeChunkManager.Ticket ticket){}
-    private static boolean initialized,enabled,generate;
+    private static boolean initialized,enabled,generate,portalGeneration;
+    private static int nextChunkTick;
     private static int radius,cursor;
     private SurvivorChunkLoader(){}
     public static void register(Object mod){
@@ -30,7 +31,18 @@ public final class SurvivorChunkLoader {
         enabled=cfg.getBoolean("keepNearbyChunks","navigation",true,"Keep a small bounded chunk window around active AI.");
         radius=cfg.getInt("chunkRadius","navigation",1,0,1,"0=one chunk; 1=3x3 chunks per agent.");
         generate=cfg.getBoolean("generateNewChunks","navigation",false,"Allow one new chunk per second globally while not stressed. False loads existing terrain only.");
+        portalGeneration=cfg.getBoolean("generatePortalDestination","navigation",true,"Generate a bounded destination chunk after genuine portal travel, like a normal player.");
         if(cfg.hasChanged())cfg.save();
+    }
+    static boolean portalGeneration(){init();return portalGeneration;}
+    static boolean loadOne(WorldServer world,int x,int z,boolean allowGenerate){
+        if(world.getChunkProvider().getLoadedChunk(x,z)!=null)return true;
+        int now=world.getMinecraftServer().getTickCounter();
+        if(now<nextChunkTick)return false;
+        nextChunkTick=now+20;
+        Chunk c=world.getChunkProvider().loadChunk(x,z);
+        if(c==null&&allowGenerate)c=world.getChunkProvider().provideChunk(x,z);
+        return c!=null;
     }
     static void tick(Collection<SurvivorPlayer> bots,boolean stressed){
         init();
@@ -63,14 +75,13 @@ public final class SurvivorChunkLoader {
             Chunk chunk=world.getChunkProvider().getLoadedChunk(c.x,c.z);
             if(chunk==null){
                 if(loaded)continue;loaded=true;
-                chunk=world.getChunkProvider().loadChunk(c.x,c.z);
-                if(chunk==null&&generate)chunk=world.getChunkProvider().provideChunk(c.x,c.z);
+                if(loadOne(world,c.x,c.z,generate))chunk=world.getChunkProvider().getLoadedChunk(c.x,c.z);
             }
             if(chunk!=null)ForgeChunkManager.forceChunk(ticket,c);
         }
     }
     static void clear(){
         for(Lease lease:leases.values())ForgeChunkManager.releaseTicket(lease.ticket());
-        leases.clear();initialized=false;cursor=0;
+        leases.clear();initialized=false;cursor=0;nextChunkTick=0;
     }
 }
