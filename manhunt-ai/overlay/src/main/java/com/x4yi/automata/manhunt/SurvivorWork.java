@@ -20,6 +20,7 @@ final class SurvivorWork {
     private final BlockPos home;
     private final SurvivorProgression.Role role;
     private final SurvivorTechnology technology;
+    private final SurvivorTaskChain taskChain=new SurvivorTaskChain();
     private int nextTech,nextDefenseMaterials,nextEquipment;
     private boolean industry;
     private int defenseDeficit;
@@ -66,7 +67,7 @@ final class SurvivorWork {
     private final java.util.LinkedHashMap<BlockPos,Integer> failedTargets=new java.util.LinkedHashMap<>();
     private static final int SCAN_SIZE=SurvivorExplorationPolicy.SCAN_SIZE;
     private boolean inRange(BlockPos p){return SurvivorExplorationPolicy.within(p.distanceSq(home));}
-    String searchStatus(){return searchStatus+" | wood seen="+woodSeen+" denied="+woodDenied+" unreachable="+woodUnreachable+(target==null?"":" target="+target+" progress="+Math.round(progress*100)+"%");}
+    String searchStatus(){return searchStatus+" | tasks="+taskChain.status()+" | wood seen="+woodSeen+" denied="+woodDenied+" unreachable="+woodUnreachable+(target==null?"":" target="+target+" progress="+Math.round(progress*100)+"%");}
     private void reject(BlockPos p){if(p==null)return;failedTargets.put(p.toImmutable(),age+2400);while(failedTargets.size()>64)failedTargets.remove(failedTargets.keySet().iterator().next());}
     private boolean rejected(BlockPos p){return failedTargets.getOrDefault(p,0)>age;}
     private SurvivorProgression.Task task=SurvivorProgression.Task.IDLE;
@@ -208,7 +209,7 @@ final class SurvivorWork {
             BlockPos column=here.add(offset[0],0,offset[1]);
             for(int dy:new int[]{0,1,-1,3,-3,5,-5}){
                 BlockPos p=column.up(dy);
-                if(rejected(p)||!standable(p)||!SurvivorPermissions.allowed(bot,p,true)||SurvivorTerrain.safeExits(world(),p)==0)continue;
+                if(rejected(p)||!standable(p)||SurvivorTerrain.safeExits(world(),p)==0)continue; // Moving is not a block placement.
                 expedition=p;destination=p;expeditionDeadline=age+600;searchStatus="expedition "+task;return true;
             }
         }
@@ -262,12 +263,7 @@ final class SurvivorWork {
         if(industry&&has(Items.STONE_PICKAXE,Items.IRON_PICKAXE,Items.DIAMOND_PICKAXE)){
             if(industrialStep())return;
         }
-        SurvivorProgression.Task next=SurvivorProgression.choose(stock(),role);
-        // If food is low, loot perception has priority; still allow basic tool progression.
-        if(next==SurvivorProgression.Task.FOOD){
-            SurvivorProgression.Stock s=stock();
-            next=SurvivorProgression.choose(new SurvivorProgression.Stock(2,s.logs(),s.planks(),s.sticks(),s.stone(),s.bench(),s.pickaxe(),s.stonePickaxe(),s.axe(),s.sword(),s.blocks(),s.sheltered()),role);
-        }
+        SurvivorProgression.Task next=taskChain.select(stock(),role);
         if(next!=task || requestedOre!=null){clear();requestedOre=null;task=next;}
         switch(task){
             case WOOD,STONE -> findResource();
