@@ -43,6 +43,7 @@ final class SurvivorWork {
     private BlockPos failedRouteGoal;
     private int failedRouteCount;
     void routeFailed(BlockPos p){
+        if(p!=null&&p.equals(gather.destination())){gather.routeFailed(p);return;}
         if(p==null||destination==null||!p.equals(destination))return;
         if(!p.equals(failedRouteGoal)){failedRouteGoal=p;failedRouteCount=0;}
         if(++failedRouteCount<3)return;
@@ -59,6 +60,10 @@ final class SurvivorWork {
         if(bot.getDistanceSqToCenter(salvage)>16||!visible(salvage))return false;
         var c=(net.minecraft.tileentity.TileEntityChest)world().getTileEntity(salvage);
         if(c==null||!c.isUsableByPlayer(bot)){reject(salvage);clear();return false;}
+        var trace=world().rayTraceBlocks(bot.getPositionEyes(1F),new Vec3d(salvage).add(.5,.5,.5),false,true,false);
+        if(trace==null||!salvage.equals(trace.getBlockPos()))return false;
+        var event=net.minecraftforge.common.ForgeHooks.onRightClickBlock(bot,net.minecraft.util.EnumHand.MAIN_HAND,salvage,trace.sideHit,trace.hitVec);
+        if(event.isCanceled()||event.getUseBlock()==net.minecraftforge.fml.common.eventhandler.Event.Result.DENY){reject(salvage);clear();return false;}
         c.fillWithLoot(bot);
         int movedTotal=0;
         for(int i=0;i<c.getSizeInventory();i++){
@@ -74,7 +79,7 @@ final class SurvivorWork {
     private boolean inRange(BlockPos p){return p.distanceSq(bot.getPosition())<=128*128;}
     boolean wantsIngredient(ItemStack stack){
         if(stack.isEmpty())return false;
-        for(ItemStack need:new ItemStack[]{technology.missingResource(),bot.seasonMissingResource(),bot.journey().supplyNeed(),collectGoal,bot.schematic().need(),catalogueCraft.missingResource()})if(!need.isEmpty()&&need.getItem()==stack.getItem()&&(need.getMetadata()==32767||need.getMetadata()==stack.getMetadata()))return true;
+        for(ItemStack need:new ItemStack[]{technology.missingResource(),bot.seasonMissingResource(),bot.journey().supplyNeed(),collectGoal,bot.schematic().need(),catalogueCraft.missingResource(),gather.wanted()})if(!need.isEmpty()&&need.getItem()==stack.getItem()&&(need.getMetadata()==32767||need.getMetadata()==stack.getMetadata()))return true;
         return false;
     }
     String searchStatus(){return searchStatus+" | acquisition="+acquisition+" | tasks="+taskChain.status()+" | wood seen="+woodSeen+" denied="+woodDenied+" unreachable="+woodUnreachable+(target==null?"":" target="+target+" progress="+Math.round(progress*100)+"%");}
@@ -130,7 +135,7 @@ final class SurvivorWork {
             has(Items.WOODEN_SWORD,Items.STONE_SWORD,Items.IRON_SWORD,Items.DIAMOND_SWORD),blocks,shelterQueued);
     }
     void interrupt(){if(stage>=0)resetMining();}
-    void clear(){resetMining();release();target=null;destination=null;expedition=null;salvage=null;scanOrigin=null;scanCursor=0;task=SurvivorProgression.Task.IDLE;}
+    void clear(){gather.clear();resetMining();release();target=null;destination=null;expedition=null;salvage=null;scanOrigin=null;scanCursor=0;task=SurvivorProgression.Task.IDLE;}
     private boolean reserve(BlockPos p){
         var map=reservations.computeIfAbsent(world(),w->new java.util.HashMap<>());
         long now=world().getTotalWorldTime();
@@ -264,7 +269,7 @@ final class SurvivorWork {
         if(!enabled||stressed)return;
         if(salvage!=null){if(age>=deadline||!naturalChest(salvage)){reject(salvage);clear();}else return;}
         if(target!=null && (age>=deadline||!matches(target,task))){if(age>=deadline)reject(target);clear();}
-        if(target!=null)return;
+        if(target!=null){gather.clear();return;}
         if(age<nextPlan)return;nextPlan=age+(scanOrigin!=null?3:10);
         if(!collectGoal.isEmpty()){
             if(exactCount(collectGoal)>=collectGoal.getCount()){collectGoal=ItemStack.EMPTY;gather.clear();acquisition="collection complete";}
@@ -274,6 +279,8 @@ final class SurvivorWork {
         if(!schematicNeed.isEmpty()&&acquire(schematicNeed))return;
         ItemStack journeyNeed=bot.journey().supplyNeed();
         if(!journeyNeed.isEmpty()&&acquire(journeyNeed))return;
+        ItemStack rangedNeed=SurvivorEquipment.rangedNeed(bot);
+        if(!rangedNeed.isEmpty()&&stock().stonePickaxe()&&acquire(rangedNeed))return;
         if(expedition!=null&&findResource())return;
         if(world().provider.getDimension()==-1&&count(Item.getItemFromBlock(Blocks.SOUL_SAND))<4){if(mineOre(Blocks.SOUL_SAND))return;}
         if(!bot.journey().expeditionActive()&&bot.seasonWork(age))return;
@@ -300,6 +307,7 @@ final class SurvivorWork {
         }
         SurvivorProgression.Task next=taskChain.select(stock(),role);
         if(next!=task || requestedOre!=null){clear();requestedOre=null;task=next;}
+        else if(gather.destination()!=null)gather.clear();
         switch(task){
             case WOOD,STONE -> findResource();
             case PLANKS -> craft(Item.getItemFromBlock(Blocks.PLANKS),false);
@@ -338,6 +346,7 @@ final class SurvivorWork {
             }
             return gather.plan(need,age);
         }
+        if(item==Items.ARROW&&SurvivorCrafting.craftOutput(bot,item,false))return true;
         if(SurvivorGatherTask.supported(need))return gather.plan(need,age);
         if(item==Items.FLINT)return mineOre(Blocks.GRAVEL);
         if(item==Items.FLINT_AND_STEEL){if(craft(item,false))return true;if(!has(Items.FLINT))return acquire(new ItemStack(Items.FLINT),depth+1,chain);if(!has(Items.IRON_INGOT))return industrialStep(true);return false;}

@@ -460,13 +460,22 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         interactionManager.processRightClick(this,world,getHeldItemMainhand(),EnumHand.MAIN_HAND);
         navigation="water bucket fall recovery";moveForward=0;moveStrafing=0;return true;
     }
+    private boolean canAcceptLoot(ItemStack stack){
+        if(stack.isEmpty())return false;
+        for(int i=0;i<36;i++){
+            ItemStack held=inventory.getStackInSlot(i);
+            if(held.isEmpty()||ItemStack.areItemsEqual(held,stack)&&ItemStack.areItemStackTagsEqual(held,stack)&&held.getCount()<Math.min(held.getMaxStackSize(),inventory.getInventoryStackLimit()))return true;
+        }
+        return false;
+    }
+    private final java.util.LinkedHashMap<Integer,Integer> failedLoot=new java.util.LinkedHashMap<>();
     private void scanLoot() {
         loot=null; double distance=144; int checked=0;
         for(net.minecraft.entity.item.EntityItem item:world.getEntitiesWithinAABB(net.minecraft.entity.item.EntityItem.class,getEntityBoundingBox().grow(12))) {
             if(++checked>48) break;
             if(item.isDead || item.getItem().isEmpty() || item.cannotPickup() || item.getOwner()!=null) continue;
             ItemStack stack=item.getItem();
-            if(!wantsLoot(stack))continue;
+            if(!wantsLoot(stack)||!canAcceptLoot(stack)||failedLoot.getOrDefault(item.getEntityId(),0)>age)continue;
             double d=getDistanceSq(item);
             if(d<distance && canEntityBeSeen(item)) {loot=item;distance=d;}
         }
@@ -727,7 +736,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         }
         if(age>=nextHazardScan) {nextHazardScan=age+(stressed?12:target!=null?3:8);scanHazards();}
         if(target==null && !stressed && age>=nextLootScan) {nextLootScan=age+40;scanLoot();}
-        if(loot!=null && (loot.isDead || loot.cannotPickup() || getDistanceSq(loot)>144)) loot=null;
+        if(loot!=null && (loot.isDead || loot.cannotPickup() || !canAcceptLoot(loot.getItem()) || getDistanceSq(loot)>144)) loot=null;
         if(target==null)closeEnemies=0;
         if (target != null && (target.world != world || !target.isEntityAlive() || !ManhuntCompat.isHostile(target) || getDistanceSq(target) > 24 * 24)) target = null;
         boolean visible=target!=null && canEntityBeSeen(target);
@@ -854,7 +863,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         } else {
             if(isHandActive()&&!(action==SurvivorBrain.Action.RANGED&&gunSlot<0&&getActiveItemStack().getItem()==Items.BOW)&&!(action==SurvivorBrain.Action.MELEE&&getActiveHand()==EnumHand.OFF_HAND&&(age<nextAttack||getCooledAttackStrength(0)<.9F)))cancelActiveUse();
             if (action==SurvivorBrain.Action.BUILD) placeRequestedBlock();
-            if(action==SurvivorBrain.Action.SCAVENGE && loot!=null && getDistanceSq(loot)<1.44){int before=loot.getItem().getCount();loot.onCollideWithPlayer(this);if(loot.isDead||loot.getItem().getCount()<before)SurvivorMemory.get((WorldServer)world).count(getUniqueID(),"loot");if(loot.isDead)loot=null;}
+            if(action==SurvivorBrain.Action.SCAVENGE && loot!=null && getDistanceSq(loot)<1.44){int before=loot.getItem().getCount();loot.onCollideWithPlayer(this);if(loot.isDead||loot.getItem().getCount()<before)SurvivorMemory.get((WorldServer)world).count(getUniqueID(),"loot");else{failedLoot.put(loot.getEntityId(),age+200);while(failedLoot.size()>32)failedLoot.remove(failedLoot.keySet().iterator().next());}loot=null;}
             if(action==SurvivorBrain.Action.PATROL&&assistance==null&&!orders.active()&&buildGoal==null&&!stressed){if(!journey.expeditionActive()&&!schematic.active()&&lavaTrap.destination()!=null)lavaTrap.tick(age);else if(infrastructure==null&&(!furnace.active()||furnace.destination()==null)){if(foodRecovery.destination()!=null)foodRecovery.act(age);else work.act();}}
         }
         onUpdateEntity();

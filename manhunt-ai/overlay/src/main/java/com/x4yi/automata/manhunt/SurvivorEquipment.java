@@ -13,6 +13,25 @@ final class SurvivorEquipment {
         for(int i=0;i<36;i++)if(bot.inventory.getStackInSlot(i).getItem()==item&&!bot.inventory.getStackInSlot(i).isEmpty())return true;
         return false;
     }
+    private static int count(SurvivorPlayer bot,Item item){
+        int n=0;for(int i=0;i<36;i++){ItemStack stack=bot.inventory.getStackInSlot(i);if(!stack.isEmpty()&&stack.getItem()==item)n+=stack.getCount();}return n;
+    }
+    // Vanilla ranged fallback makes the season independent of rare firearm loot.
+    static ItemStack rangedNeed(SurvivorPlayer bot){
+        if(bot.getTotalArmorValue()<8||SurvivorWeapons.loadedGun(bot)>=0)return ItemStack.EMPTY;
+        if(!has(bot,Items.BOW)){
+            if(count(bot,Items.STRING)<3)return new ItemStack(Items.STRING,3);
+            if(count(bot,Items.STICK)<3)return new ItemStack(Items.STICK,3);
+            return new ItemStack(Items.BOW);
+        }
+        if(count(bot,Items.ARROW)<16){
+            if(!has(bot,Items.FLINT))return new ItemStack(Items.FLINT);
+            if(!has(bot,Items.FEATHER))return new ItemStack(Items.FEATHER);
+            if(!has(bot,Items.STICK))return new ItemStack(Items.STICK);
+            return new ItemStack(Items.ARROW);
+        }
+        return ItemStack.EMPTY;
+    }
     static boolean needsIron(SurvivorPlayer bot){
         for(var slot:new EntityEquipmentSlot[]{EntityEquipmentSlot.HEAD,EntityEquipmentSlot.CHEST,EntityEquipmentSlot.LEGS,EntityEquipmentSlot.FEET}){
             ItemStack worn=bot.getItemStackFromSlot(slot);
