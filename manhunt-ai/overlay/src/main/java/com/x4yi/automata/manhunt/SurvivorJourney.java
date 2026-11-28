@@ -9,6 +9,7 @@ import net.minecraft.world.WorldServer;
 final class SurvivorJourney {
     private final SurvivorPlayer bot;
     private final SurvivorPortalConstruction construction;
+    private final SurvivorStrongholdSearch stronghold;
     private boolean constructPortal;
     private int desired=Integer.MIN_VALUE, cursor,nextSearch,requested=Integer.MIN_VALUE,exitCursor,contactAge=-1;
     private BlockPos exitOrigin,overworldHome;
@@ -17,9 +18,14 @@ final class SurvivorJourney {
     private int skulls(){int n=0;for(int i=0;i<36;i++){ItemStack s=bot.inventory.getStackInSlot(i);if(!s.isEmpty()&&s.getItem()==Items.SKULL&&s.getMetadata()==1)n+=s.getCount();}return n;}
     private int soulSand(){return count(net.minecraft.item.Item.getItemFromBlock(Blocks.SOUL_SAND));}
     private String status="idle";
-    SurvivorJourney(SurvivorPlayer bot){this.bot=bot;construction=new SurvivorPortalConstruction(bot);}
-    ItemStack supplyNeed(){return constructPortal&&desired==-1?construction.need():ItemStack.EMPTY;}
-    String status(){return status+(constructPortal?" | "+construction.status():"");}
+    SurvivorJourney(SurvivorPlayer bot){this.bot=bot;construction=new SurvivorPortalConstruction(bot);stronghold=new SurvivorStrongholdSearch(bot);}
+    ItemStack supplyNeed(){
+        if(desired==1&&bot.world.provider.getDimension()==0){BlockPos p=stronghold.tick(age);if(portalAt(p))portal=p;status="stronghold expedition";return p;}
+        if(constructPortal&&desired==-1)return construction.need();
+        if(desired==1&&stronghold.needsEyes())return new ItemStack(Items.ENDER_EYE);
+        return ItemStack.EMPTY;
+    }
+    String status(){return status+(constructPortal?" | "+construction.status():"")+(desired==1?" | "+stronghold.status():"");}
     int desired(){return desired;}
     void restore(int dim){desired=dim;}
     void save(net.minecraft.nbt.NBTTagCompound n){n.setInteger("journey",desired);if(overworldHome!=null)n.setLong("journeyHome",overworldHome.toLong());}
@@ -40,14 +46,16 @@ final class SurvivorJourney {
         int n=0;for(int i=0;i<36;i++){ItemStack s=bot.inventory.getStackInSlot(i);if(!s.isEmpty()&&s.getItem()==item)n+=s.getCount();}return n;
     }
     BlockPos plan(int age){
+        if(bot.getHealth()<bot.getMaxHealth()*.65f||bot.getFoodStats().getFoodLevel()<12)return null;
         if(desired==Integer.MIN_VALUE&&bot.industryEnabled()&&bot.autonomousEnabled()
-            &&bot.world.provider.getDimension()==0&&count(Items.BLAZE_ROD)<6&&count(Items.IRON_PICKAXE)+count(Items.DIAMOND_PICKAXE)>0
+            &&bot.world.provider.getDimension()==0&&count(Items.BLAZE_ROD)*2+count(Items.BLAZE_POWDER)+count(Items.ENDER_EYE)<14&&count(Items.IRON_PICKAXE)+count(Items.DIAMOND_PICKAXE)>0
             &&bot.getTotalArmorValue()>=8&&bot.getFoodStats().getFoodLevel()>=16&&bot.bestMelee()>=0)request(-1);
         if(desired==Integer.MIN_VALUE&&bot.world.provider.getDimension()==-1){
-            if(count(Items.BLAZE_ROD)>=6&&skulls()>=3&&soulSand()>=4)request(0);
+            if(count(Items.BLAZE_ROD)*2+count(Items.BLAZE_POWDER)+count(Items.ENDER_EYE)>=14&&skulls()>=3&&soulSand()>=4)request(0);
             else if(soulSand()<4&&count(Items.BLAZE_ROD)>=6&&skulls()>=3){status="collecting soul sand";return null;}
             else return netherExpedition(age);
         }
+        if(desired==Integer.MIN_VALUE&&bot.world.provider.getDimension()==0&&bot.industryEnabled()&&bot.autonomousEnabled()&&count(net.minecraft.item.Item.getItemFromBlock(Blocks.DRAGON_EGG))==0&&count(Items.BLAZE_ROD)*2+count(Items.BLAZE_POWDER)+count(Items.ENDER_EYE)>=14&&bot.getTotalArmorValue()>=12&&bot.hasLoadedGun())request(1);
         if(desired==Integer.MIN_VALUE)return null;
         if(bot.world.provider.getDimension()==desired){desired=Integer.MIN_VALUE;return null;}
         if(portalAt(portal)){
@@ -73,7 +81,7 @@ final class SurvivorJourney {
         status="nether expedition: rods="+count(Items.BLAZE_ROD)+"/6 skulls="+skulls()+"/3 sand="+soulSand()+"/4";
         // Approach observed fortress mobs only. Normal combat still evaluates equipment and danger.
         var observed=bot.world.getEntitiesWithinAABB(net.minecraft.entity.EntityLivingBase.class,bot.getEntityBoundingBox().grow(28),e->
-            e.isEntityAlive()&&(e instanceof net.minecraft.entity.monster.EntityBlaze&&count(Items.BLAZE_ROD)<6||e instanceof net.minecraft.entity.monster.EntityWitherSkeleton&&skulls()<3));
+            e.isEntityAlive()&&(e instanceof net.minecraft.entity.monster.EntityBlaze&&count(Items.BLAZE_ROD)*2+count(Items.BLAZE_POWDER)+count(Items.ENDER_EYE)<14||e instanceof net.minecraft.entity.monster.EntityWitherSkeleton&&skulls()<3));
         net.minecraft.entity.EntityLivingBase best=null;double distance=28*28;
         for(var e:observed){double d=bot.getDistanceSq(e);if(d<distance&&bot.canEntityBeSeen(e)&&SurvivorTerrain.stand(bot.world,e.getPosition())){best=e;distance=d;}}
         if(best!=null)return best.getPosition();
