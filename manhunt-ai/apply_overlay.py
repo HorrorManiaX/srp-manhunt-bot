@@ -88,6 +88,7 @@ public class AutomataMod {
     public static final String VERSION="@{MOD_VERSION}";
     public static final Logger LOGGER=LogManager.getLogger(MOD_NAME);
     @Mod.Instance(MOD_ID) public static AutomataMod instance;
+    @Mod.EventHandler public void preInit(net.minecraftforge.fml.common.event.FMLPreInitializationEvent event){com.x4yi.automata.manhunt.SurvivorChunkLoader.register(this);}
     @Mod.EventHandler public void serverStarting(FMLServerStartingEvent event){
         event.registerServerCommand(SurvivorService.INSTANCE);
         MinecraftForge.EVENT_BUS.register(SurvivorService.INSTANCE);
