@@ -23,7 +23,7 @@ final class SurvivorSchematic {
     private record Cell(BlockPos offset,IBlockState state,ItemStack supply){}
     private final SurvivorPlayer bot;
     private List<Cell> cells=List.of();
-    private BlockPos origin;
+    private BlockPos origin,lastApproach;
     private String file="",status="idle";
     private int cursor,placed,blocked,next,attemptCursor=-1,attempts;
     private boolean paused;
@@ -35,6 +35,7 @@ final class SurvivorSchematic {
     void clear(){origin=null;cells=List.of();file="";status="idle";need=ItemStack.EMPTY;}
     ItemStack need(){return active()?need.copy():ItemStack.EMPTY;}
     private static List<Cell> loadFile(String name)throws IOException{
+        if(name.startsWith("@shape|"))return shape(name);
         if(!name.matches("[A-Za-z0-9_-]{1,64}\\.(schematic|schem)"))throw new IOException("Invalid schematic filename");
         File root=new File(net.minecraftforge.fml.common.Loader.instance().getConfigDir(),"manhunt-ai/schematics");
         File f=new File(root,name);
@@ -67,8 +68,12 @@ final class SurvivorSchematic {
     }
     private static Cell cell(int i,int w,int l,IBlockState state)throws IOException{
         Block block=state.getBlock();Item item=Item.getItemFromBlock(block);
-        if(!state.isFullCube()||block.hasTileEntity(state)||!(item instanceof net.minecraft.item.ItemBlock)||block==Blocks.BEDROCK||block==Blocks.BARRIER)
-            throw new IOException("Unsupported non-solid or special block "+block.getRegistryName());
+        boolean simple=state.isFullCube()||block instanceof net.minecraft.block.BlockStairs||block instanceof net.minecraft.block.BlockSlab
+            ||block instanceof net.minecraft.block.BlockFence||block instanceof net.minecraft.block.BlockWall||block instanceof net.minecraft.block.BlockPane
+            ||block instanceof net.minecraft.block.BlockTorch||block instanceof net.minecraft.block.BlockLadder||block instanceof net.minecraft.block.BlockCarpet
+            ||block instanceof net.minecraft.block.BlockGlass;
+        if(!simple||block.hasTileEntity(state)||!(item instanceof net.minecraft.item.ItemBlock itemBlock)||itemBlock.getBlock()!=block||block==Blocks.BEDROCK||block==Blocks.BARRIER)
+            throw new IOException("Unsupported special or multi-block item "+block.getRegistryName());
         return new Cell(new BlockPos(i%w,i/(w*l),(i/w)%l),state,new ItemStack(item,1,block.damageDropped(state)));
     }
     private static List<Cell> sponge(NBTTagCompound n,int w,int h,int l,int size)throws IOException{
@@ -129,32 +134,52 @@ final class SurvivorSchematic {
         if(!parsed.isPresent())throw new IOException("unknown value "+value+" for "+prop.getName());
         return state.withProperty(prop,parsed.get());
     }
+    private static List<Cell> shape(String encoded)throws IOException{
+        String[] p=encoded.split("\\|",-1);
+        if(p.length!=7)throw new IOException("Invalid generated schematic");
+        try{
+            var mode=SurvivorSchematicShape.Mode.valueOf(p[1]);
+            Block block=net.minecraftforge.fml.common.registry.ForgeRegistries.BLOCKS.getValue(new net.minecraft.util.ResourceLocation(p[2]));
+            if(block==null||block==Blocks.AIR)throw new IOException("Unknown shape block");
+            int meta=Integer.parseInt(p[3]),w=Integer.parseInt(p[4]),h=Integer.parseInt(p[5]),l=Integer.parseInt(p[6]);
+            if(meta<0||meta>15)throw new IOException("invalid metadata");
+            IBlockState state=block.getStateFromMeta(meta);
+            List<Cell> result=new ArrayList<>();
+            for(var o:SurvivorSchematicShape.cells(mode,w,h,l))result.add(cell(o.x()+o.z()*w+o.y()*w*l,w,l,state));
+            return List.copyOf(result);
+        }catch(IllegalArgumentException e){throw new IOException("Invalid generated schematic",e);}
+    }
+    void startShape(String mode,String id,int meta,int w,int h,int l,BlockPos pos)throws IOException{
+        start("@shape|"+mode.toUpperCase(java.util.Locale.ROOT)+"|"+id+"|"+meta+"|"+w+"|"+h+"|"+l,pos);
+    }
     void start(String name,BlockPos pos)throws IOException{
         if(pos.distanceSq(bot.getPosition())>128*128||pos.getY()<1||pos.getY()>223||!bot.world.getWorldBorder().contains(pos))throw new IOException("Build origin out of range");
-        List<Cell> loaded=loadFile(name);cells=loaded;file=name;origin=pos;cursor=placed=blocked=next=attempts=0;attemptCursor=-1;paused=false;need=ItemStack.EMPTY;status="queued "+cells.size();
+        List<Cell> loaded=loadFile(name);cells=loaded;file=name;origin=pos;lastApproach=null;cursor=placed=blocked=next=attempts=0;attemptCursor=-1;paused=false;need=ItemStack.EMPTY;status="queued "+cells.size();
     }
     private boolean carrying(ItemStack want){
         for(int i=0;i<36;i++){ItemStack stack=bot.inventory.getStackInSlot(i);if(!stack.isEmpty()&&stack.getItem()==want.getItem()&&stack.getMetadata()==want.getMetadata())return true;}
         return false;
     }
     BlockPos plan(int age){
-        if(!active()||age<next)return null;
+        if(!active())return null;
+        if(age<next)return lastApproach;
+        lastApproach=null;
         next=age+10;need=ItemStack.EMPTY;
         if(bot.hasBuildRequest())return null;
         for(int checks=0;checks<32&&cursor<cells.size();checks++){
             Cell cell=cells.get(cursor);BlockPos p=origin.add(cell.offset());
-            if(!bot.world.isBlockLoaded(p)){status="waiting for chunk "+p;return approach(p);}
+            if(!bot.world.isBlockLoaded(p)){status="waiting for chunk "+p;return lastApproach=approach(p);}
             var actual=bot.world.getBlockState(p);
             if(actual.equals(cell.state())){placed++;cursor++;continue;}
             if(!bot.world.isAirBlock(p)||!SurvivorPermissions.allowed(bot,p,true)){blocked++;cursor++;continue;}
-            if(!carrying(cell.supply())){need=cell.supply().copy();status="need "+need.getItem().getRegistryName()+" @"+need.getMetadata();return null;}
-            if(bot.getDistanceSqToCenter(p)>16){status="approaching "+p;return approach(p);}
+            if(!carrying(cell.supply())){lastApproach=null;need=cell.supply().copy();status="need "+need.getItem().getRegistryName()+" @"+need.getMetadata();return null;}
+            if(bot.getDistanceSqToCenter(p)>16){status="approaching "+p;return lastApproach=approach(p);}
             boolean support=false;for(EnumFacing f:EnumFacing.values())if(bot.world.isBlockLoaded(p.offset(f))&&!bot.world.isAirBlock(p.offset(f))){support=true;break;}
             if(!support){blocked++;cursor++;continue;}
             if(attemptCursor!=cursor){attemptCursor=cursor;attempts=0;}
             if(attempts>=3){blocked++;cursor++;continue;}
-            if(bot.requestSchematicBlock(p,cell.supply())){attempts++;status="placing "+(cursor+1)+"/"+cells.size();return null;}
-            status="waiting for placement "+p;return approach(p);
+            if(bot.requestSchematicBlock(p,cell.supply(),cell.state())){attempts++;status="placing "+(cursor+1)+"/"+cells.size();return null;}
+            status="waiting for placement "+p;return lastApproach=approach(p);
         }
         if(cursor>=cells.size()){status="finished correct="+placed+" blocked="+blocked;origin=null;need=ItemStack.EMPTY;}
         return null;

@@ -263,7 +263,7 @@ public final class SurvivorService extends CommandBase {
         for(SurvivorPlayer bot:bots.values()) if(bot.world==event.getWorld() && bot.getDistanceSqToCenter(pos)<=144) bot.explosionAlert(pos);
     }
     @Override public String getName() { return "manhuntai"; }
-    @Override public String getUsage(ICommandSender sender) { return "/manhuntai spawn <name> | reinforce | population <on|off|0..6> | list | progress <name> | population status | park <name> | resume <name> [x y z] | parked | pause | remove <name> | clear | furnace <name> | smelt <name> <item-id> | vehicle <name> <recipe-id> | preparearena <name> <x> <y> <z> | arena <x> <y> <z> | goal <name> <item-id|clear> | goto <name> <x> <y> <z> | follow <name> <player> | orderclear <name> | backfill <name> <on|off> | chest <name> <take|store> <x> <y> <z> <item-id> <meta> <count> | collect <name> <item-id> <meta|32767> <count> | collect <name> clear | schematic <name> <file.schematic|file.schem> <x> <y> <z> | schematic <name> <pause|resume|clear> | journey <name> <-1|0|1> | industry <name> <on|off> | auto <name> <on|off> | fortify <name> | squadbuild <name> | lava <name> <x> <y> <z> | defense <name> <x> <y> <z> <ammo-id> <side> | defense <name> clear | supply <name> | craft <name> <recipe-id> | place <name> <x> <y> <z> [item-id]"; }
+    @Override public String getUsage(ICommandSender sender) { return "/manhuntai spawn <name> | reinforce | population <on|off|0..6> | list | progress <name> | population status | park <name> | resume <name> [x y z] | parked | pause | remove <name> | clear | furnace <name> | smelt <name> <item-id> | vehicle <name> <recipe-id> | preparearena <name> <x> <y> <z> | arena <x> <y> <z> | goal <name> <item-id|clear> | goto <name> <x> <y> <z> | follow <name> <player> | orderclear <name> | backfill <name> <on|off> | chest <name> <take|store> <x> <y> <z> <item-id> <meta> <count> | collect <name> <item-id> <meta|32767> <count> | collect <name> clear | shape <name> <fill|shell|walls> <block-id> <meta> <x> <y> <z> <width> <height> <length> | schematic <name> <file.schematic|file.schem> <x> <y> <z> | schematic <name> <pause|resume|clear> | journey <name> <-1|0|1> | industry <name> <on|off> | auto <name> <on|off> | fortify <name> | squadbuild <name> | lava <name> <x> <y> <z> | defense <name> <x> <y> <z> <ammo-id> <side> | defense <name> clear | supply <name> | craft <name> <recipe-id> | place <name> <x> <y> <z> [item-id]"; }
     @Override public int getRequiredPermissionLevel() { return 2; }
     @Override public void execute(MinecraftServer server, ICommandSender sender, String[] args) throws CommandException {
         if(args.length==1&&args[0].equals("rosterjson")){
@@ -411,6 +411,12 @@ public final class SurvivorService extends CommandBase {
             if(args.length==3&&args[2].equals("clear"))bot.clearCollect();
             else if(args.length!=5||!bot.collect(new net.minecraft.util.ResourceLocation(args[2]),parseInt(args[3],0,32767),parseInt(args[4],1,64)))throw new CommandException("Invalid collection goal");
             sender.sendMessage(new TextComponentString("Collection goal updated"));return;
+        }
+        if(args.length==11&&args[0].equals("shape")){
+            SurvivorPlayer bot=bots.get(key(args[1]));if(bot==null)throw new CommandException("AI survivor not found");
+            try{bot.schematic().startShape(args[2],args[3],parseInt(args[4],0,15),parseInt(args[8],1,32),parseInt(args[9],1,32),parseInt(args[10],1,32),new BlockPos(parseInt(args[5],-29999984,29999984),parseInt(args[6],1,223),parseInt(args[7],-29999984,29999984)));}
+            catch(java.io.IOException|RuntimeException e){throw new CommandException("Shape rejected: "+e.getMessage());}
+            sender.sendMessage(new TextComponentString(bot.schematic().status()));return;
         }
         if((args.length==3||args.length==6)&&args[0].equals("schematic")){
             SurvivorPlayer bot=bots.get(key(args[1]));if(bot==null)throw new CommandException("AI survivor not found");

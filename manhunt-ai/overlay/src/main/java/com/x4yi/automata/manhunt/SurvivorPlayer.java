@@ -44,6 +44,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
     private final SurvivorSchematic schematic;
     private final SurvivorOrders orders;
     private int buildMeta=-1;
+    private net.minecraft.block.state.IBlockState buildState;
     private boolean backfillEnabled;
     private final java.util.LinkedHashMap<BlockPos,ItemStack> backfill=new java.util.LinkedHashMap<>();
     private int nextBackfill;
@@ -255,10 +256,11 @@ public final class SurvivorPlayer extends EntityPlayerMP {
     SurvivorOrders orders(){return orders;}
     boolean canEntityBeSeenChest(BlockPos p){var hit=world.rayTraceBlocks(getPositionEyes(1F),new net.minecraft.util.math.Vec3d(p).add(.5,.5,.5),false,true,false);return hit!=null&&p.equals(hit.getBlockPos());}
     boolean hasBuildRequest(){return buildGoal!=null;}
-    boolean requestSchematicBlock(BlockPos p,ItemStack stack){
+    boolean requestSchematicBlock(BlockPos p,ItemStack stack){return requestSchematicBlock(p,stack,null);}
+    boolean requestSchematicBlock(BlockPos p,ItemStack stack,net.minecraft.block.state.IBlockState expected){
         if(stack.isEmpty()||!(stack.getItem() instanceof ItemBlock))return false;
         if(!requestBuild(p,stack.getItem().getRegistryName(),true))return false;
-        buildMeta=stack.getMetadata();return true;
+        buildMeta=stack.getMetadata();buildState=expected;return true;
     }
     @Override protected void updateFallState(double y,boolean ground,net.minecraft.block.state.IBlockState state,BlockPos pos){handleFalling(y,ground);}
     boolean hasBowForBoss(){return findBow()>=0;}
@@ -539,7 +541,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
     private boolean requestBuild(BlockPos pos, net.minecraft.util.ResourceLocation item,boolean fieldBench) {
         if (!world.isBlockLoaded(pos) || (fieldBench?(pos.distanceSq(getPosition())>36):pos.distanceSq(home)>12*12) || !world.isAirBlock(pos) || !SurvivorPermissions.allowed(this,pos,true)) return false;
         if(buildGoal!=null)return buildGoal.equals(pos)&&java.util.Objects.equals(buildItem,item);
-        buildGoal = pos; buildItem = item; buildMeta=-1;fieldBuild=fieldBench;buildDeadline = age + 400; buildApproach=null;nextBuildApproach=0;invalidateRoute();return true;
+        buildGoal = pos; buildItem = item; buildMeta=-1;buildState=null;fieldBuild=fieldBench;buildDeadline = age + 400; buildApproach=null;nextBuildApproach=0;invalidateRoute();return true;
     }
     public void fortify() { queueShelter(home,0,1,1); }
     void queueShelter(BlockPos center,int worker,int workers,int levels){
@@ -735,17 +737,41 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         for (int i=0; i<36; i++) if (inventory.getStackInSlot(i).getItem() instanceof ItemBlock block && !inventory.getStackInSlot(i).isEmpty() && (buildItem != null ? buildItem.equals(block.getRegistryName())&&(buildMeta<0||inventory.getStackInSlot(i).getMetadata()==buildMeta) : safeBuildingBlock(block))) { slot=i; break; }
         if (slot < 0) { skippedBlocks+=1+fortification.size();buildGoal=null;buildApproach=null;fortification.clear();invalidateRoute();return; }
         for (EnumFacing side : EnumFacing.values()) {
-            if(buildItem!=null&&buildItem.toString().equals("minecraft:ladder")&&side!=EnumFacing.WEST)continue;
-            if(buildItem!=null&&(buildItem.toString().equals("minecraft:fence_gate")||buildItem.toString().equals("minecraft:torch"))&&side!=EnumFacing.UP)continue;
+            if(buildState==null&&buildItem!=null&&buildItem.toString().equals("minecraft:ladder")&&side!=EnumFacing.WEST)continue;
+            if(buildState==null&&buildItem!=null&&(buildItem.toString().equals("minecraft:fence_gate")||buildItem.toString().equals("minecraft:torch"))&&side!=EnumFacing.UP)continue;
             BlockPos support = buildGoal.offset(side.getOpposite());
             if (!world.isBlockLoaded(support) || world.isAirBlock(support) || !SurvivorPermissions.allowed(this,support,true)) continue;
-            net.minecraft.util.math.Vec3d hit = new net.minecraft.util.math.Vec3d(support).add(.5 + side.getXOffset()*.5, .5 + side.getYOffset()*.5, .5 + side.getZOffset()*.5);
-            net.minecraft.util.math.RayTraceResult trace = world.rayTraceBlocks(getPositionEyes(1F), hit.add(-side.getXOffset()*.01, -side.getYOffset()*.01, -side.getZOffset()*.01), false, true, false);
-            if (trace == null || !support.equals(trace.getBlockPos()) || trace.sideHit != side) continue;
-            equipInventorySlot(slot); moveForward=0;moveStrafing=0;lookAt(hit.x,hit.y,hit.z);
-            EnumActionResult result=interactionManager.processRightClickBlock(this, world, getHeldItemMainhand(), EnumHand.MAIN_HAND, support, side, (float)(hit.x-support.getX()), (float)(hit.y-support.getY()), (float)(hit.z-support.getZ()));
-            if(result==EnumActionResult.SUCCESS && !world.isAirBlock(buildGoal)) { swingArm(EnumHand.MAIN_HAND); furnace.placed(buildGoal);autoTurret.placed(buildGoal);vehicles.placed(buildGoal);placedBlocks++;SurvivorMemory.get((WorldServer)world).count(getUniqueID(),"placed");buildGoal=null;buildApproach=null;invalidateRoute(); }
-            return;
+            double[] heights=buildState!=null&&side.getAxis()!=EnumFacing.Axis.Y?new double[]{.25,.75,.5}:new double[]{.5+side.getYOffset()*.5};
+            for(double height:heights){
+                var hit=new net.minecraft.util.math.Vec3d(support).add(.5+side.getXOffset()*.5,height,.5+side.getZOffset()*.5);
+                var trace=world.rayTraceBlocks(getPositionEyes(1F),hit.add(-side.getXOffset()*.01,-side.getYOffset()*.01,-side.getZOffset()*.01),false,false,false);
+                if(trace==null||!support.equals(trace.getBlockPos())||trace.sideHit!=side||getPositionEyes(1F).squareDistanceTo(trace.hitVec)>20.25)continue;
+                float hx=(float)(trace.hitVec.x-support.getX()),hy=(float)(trace.hitVec.y-support.getY()),hz=(float)(trace.hitVec.z-support.getZ());
+                if(buildState!=null){
+                    ItemStack held=inventory.getStackInSlot(slot);
+                    if(!(held.getItem() instanceof ItemBlock block))continue;
+                    float oldYaw=rotationYaw,oldPitch=rotationPitch,oldHead=rotationYawHead;
+                    double dx=trace.hitVec.x-posX,dz=trace.hitVec.z-posZ,dy=trace.hitVec.y-posY-getEyeHeight();
+                    rotationYaw=(float)Math.toDegrees(Math.atan2(dz,dx))-90F;
+                    rotationPitch=(float)-Math.toDegrees(Math.atan2(dy,Math.hypot(dx,dz)));rotationYawHead=rotationYaw;
+                    var expected=block.getBlock().getStateForPlacement(world,buildGoal,side,hx,hy,hz,block.getMetadata(held.getMetadata()),this,EnumHand.MAIN_HAND);
+                    if(!buildState.equals(expected)){
+                        rotationYaw=oldYaw;rotationPitch=oldPitch;rotationYawHead=oldHead;continue;
+                    }
+                }else lookAt(hit.x,hit.y,hit.z);
+                equipInventorySlot(slot);moveForward=0;moveStrafing=0;
+                boolean wasSneaking=isSneaking();
+                EnumActionResult result;
+                try{
+                    if(buildState!=null)setSneaking(true);
+                    result=interactionManager.processRightClickBlock(this,world,getHeldItemMainhand(),EnumHand.MAIN_HAND,support,side,hx,hy,hz);
+                }finally{setSneaking(wasSneaking);}
+                if(result==EnumActionResult.SUCCESS&&!world.isAirBlock(buildGoal)){
+                    swingArm(EnumHand.MAIN_HAND);furnace.placed(buildGoal);autoTurret.placed(buildGoal);vehicles.placed(buildGoal);placedBlocks++;
+                    SurvivorMemory.get((WorldServer)world).count(getUniqueID(),"placed");buildGoal=null;buildApproach=null;buildState=null;invalidateRoute();
+                }
+                return;
+            }
         }
     }
     @Override public boolean isServerWorld(){return !world.isRemote;}
