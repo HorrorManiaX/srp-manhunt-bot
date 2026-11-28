@@ -31,7 +31,8 @@ public final class SurvivorRouteSearch {
     public record Edge(Cell to,byte action,double cost){}
     public record Route(List<Edge> steps,boolean complete,int expanded){}
     public interface Graph { List<Edge> edges(Cell from); }
-    private record Node(Cell cell,Node parent,Edge edge,double cost,double priority){}
+    private record State(Cell cell,int used){}
+    private record Node(Cell cell,Node parent,Edge edge,double cost,double priority,int used){}
     private static final double[] COEFFICIENTS={1.5,2,2.5,3,4,5,10};
     private SurvivorRouteSearch(){}
     // Adapted from Baritone GoalXZ.calculate, normalized to cardinal move cost = 1.
@@ -43,20 +44,23 @@ public final class SurvivorRouteSearch {
     }
     private static double heuristic(Cell a,Cell b){return Math.max(horizontal(a.x-b.x,a.z-b.z),Math.abs(a.y-b.y));}
     public static Route find(Graph graph,Cell start,Cell goal,int limit,long nanos,BooleanSupplier cancelled){
+        return find(graph,start,goal,limit,nanos,cancelled,Integer.MAX_VALUE);
+    }
+    public static Route find(Graph graph,Cell start,Cell goal,int limit,long nanos,BooleanSupplier cancelled,int scaffolds){
         long began=System.nanoTime();
         PriorityQueue<Node> open=new PriorityQueue<>(Comparator.comparingDouble(Node::priority));
-        Map<Cell,Double> bestCost=new HashMap<>();
+        Map<State,Double> bestCost=new HashMap<>();
         double initial=heuristic(start,goal);
-        Node root=new Node(start,null,null,0,initial),closest=root;
+        Node root=new Node(start,null,null,0,initial,0),closest=root;
         Node[] partial=new Node[COEFFICIENTS.length];double[] partialScores=new double[partial.length];
         Arrays.fill(partial,root);Arrays.fill(partialScores,initial);
-        open.add(root);bestCost.put(start,0d);
+        open.add(root);bestCost.put(new State(start,0),0d);
         int expanded=0;
         while(!open.isEmpty()&&expanded<limit){
             if(cancelled.getAsBoolean())return new Route(List.of(),false,expanded);
             if(expanded>0&&System.nanoTime()-began>=nanos)break;
             Node current=open.poll();
-            if(current.cost>bestCost.getOrDefault(current.cell,Double.POSITIVE_INFINITY))continue;
+            if(current.cost>bestCost.getOrDefault(new State(current.cell,current.used),Double.POSITIVE_INFINITY))continue;
             expanded++;
             if(current.cell.equals(goal))return route(current,true,expanded);
             double h=heuristic(current.cell,goal);
@@ -68,9 +72,12 @@ public final class SurvivorRouteSearch {
             for(Edge edge:graph.edges(current.cell)){
                 if(edge==null||edge.cost<=0||!Double.isFinite(edge.cost))continue;
                 double cost=current.cost+edge.cost;
-                if(cost>=bestCost.getOrDefault(edge.to,Double.POSITIVE_INFINITY))continue;
-                bestCost.put(edge.to,cost);
-                open.add(new Node(edge.to,current,edge,cost,cost+heuristic(edge.to,goal)));
+                int used=current.used+((edge.action==4||edge.action==5)?1:0);
+                if(used>scaffolds)continue;
+                State state=new State(edge.to,used);
+                if(cost>=bestCost.getOrDefault(state,Double.POSITIVE_INFINITY))continue;
+                bestCost.put(state,cost);
+                open.add(new Node(edge.to,current,edge,cost,cost+heuristic(edge.to,goal),used));
             }
         }
         if(cancelled.getAsBoolean())return new Route(List.of(),false,expanded);

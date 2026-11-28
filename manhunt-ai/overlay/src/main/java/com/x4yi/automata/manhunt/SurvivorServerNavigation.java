@@ -55,7 +55,7 @@ public final class SurvivorServerNavigation {
                                   PathfindingSettings settings,AtomicBoolean cancelled,Long2FloatMap penalties){
         long start=System.nanoTime();
         Route route=SurvivorRouteSearch.find(p->edges(w,p,penalties,settings),new Cell(sx,sy,sz),new Cell(gx,gy,gz),
-            Math.min(4096,settings.maxExpandedNodes()),Math.min(12_000_000L,settings.maxDurationNanos()),()->cancelled!=null&&cancelled.get());
+            Math.min(4096,settings.maxExpandedNodes()),Math.min(12_000_000L,settings.maxDurationNanos()),()->cancelled!=null&&cancelled.get(),settings.allowScaffolding()?settings.availableScaffoldBlocks():0);
         if(cancelled!=null&&cancelled.get())return PathResult.EMPTY;
         if(route.steps().isEmpty())return PathResult.EMPTY;
         long[] positions=new long[route.steps().size()];byte[] actions=new byte[positions.length];

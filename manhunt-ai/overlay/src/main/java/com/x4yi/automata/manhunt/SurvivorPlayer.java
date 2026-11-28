@@ -97,6 +97,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         if(!dangerousHere()&&visible&&closeEnemies<=1&&getHealth()>=getMaxHealth()*.8f&&findMelee()>=0
             &&(target.getClass()==net.minecraft.entity.monster.EntityZombie.class||target.getClass()==net.minecraft.entity.monster.EntitySpider.class)
             &&target.getHealth()<=getMaxHealth()&&getFoodStats().getFoodLevel()>=8)next=SurvivorCombatPolicy.Order.ENGAGE;
+        if(visible&&!dangerousHere()&&target instanceof net.minecraft.entity.monster.EntityEnderman&&world.provider.getDimension()==0&&journey.desired()==1&&getHealth()>=getMaxHealth()*.85f&&getTotalArmorValue()>=12&&findMelee()>=0)next=SurvivorCombatPolicy.Order.ENGAGE;
         if(visible&&!dangerousHere()&&getHealth()>=getMaxHealth()*.75f&&getFoodStats().getFoodLevel()>=12&&getTotalArmorValue()>=12&&hasLoadedGun()&&(target instanceof net.minecraft.entity.boss.EntityWither||target instanceof net.minecraft.entity.boss.EntityDragon||world.provider.getDimension()==-1&&(target instanceof net.minecraft.entity.monster.EntityBlaze||target instanceof net.minecraft.entity.monster.EntityWitherSkeleton)))next=SurvivorCombatPolicy.Order.ENGAGE;
         if(next==SurvivorCombatPolicy.Order.WITHDRAW&&combatOrder!=next)withdrawUntil=age+40;
         if(age<withdrawUntil&&next==SurvivorCombatPolicy.Order.ENGAGE)next=hasLoadedGun()?SurvivorCombatPolicy.Order.COVER:SurvivorCombatPolicy.Order.WITHDRAW;
@@ -653,6 +654,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         if (target != null && (target.world != world || !target.isEntityAlive() || !ManhuntCompat.isHostile(target) || getDistanceSq(target) > 24 * 24)) target = null;
         boolean visible=target!=null && canEntityBeSeen(target);
         if(visible && age>=explosionUntil) {lastThreat=target.getPosition();lastThreatTick=age;}
+        if(target!=null&&world.provider.getDimension()==1&&target instanceof net.minecraft.entity.monster.EntityEnderman enderman&&enderman.getAttackTarget()!=this){target=null;closeEnemies=0;}
         if(target!=null && !visible && age-lastThreatTick>60){target=null;closeEnemies=0;}
         visible=target!=null&&visible;
         var profile=SrpTacticalClassifier.classify(target);
