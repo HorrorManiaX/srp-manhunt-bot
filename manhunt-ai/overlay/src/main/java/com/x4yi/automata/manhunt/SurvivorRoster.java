@@ -12,7 +12,7 @@ public final class SurvivorRoster extends WorldSavedData {
     private NBTTagCompound parked=new NBTTagCompound(), recruited=new NBTTagCompound();
     public SurvivorRoster(){super(KEY);}
     public SurvivorRoster(String name){super(name);}
-    private NBTTagCompound imported=new NBTTagCompound();
+    private NBTTagCompound imported=new NBTTagCompound(), fatalities=new NBTTagCompound();
     private static SurvivorRoster local(WorldServer world){
         var storage=world.getPerWorldStorage();
         SurvivorRoster roster=(SurvivorRoster)storage.getOrLoadData(SurvivorRoster.class,KEY);
@@ -41,6 +41,16 @@ public final class SurvivorRoster extends WorldSavedData {
     }
     static int dimension(NBTTagCompound n){return n.getInteger("dimension");}
     boolean recruited(String key){return recruited.getBoolean(key);}
+    boolean died(String key){return fatalities.hasKey(key,10);}
+    NBTTagCompound death(String key){return fatalities.getCompoundTag(key).copy();}
+    void recordDeath(String key,SurvivorPlayer bot){
+        var d=death(key);int count=Math.max(0,d.getInteger("count"))+1;
+        d.setInteger("count",count);d.setLong("until",System.currentTimeMillis()+SurvivorPopulationPolicy.deathDelay(count)*50L);
+        d.setLong("pos",bot.getPosition().toLong());d.setInteger("dim",bot.world.provider.getDimension());d.setBoolean("pending",true);
+        d.setString("uuid",bot.getUniqueID().toString());
+        fatalities.setTag(key,d);recruited.setBoolean(key,true);markDirty();
+    }
+    void acknowledgeRespawn(String key){if(!died(key))return;fatalities.getCompoundTag(key).setBoolean("pending",false);markDirty();}
     void markRecruited(String key){recruited.setBoolean(key,true);markDirty();}
     boolean contains(String key){return parked.hasKey(key,10);}
     boolean park(String key,SurvivorPlayer bot){
@@ -95,6 +105,6 @@ public final class SurvivorRoster extends WorldSavedData {
         if(!goal.isEmpty())bot.techGoal(new net.minecraft.util.ResourceLocation(goal));
         bot.journey().load(n);bot.bosses().load(n);bot.arena().load(n);bot.schematic().load(n);bot.orders().load(n);bot.furnace().load(n);if(n.hasKey("collect",10))bot.restoreCollect(new net.minecraft.item.ItemStack(n.getCompoundTag("collect")));bot.inventory.markDirty();
     }
-    @Override public void readFromNBT(NBTTagCompound n){parked=n.getCompoundTag("parked");recruited=n.getCompoundTag("recruited");imported=n.getCompoundTag("imported");}
-    @Override public NBTTagCompound writeToNBT(NBTTagCompound n){n.setTag("parked",parked);n.setTag("recruited",recruited);n.setTag("imported",imported);return n;}
+    @Override public void readFromNBT(NBTTagCompound n){parked=n.getCompoundTag("parked");recruited=n.getCompoundTag("recruited");imported=n.getCompoundTag("imported");fatalities=n.getCompoundTag("fatalities");}
+    @Override public NBTTagCompound writeToNBT(NBTTagCompound n){n.setTag("parked",parked);n.setTag("recruited",recruited);n.setTag("imported",imported);n.setTag("fatalities",fatalities);return n;}
 }

@@ -19,7 +19,7 @@ final class SurvivorPopulation {
     private final Map<String,Long> cooldown=new HashMap<>();
     private final Map<String,Integer> deaths=new HashMap<>();
     private Configuration config;
-    private boolean enabled, siegeKit;
+    private boolean enabled, siegeKit,autoRespawn;
     private int target,failures;
     private final Random random=new Random();
     private long tick,nextJoin=SurvivorPopulationPolicy.joinDelay(random);
@@ -35,6 +35,7 @@ final class SurvivorPopulation {
         enabled=config.getBoolean("enabled","population",true,"Automatically start clearly labelled AI survivors in loaded overworld areas.");
         target=config.getInt("target","population",4,0,6,"Maximum desired total active AI survivors.");
         siegeKit=config.getBoolean("siegeStarterKit","population",true,"One-time equipped survivor kit for already infected worlds; no repeated kit after death.");
+        autoRespawn=config.getBoolean("autoRespawn","population",true,"Allow dead AI to return after persisted death cooldown, without items from a previous life.");
         if(config.hasChanged())config.save();
     }
     boolean enabled(){init();return enabled;}
@@ -78,6 +79,8 @@ final class SurvivorPopulation {
                     continue;
                 }
                 if(service.parkedElsewhere(server,k)){status="parked "+full+" in another dimension";continue;}
+                var death=roster.death(k);
+                if(death.getBoolean("pending")&&(!autoRespawn||System.currentTimeMillis()<death.getLong("until"))){status="respawn pending for "+full;continue;}
                 BlockPos site=pickSite(world,service);
                 if(site==null){status="no safe loaded site for "+full;break;}
                 if(service.autoSpawn(server,world,full,site,siegeKit)){if(camp==null)camp=site;success();return;}status="spawn denied for "+full;

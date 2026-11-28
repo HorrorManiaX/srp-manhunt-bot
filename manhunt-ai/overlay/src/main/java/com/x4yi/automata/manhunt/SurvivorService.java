@@ -235,11 +235,12 @@ public final class SurvivorService extends CommandBase {
             for(SurvivorPlayer ally:bots.values()) if(ally!=victim && ally.world==victim.world && ally.getDistanceSq(victim)<=144 && ally.canEntityBeSeen(victim)) ally.alert(living,living.getPosition());
         } else victim.alert(null,victim.getPosition());
     }
-    @SubscribeEvent(receiveCanceled=false)
+    @SubscribeEvent(priority=net.minecraftforge.fml.common.eventhandler.EventPriority.LOWEST,receiveCanceled=false)
     public void onDeath(net.minecraftforge.event.entity.living.LivingDeathEvent event){
         if(!event.getEntityLiving().world.isRemote&&event.getEntityLiving() instanceof SurvivorPlayer bot&&bots.get(key(bot.getName()))==bot){
             SurvivorMemory.get((WorldServer)bot.world).count(bot.getUniqueID(),"deaths");
-            SurvivorRoster.get((WorldServer)bot.world).forget(key(bot.getName()));
+            SurvivorRoster roster=SurvivorRoster.get((WorldServer)bot.world);
+            roster.recordDeath(key(bot.getName()),bot);roster.forget(key(bot.getName()));
             SurvivorTelemetry.event("death",bot,event.getSource().getDeathMessage(bot).getUnformattedText());
         }
         if(event.getEntityLiving().world.isRemote)return;
@@ -506,7 +507,8 @@ public final class SurvivorService extends CommandBase {
         if (!standable(world,pos)) throw new CommandException("Choose a loaded, standable location");
         UUID uuid = UUID.nameUUIDFromBytes(("ManhuntAI:" + name).getBytes(StandardCharsets.UTF_8));
         SurvivorPlayer bot = new SurvivorPlayer(server, world, new GameProfile(uuid, name), pos);
-        activate(server,world,bot);
+        SurvivorRoster roster=SurvivorRoster.get(world);if(roster.recruited(key(name)))bot.inventory.clear();
+        activate(server,world,bot);roster.markRecruited(key(name));roster.acknowledgeRespawn(key(name));
         sender.sendMessage(new TextComponentString("Spawned " + name + " (AI, not counted as an authenticated user)"));
     }
     static boolean standable(WorldServer world,BlockPos pos){return SurvivorTerrain.stand(world,pos);}
@@ -535,10 +537,10 @@ public final class SurvivorService extends CommandBase {
         SurvivorPlayer bot=new SurvivorPlayer(server,world,new GameProfile(uuid,name),pos);
         if(!SurvivorPermissions.allowed(bot,pos,true)){bot.cancelPlanning();return false;}
         SurvivorRoster roster=SurvivorRoster.get(world);
-        if(roster.recruited(k)){bot.inventory.clear();bot.inventory.setInventorySlotContents(0,new ItemStack(net.minecraft.init.Items.WOODEN_SWORD));bot.inventory.setInventorySlotContents(1,new ItemStack(net.minecraft.init.Items.BREAD,3));}
+        if(roster.recruited(k)){bot.inventory.clear();}
         else if(siegeKit)bot.equipSiegeStarter();
         bot.autonomous(true);bot.industry(true);
-        activate(server,world,bot);roster.markRecruited(k);return true;
+        activate(server,world,bot);roster.markRecruited(k);roster.acknowledgeRespawn(k);return true;
     }
     private boolean savedSite(WorldServer world,BlockPos pos){
         if(pos==null||pos.getY()<1||pos.getY()>253||!world.getWorldBorder().contains(pos))return false;
