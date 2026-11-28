@@ -214,6 +214,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
     }
     BlockPos homePosition(){return home;}
     boolean seasonNeedsIron(){return season.needsIron();}
+    ItemStack seasonMissingResource(){return season.missingResource();}
     boolean seasonWork(int age){return season.plan(age)||arena.plan(age);}
     boolean arenaSpecimen(){return arena.hasSpecimen();}
     boolean prepareArena(BlockPos p){return arena.request(p);}
