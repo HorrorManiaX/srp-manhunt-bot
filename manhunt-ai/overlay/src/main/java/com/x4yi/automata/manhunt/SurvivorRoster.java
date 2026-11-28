@@ -65,7 +65,7 @@ public final class SurvivorRoster extends WorldSavedData {
         bot.writeToNBT(player); // Vanilla player data plus ForgeCaps and ForgeData.
         n.setTag("player",player);
         n.setInteger("dimension",bot.world.provider.getDimension());
-        n.setLong("checkpoint",System.currentTimeMillis());bot.journey().save(n);bot.bosses().save(n);bot.arena().save(n);bot.schematic().save(n);bot.orders().save(n);bot.furnace().save(n);
+        n.setLong("checkpoint",System.currentTimeMillis());bot.journey().save(n);bot.bosses().save(n);bot.arena().save(n);bot.schematic().save(n);bot.orders().save(n);bot.furnace().save(n);bot.revival().save(n);
         n.setFloat("health",bot.getHealth());
         bot.getFoodStats().writeNBT(n);
         n.setInteger("hotbar",bot.inventory.currentItem);
@@ -103,7 +103,7 @@ public final class SurvivorRoster extends WorldSavedData {
         bot.industry(n.getBoolean("industry"));bot.backfill(n.getBoolean("backfill"));
         String goal=n.getString("goal");
         if(!goal.isEmpty())bot.techGoal(new net.minecraft.util.ResourceLocation(goal));
-        bot.journey().load(n);bot.bosses().load(n);bot.arena().load(n);bot.schematic().load(n);bot.orders().load(n);bot.furnace().load(n);if(n.hasKey("collect",10))bot.restoreCollect(new net.minecraft.item.ItemStack(n.getCompoundTag("collect")));bot.inventory.markDirty();
+        bot.journey().load(n);bot.bosses().load(n);bot.arena().load(n);bot.schematic().load(n);bot.orders().load(n);bot.furnace().load(n);bot.revival().load(n);if(n.hasKey("collect",10))bot.restoreCollect(new net.minecraft.item.ItemStack(n.getCompoundTag("collect")));bot.inventory.markDirty();
     }
     @Override public void readFromNBT(NBTTagCompound n){parked=n.getCompoundTag("parked");recruited=n.getCompoundTag("recruited");imported=n.getCompoundTag("imported");fatalities=n.getCompoundTag("fatalities");}
     @Override public NBTTagCompound writeToNBT(NBTTagCompound n){n.setTag("parked",parked);n.setTag("recruited",recruited);n.setTag("imported",imported);n.setTag("fatalities",fatalities);return n;}

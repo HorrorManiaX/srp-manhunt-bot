@@ -23,12 +23,14 @@ final class SurvivorContainerTransfer {
         if(tile instanceof IInventory inv)return new net.minecraftforge.items.wrapper.InvWrapper(inv);
         return null;
     }
-    static boolean usable(SurvivorPlayer bot,TileEntity tile){
+    static boolean available(TileEntity tile){
         if(tile==null||tile.isInvalid())return false;
         if(tile instanceof net.minecraft.world.ILockableContainer locked&&locked.isLocked())return false;
-        if(tile instanceof IInventory inv&&!inv.isUsableByPlayer(bot))return false;
         if(tile instanceof net.minecraft.tileentity.TileEntityLootContainer loot&&loot.writeToNBT(new net.minecraft.nbt.NBTTagCompound()).hasKey("LootTable",8))return false;
         return true;
+    }
+    static boolean usable(SurvivorPlayer bot,TileEntity tile){
+        return available(tile)&&(!(tile instanceof IInventory inv)||inv.isUsableByPlayer(bot));
     }
     static int take(SurvivorPlayer bot,IItemHandler source,Predicate<ItemStack> match,int count){
         IItemHandler dest=new net.minecraftforge.items.wrapper.PlayerMainInvWrapper(bot.inventory);

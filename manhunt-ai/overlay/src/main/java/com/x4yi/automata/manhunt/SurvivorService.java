@@ -235,6 +235,21 @@ public final class SurvivorService extends CommandBase {
             for(SurvivorPlayer ally:bots.values()) if(ally!=victim && ally.world==victim.world && ally.getDistanceSq(victim)<=144 && ally.canEntityBeSeen(victim)) ally.alert(living,living.getPosition());
         } else victim.alert(null,victim.getPosition());
     }
+    @SubscribeEvent(priority=net.minecraftforge.fml.common.eventhandler.EventPriority.HIGHEST,receiveCanceled=false)
+    public void onDowned(net.minecraftforge.event.entity.living.LivingDeathEvent event){
+        if(!event.getEntityLiving().world.isRemote&&event.getEntityLiving() instanceof SurvivorPlayer bot&&bots.get(key(bot.getName()))==bot&&bot.revival().intercept(event.getSource())){
+            event.setCanceled(true);
+            SurvivorTelemetry.event("downed",bot,"needs help");
+        }
+    }
+    @SubscribeEvent(receiveCanceled=false)
+    public void onRescue(net.minecraftforge.event.entity.player.PlayerInteractEvent.EntityInteract event){
+        if(event.getWorld().isRemote||!(event.getTarget() instanceof SurvivorPlayer bot)||!bot.revival().downed())return;
+        if(bot.revival().aid(event.getEntityPlayer(),event.getItemStack())){
+            event.setCancellationResult(net.minecraft.util.EnumActionResult.SUCCESS);event.setCanceled(true);
+            SurvivorTelemetry.event("revived",bot,"helped by "+event.getEntityPlayer().getName());
+        }
+    }
     @SubscribeEvent(priority=net.minecraftforge.fml.common.eventhandler.EventPriority.LOWEST,receiveCanceled=false)
     public void onDeath(net.minecraftforge.event.entity.living.LivingDeathEvent event){
         if(!event.getEntityLiving().world.isRemote&&event.getEntityLiving() instanceof SurvivorPlayer bot&&bots.get(key(bot.getName()))==bot){

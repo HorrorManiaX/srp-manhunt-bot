@@ -158,8 +158,9 @@ final class SurvivorOrders {
             status="container unavailable or protected";return null;
         }
         var tile=bot.world.getTileEntity(goal);
-        if(!SurvivorContainerTransfer.usable(bot,tile)){status="container locked, unopened, or unavailable";return null;}
+        if(!SurvivorContainerTransfer.available(tile)){status="container locked, unopened, or unavailable";return null;}
         if(bot.getDistanceSqToCenter(goal)<=16&&bot.canEntityBeSeenChest(goal)){
+            if(!SurvivorContainerTransfer.usable(bot,tile)){status="container out of reach";return null;}
             bot.faceBlock(goal);bot.moveForward=0;bot.moveStrafing=0;
             // Forge right-click event must allow access before server inventory operations.
             var hit=bot.world.rayTraceBlocks(bot.getPositionEyes(1F),new Vec3d(goal).add(.5,.5,.5),false,true,false);

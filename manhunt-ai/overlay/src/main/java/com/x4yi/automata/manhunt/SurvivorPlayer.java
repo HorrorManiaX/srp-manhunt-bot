@@ -48,6 +48,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
     private final SurvivorFlight flight;
     private final SurvivorPearlRescue pearlRescue;
     private final SurvivorSquadCombat squadCombat;
+    private final SurvivorRevival revival;
     private int buildMeta=-1;
     private net.minecraft.block.state.IBlockState buildState;
     private boolean backfillEnabled;
@@ -187,6 +188,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         BlockPos p=helpCaller.getPosition();
         return standable(p)?p:null;
     }
+    private BlockPos rescueGoal;
     private String activity = "patrol";
     public SurvivorPlayer(MinecraftServer server, WorldServer world, GameProfile profile, BlockPos pos) {
         super(server, world, profile, new PlayerInteractionManager(world));
@@ -195,7 +197,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         this.furnace=new SurvivorFurnace(this);
         season=new SurvivorSeason(this);autoTurret=new SurvivorTurret(this);vehicles=new SurvivorVehicles(this);arena=new SurvivorArena(this);
         this.lavaTrap=new SurvivorLavaTrap(this);this.defenseStation=new SurvivorDefenseStation(this);
-        this.foodRecovery=new SurvivorFood(this);this.journey=new SurvivorJourney(this);this.bosses=new SurvivorBossQuest(this);this.schematic=new SurvivorSchematic(this);this.orders=new SurvivorOrders(this);this.flight=new SurvivorFlight(this);this.pearlRescue=new SurvivorPearlRescue(this);this.squadCombat=new SurvivorSquadCombat(this);
+        this.foodRecovery=new SurvivorFood(this);this.journey=new SurvivorJourney(this);this.bosses=new SurvivorBossQuest(this);this.schematic=new SurvivorSchematic(this);this.orders=new SurvivorOrders(this);this.flight=new SurvivorFlight(this);this.pearlRescue=new SurvivorPearlRescue(this);this.squadCombat=new SurvivorSquadCombat(this);this.revival=new SurvivorRevival(this);
         // Forge mod packets bypass NetHandlerPlayServer.sendPacket and inspect channel().
         // An isolated channel without a Forge dispatcher makes those sends no-ops.
         this.connection = new NetHandlerPlayServer(server, new NetworkManager(EnumPacketDirection.SERVERBOUND) {
@@ -259,6 +261,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
     SurvivorBossQuest bosses(){return bosses;}
     SurvivorSchematic schematic(){return schematic;}
     SurvivorOrders orders(){return orders;}
+    SurvivorRevival revival(){return revival;}
     boolean canEntityBeSeenChest(BlockPos p){var hit=world.rayTraceBlocks(getPositionEyes(1F),new net.minecraft.util.math.Vec3d(p).add(.5,.5,.5),false,true,false);return hit!=null&&p.equals(hit.getBlockPos());}
     boolean hasBuildRequest(){return buildGoal!=null;}
     boolean requestSchematicBlock(BlockPos p,ItemStack stack){return requestSchematicBlock(p,stack,null);}
@@ -318,7 +321,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
     boolean autonomousEnabled(){return work.isEnabled();}
     SurvivorProgression.Role role(){return work.role();}
     SurvivorPersonality.Style personality(){return SurvivorPersonality.forName(getName(),getUniqueID().hashCode()>>>8);}
-    boolean calmForSupply(){return !stressed&&target==null&&age>=alertUntil&&!dangerousHere()&&!isHandActive()&&age>=reloadUntil;}
+    boolean calmForSupply(){return !revival.downed()&&!stressed&&target==null&&age>=alertUntil&&!dangerousHere()&&!isHandActive()&&age>=reloadUntil;}
     SurvivorChatPolicy.State chatState(){
         return new SurvivorChatPolicy.State(activity,Math.round(getHealth()),Math.round(getMaxHealth()),getFoodStats().getFoodLevel(),findFood()>=0,SurvivorWeapons.loadedGun(this)>=0,target!=null&&target.isEntityAlive()&&canEntityBeSeen(target),canHelpSafely(true));
     }
@@ -817,6 +820,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
     public void drive() {
         if (!isEntityAlive()) return;
         age++;
+        if(revival.tick()){activity="downed";onUpdateEntity();return;}
         if(waterClutch()){onUpdateEntity();return;}
         if(pearlRescue.tryRescue(age,target)){invalidateRoute();SurvivorWeapons.cancelReload(this);navigation="ender pearl rescue";onUpdateEntity();return;}
         if(age%20==0)SurvivorMemory.get((WorldServer)world).count(getUniqueID(),"active_seconds");
@@ -891,7 +895,8 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         if(calm){
             if(urgentFood)foodRecovery.plan(age,stressed);
             if(!urgentFood||foodRecovery.destination()==null){
-                support=helpDestination();if(support==null)support=humanHelpDestination();
+                if(age%10==0)rescueGoal=revival.rescueDestination();
+                support=rescueGoal;if(support==null)support=helpDestination();if(support==null)support=humanHelpDestination();
                 if(support==null)seasonGoal=SurvivorFinalBattle.rendezvous(this);
             }
         }
@@ -1084,6 +1089,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         double distance=Math.sqrt(getDistanceSq(enemy));
         if(distance<3||distance>24){cancelActiveUse();return;}
         bowSlot=equipInventorySlot(bowSlot);
+        if(!clearTwoHandedOffhand()){cancelActiveUse();return;}
         if(getHeldItemMainhand().getItem()!=Items.BOW){driveSpartanRanged(enemy,distance);return;}
         float[] aim=SurvivorAutomataCombat.bowAim(this,enemy);
         rotationYaw+=MathHelper.clamp(MathHelper.wrapDegrees(aim[0]-rotationYaw),-25F,25F);
@@ -1120,9 +1126,17 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         }
     }
     private int rangedStart=-1;
+    private boolean clearTwoHandedOffhand(){
+        if(!com.x4yi.automata.compat.ModCompatBridge.isTwoHandedWeapon(getHeldItemMainhand())||getHeldItemOffhand().isEmpty())return true;
+        for(int i=0;i<36;i++)if(inventory.getStackInSlot(i).isEmpty()){
+            if(isHandActive()&&getActiveHand()==EnumHand.OFF_HAND)resetActiveHand();
+            inventory.setInventorySlotContents(i,getHeldItemOffhand());setHeldItem(EnumHand.OFF_HAND,ItemStack.EMPTY);inventory.markDirty();return true;
+        }
+        return false;
+    }
     private void driveSpartanRanged(EntityLivingBase enemy,double distance){
         ItemStack held=getHeldItemMainhand();
-        if(!humanRanged(held)||!safeBowShot(enemy)){cancelActiveUse();rangedStart=-1;return;}
+        if(!humanRanged(held)||!safeBowShot(enemy)||!clearTwoHandedOffhand()){cancelActiveUse();rangedStart=-1;return;}
         boolean cross=com.x4yi.automata.compat.SpartanWeaponryCompat.isCrossbow(held);
         if(com.x4yi.automata.compat.SpartanWeaponryCompat.isBoomerang(held)&&boomerangInFlight()){cancelActiveUse();return;}
         boolean loaded=cross&&com.x4yi.automata.compat.SpartanWeaponryCompat.isCrossbowLoaded(held);
