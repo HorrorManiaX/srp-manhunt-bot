@@ -21,7 +21,8 @@ final class SurvivorWork {
     private final SurvivorProgression.Role role;
     private final SurvivorTechnology technology;
     private final SurvivorTaskChain taskChain=new SurvivorTaskChain();
-    private int nextTech,nextDefenseMaterials,nextEquipment;
+    private int nextTech,nextDefenseMaterials,nextEquipment,nextSeasonResource;
+    private String acquisition="idle";
     private boolean industry;
     private int defenseDeficit;
     private net.minecraft.block.Block requestedOre;
@@ -67,7 +68,7 @@ final class SurvivorWork {
     private final java.util.LinkedHashMap<BlockPos,Integer> failedTargets=new java.util.LinkedHashMap<>();
     private static final int SCAN_SIZE=SurvivorExplorationPolicy.SCAN_SIZE;
     private boolean inRange(BlockPos p){return SurvivorExplorationPolicy.within(p.distanceSq(home));}
-    String searchStatus(){return searchStatus+" | tasks="+taskChain.status()+" | wood seen="+woodSeen+" denied="+woodDenied+" unreachable="+woodUnreachable+(target==null?"":" target="+target+" progress="+Math.round(progress*100)+"%");}
+    String searchStatus(){return searchStatus+" | acquisition="+acquisition+" | tasks="+taskChain.status()+" | wood seen="+woodSeen+" denied="+woodDenied+" unreachable="+woodUnreachable+(target==null?"":" target="+target+" progress="+Math.round(progress*100)+"%");}
     private void reject(BlockPos p){if(p==null)return;failedTargets.put(p.toImmutable(),age+2400);while(failedTargets.size()>64)failedTargets.remove(failedTargets.keySet().iterator().next());}
     private boolean rejected(BlockPos p){return failedTargets.getOrDefault(p,0)>age;}
     private SurvivorProgression.Task task=SurvivorProgression.Task.IDLE;
@@ -254,14 +255,15 @@ final class SurvivorWork {
             nextDefenseMaterials=age+200;
             defenseDeficit=SurvivorDefense.neededBlocks(bot.missingWallBlocks(),bot.constructionStock());
         }
-        if(technology.active()&&age>=nextTech){nextTech=age+80;if(technology.step(SurvivorCrafting.nearbyBench(bot))){memory().count(bot.getUniqueID(),"crafted");return;}}
+        if(technology.active()&&age>=nextTech){nextTech=age+40;if(technology.step(SurvivorCrafting.nearbyBench(bot))){memory().count(bot.getUniqueID(),"crafted");return;}if(acquire(technology.missingResource()))return;}
         if(defenseDeficit>0 && has(Items.STONE_PICKAXE,Items.IRON_PICKAXE,Items.DIAMOND_PICKAXE)&&count(Item.getItemFromBlock(Blocks.COBBLESTONE))<Math.min(32,defenseDeficit+4)){
             if(task!=SurvivorProgression.Task.STONE||requestedOre!=null){clear();requestedOre=null;task=SurvivorProgression.Task.STONE;}
             if(findResource())return;
             defenseDeficit=0;scanCursor=0;
         }
-        if(industry&&has(Items.STONE_PICKAXE,Items.IRON_PICKAXE,Items.DIAMOND_PICKAXE)){
+        if(industry&&has(Items.STONE_PICKAXE,Items.IRON_PICKAXE,Items.DIAMOND_PICKAXE)&&has(Items.WOODEN_AXE,Items.STONE_AXE,Items.IRON_AXE,Items.DIAMOND_AXE)){
             if(industrialStep())return;
+            if(age>=nextSeasonResource){nextSeasonResource=age+100;if(acquire(bot.seasonMissingResource()))return;}
         }
         SurvivorProgression.Task next=taskChain.select(stock(),role);
         if(next!=task || requestedOre!=null){clear();requestedOre=null;task=next;}
@@ -277,6 +279,51 @@ final class SurvivorWork {
             case SHELTER -> {bot.fortify();shelterQueued=true;}
             default -> {destination=null;}
         }
+    }
+    private boolean acquire(ItemStack need){
+        if(need.isEmpty())return false;
+        Item item=need.getItem();
+        acquisition=String.valueOf(item.getRegistryName());
+        if(item==Item.getItemFromBlock(Blocks.LOG)||item==Item.getItemFromBlock(Blocks.LOG2)||item==Item.getItemFromBlock(Blocks.PLANKS)){
+            if(item==Item.getItemFromBlock(Blocks.PLANKS)&&craft(item,false))return true;
+            if(task!=SurvivorProgression.Task.WOOD||requestedOre!=null){clear();requestedOre=null;task=SurvivorProgression.Task.WOOD;}
+            return findResource();
+        }
+        if(item==Items.COAL)return mineOre(Blocks.COAL_ORE);
+        if(item==Items.DIAMOND||item==Items.REDSTONE||item==Item.getItemFromBlock(Blocks.OBSIDIAN)){
+            if(item==Item.getItemFromBlock(Blocks.OBSIDIAN)&&!has(Items.DIAMOND_PICKAXE)){
+                if(count(Items.DIAMOND)>=3){if(count(Items.STICK)<2)return craft(Items.STICK,false);if(ensureBench())craft(Items.DIAMOND_PICKAXE,true);return true;}
+                return acquire(new ItemStack(Items.DIAMOND));
+            }
+            if(!has(Items.IRON_PICKAXE,Items.DIAMOND_PICKAXE))return industrialStep();
+            return mineOre(item==Items.DIAMOND?Blocks.DIAMOND_ORE:item==Items.REDSTONE?Blocks.REDSTONE_ORE:Blocks.OBSIDIAN);
+        }
+        // Only actual registered furnace recipes; choose an obtainable input, never synthesize a drop.
+        for(var entry:net.minecraft.item.crafting.FurnaceRecipes.instance().getSmeltingList().entrySet()){
+            ItemStack output=entry.getValue(),input=entry.getKey();
+            if(output.isEmpty()||output.getItem()!=item||(need.getMetadata()!=32767&&output.getMetadata()!=need.getMetadata()))continue;
+            var block=net.minecraft.block.Block.getBlockFromItem(input.getItem());
+            if(block!=Blocks.IRON_ORE&&block!=Blocks.GOLD_ORE&&block!=Blocks.SAND&&block!=Blocks.COBBLESTONE&&block!=Blocks.LOG&&block!=Blocks.LOG2)continue;
+            if(!has(input.getItem())){
+                if(block==Blocks.GOLD_ORE&&!has(Items.IRON_PICKAXE,Items.DIAMOND_PICKAXE))return industrialStep();
+                if(block==Blocks.IRON_ORE&&!has(Items.STONE_PICKAXE,Items.IRON_PICKAXE,Items.DIAMOND_PICKAXE))return false;
+                return mineOre(block);
+            }
+            if(bot.furnaceBusy())return true;
+            if(!bot.hasFurnaceStation()){
+                Item furnace=Item.getItemFromBlock(Blocks.FURNACE);
+                if(has(furnace))return bot.furnaceStation();
+                if(count(Item.getItemFromBlock(Blocks.COBBLESTONE))<8)return mineOre(Blocks.STONE);
+                if(ensureBench())craft(furnace,true);return true;
+            }
+            boolean fuel=false;for(int i=0;i<36;i++)if(SurvivorFurnace.usableFuel(bot.inventory.getStackInSlot(i))){fuel=true;break;}
+            if(!fuel)return mineOre(Blocks.COAL_ORE);
+            return bot.smelt(input.getItem().getRegistryName());
+        }
+        if(item==Item.getItemFromBlock(Blocks.COBBLESTONE))return mineOre(Blocks.STONE);
+        if(item==Item.getItemFromBlock(Blocks.SAND))return mineOre(Blocks.SAND);
+        acquisition+=" (requires other source)";
+        return false;
     }
     private boolean industrialStep(){
         boolean ironTool=has(Items.IRON_PICKAXE,Items.DIAMOND_PICKAXE);
@@ -324,8 +371,7 @@ final class SurvivorWork {
             if(!s.isEmpty()&&s.getDestroySpeed(state)>speed){speed=s.getDestroySpeed(state);best=i;}
         }
         if(best>=0)bot.equipInventorySlot(best);
-        else if(task==SurvivorProgression.Task.STONE){clear();return false;}
-        if(task==SurvivorProgression.Task.STONE&&!state.getBlock().canHarvestBlock(world(),target,bot)){reject(target);clear();return false;}
+        if(!state.getBlock().canHarvestBlock(world(),target,bot)){reject(target);clear();return false;}
         bot.faceBlock(target);bot.moveForward=0;bot.moveStrafing=0;
         if(age%5==0)bot.swingArm(EnumHand.MAIN_HAND);
         float delta=state.getPlayerRelativeBlockHardness(bot,world(),target);
