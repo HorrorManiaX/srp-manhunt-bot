@@ -738,13 +738,17 @@ public final class SurvivorPlayer extends EntityPlayerMP {
             ItemStack s=inventory.getStackInSlot(i);
             if(s.isEmpty()||s.getItem().getRegistryName()==null)continue;
             String namespace=s.getItem().getRegistryName().getNamespace();
-            if(!(s.getItem() instanceof net.minecraft.item.ItemSword)&&!"tetra".equals(namespace))continue;
+            if(!(s.getItem() instanceof net.minecraft.item.ItemSword)&&!(s.getItem() instanceof net.minecraft.item.ItemAxe)&&!"tetra".equals(namespace))continue;
             if(!java.util.Set.of("minecraft","tetra","thermalfoundation").contains(namespace))continue;
             double damage=1;
             for(var modifier:s.getAttributeModifiers(net.minecraft.inventory.EntityEquipmentSlot.MAINHAND).get(net.minecraft.entity.SharedMonsterAttributes.ATTACK_DAMAGE.getName()))
                 if(modifier.getOperation()==0)damage+=modifier.getAmount();
             if(damage<=1||!Double.isFinite(damage))continue;
             float v=(float)damage+net.minecraft.enchantment.EnchantmentHelper.getEnchantmentLevel(net.minecraft.init.Enchantments.SHARPNESS,s)*.5f;
+            var style=com.x4yi.automata.ai.jobs.WeaponCombatProfile.resolve(s);
+            if(style.getRole()!=com.x4yi.automata.ai.jobs.WeaponCombatProfile.CombatRole.MELEE)continue;
+            if(target!=null&&style.prefersCrits()&&target.getTotalArmorValue()>=8)v*=1.12f;
+            if(target!=null&&style.getStyle()==com.x4yi.automata.ai.jobs.WeaponCombatProfile.WeaponCombatStyle.RAPID_BRAWLER&&target.getMaxHealth()<20)v*=1.08f;
             if(v>score){best=i;score=v;}
         }
         return best;
@@ -992,9 +996,11 @@ public final class SurvivorPlayer extends EntityPlayerMP {
             int melee = findMelee();
             if (melee >= 0) equipInventorySlot(melee);
             lookAt(target.posX, target.posY + target.getEyeHeight(), target.posZ);
-            if (melee >= 0 && age >= nextAttack && getCooledAttackStrength(0) >= .90F && canEntityBeSeen(target) && getDistanceSq(target)<=8 && ManhuntCompat.isHostile(target)) {
+            var meleeProfile=com.x4yi.automata.ai.jobs.WeaponCombatProfile.resolve(getHeldItemMainhand());
+            boolean rapid=meleeProfile.getStyle()==com.x4yi.automata.ai.jobs.WeaponCombatProfile.WeaponCombatStyle.RAPID_BRAWLER;
+            if (melee >= 0 && age >= nextAttack && getCooledAttackStrength(0) >= .90F && (rapid||target.hurtResistantTime<=target.maxHurtResistantTime/2) && canEntityBeSeen(target) && getDistanceSq(target)<=8 && ManhuntCompat.isHostile(target)) {
                 nextAttack = age + 5 + rand.nextInt(3);
-                attackTargetEntityWithCurrentItem(target);
+                setSprinting(false);attackTargetEntityWithCurrentItem(target);
                 swingArm(EnumHand.MAIN_HAND);
             } else if(getHeldItemOffhand().getItem()==Items.SHIELD && !isHandActive() && (age<nextAttack||getCooledAttackStrength(0)<.9F)) setActiveHand(EnumHand.OFF_HAND);
             combatFootwork(target,false);

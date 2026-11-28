@@ -55,10 +55,32 @@ final class SurvivorResourceCatalogue {
     }
     private static void block(Block item,Block source,int tier,int dim){register(Item.getItemFromBlock(item),source,-1,tier,dim);}
     private static void register(Item item,Block b,int meta,int tier,int dim){SOURCES.computeIfAbsent(item,k->new ArrayList<>()).add(new Source(b,meta,tier,dim));}
+    static boolean modOre(ItemStack stack){
+        if(stack.isEmpty()||!(stack.getItem() instanceof net.minecraft.item.ItemBlock item))return false;
+        Block block=item.getBlock();
+        if(block.getRegistryName()==null||"minecraft".equals(block.getRegistryName().getNamespace()))return false;
+        if(stack.getMetadata()!=32767)return com.x4yi.automata.ai.jobs.ModdedOreCatalog.isKnownModdedOreId(block.getRegistryName().toString(),stack.getMetadata());
+        for(int m=0;m<16;m++)if(com.x4yi.automata.ai.jobs.ModdedOreCatalog.isKnownModdedOreId(block.getRegistryName().toString(),m))return true;
+        return false;
+    }
     static List<Source> sources(ItemStack need,int dim){
         if(need.isEmpty())return List.of();
         if(need.getItem()==Items.DYE&&need.getMetadata()!=4&&need.getMetadata()!=32767)return List.of();
         if(need.getItem()==Item.getItemFromBlock(Blocks.STONE)&&need.getMetadata()>=1&&need.getMetadata()<=6)return dim==0?List.of(new Source(Blocks.STONE,need.getMetadata(),1,0)):List.of();
+        if(modOre(need)){
+            Block block=((net.minecraft.item.ItemBlock)need.getItem()).getBlock();
+            List<Source> list=new ArrayList<>();
+            for(int m=0;m<16;m++){
+                if(!com.x4yi.automata.ai.jobs.ModdedOreCatalog.isKnownModdedOreId(block.getRegistryName().toString(),m))continue;
+                try{
+                    var state=block.getStateFromMeta(m);int dropped=block.damageDropped(state);
+                    if(state.getBlock().hasTileEntity(state)||need.getMetadata()!=32767&&dropped!=need.getMetadata())continue;
+                    Source source=new Source(block,dropped,Math.max(1,Math.min(4,block.getHarvestLevel(state)+1)),ANY);
+                    if(!list.contains(source))list.add(source);
+                }catch(RuntimeException ignored){}
+            }
+            return List.copyOf(list);
+        }
         return SOURCES.getOrDefault(need.getItem(),List.of()).stream().filter(s->s.dimension()==ANY||s.dimension()==dim).map(s->{
             if(need.getMetadata()==32767||s.meta()>=0)return s;
             // For blocks that drop themselves, preserve subtype instead of mining arbitrary variants.

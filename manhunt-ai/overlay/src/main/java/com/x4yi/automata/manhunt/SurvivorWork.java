@@ -226,6 +226,11 @@ final class SurvivorWork {
     }
     private boolean findResource(){
         if(target!=null)return true;
+        if(requestedOre!=veinBlock||requestedMeta!=veinMeta){vein.clear();veinBlock=requestedOre;veinMeta=requestedMeta;}
+        for(int i=0;i<8&&!vein.isEmpty();i++){
+            long key=vein.poll();BlockPos p=BlockPos.fromLong(key);
+            if(selectResource(p))return true;
+        }
         // Opportunistically harvest a visible, permitted block within reach even during an expedition.
         if((task==SurvivorProgression.Task.WOOD||task==SurvivorProgression.Task.STONE)&&age>=nextCloseWood){
             nextCloseWood=age+40;BlockPos here=bot.getPosition();long until=System.nanoTime()+350_000L;
@@ -408,7 +413,7 @@ final class SurvivorWork {
             var block=net.minecraft.block.Block.getBlockFromItem(input.getItem());
             Item raw=input.getItem();
             if(block!=Blocks.IRON_ORE&&block!=Blocks.GOLD_ORE&&block!=Blocks.SAND&&block!=Blocks.COBBLESTONE&&block!=Blocks.LOG&&block!=Blocks.LOG2&&block!=Blocks.CACTUS&&block!=Blocks.CLAY&&block!=Blocks.STONE&&block!=Blocks.NETHERRACK
-                &&raw!=Items.CLAY_BALL&&raw!=Items.BEEF&&raw!=Items.PORKCHOP&&raw!=Items.CHICKEN&&raw!=Items.MUTTON&&raw!=Items.RABBIT&&raw!=Items.POTATO)continue;
+                &&!SurvivorResourceCatalogue.modOre(input)&&raw!=Items.CLAY_BALL&&raw!=Items.BEEF&&raw!=Items.PORKCHOP&&raw!=Items.CHICKEN&&raw!=Items.MUTTON&&raw!=Items.RABBIT&&raw!=Items.POTATO)continue;
             boolean available=false;
             for(int i=0;i<36;i++)if(SurvivorFurnace.suitable(bot.inventory.getStackInSlot(i),input,need)){available=true;break;}
             if(!available){
@@ -433,6 +438,10 @@ final class SurvivorWork {
         var sources=SurvivorResourceCatalogue.sources(need,world().provider.getDimension());
         if(!sources.isEmpty()){
             var source=sources.get(Math.floorMod(catalogueSource,sources.size()));
+            if(source.tier()>=4&&!has(Items.DIAMOND_PICKAXE)){
+                if(count(Items.DIAMOND)>=3){if(count(Items.STICK)<2)return craft(Items.STICK,false);if(ensureBench())craft(Items.DIAMOND_PICKAXE,true);return true;}
+                return acquire(new ItemStack(Items.DIAMOND),depth+1,chain);
+            }
             if(source.tier()>=3&&!has(Items.IRON_PICKAXE,Items.DIAMOND_PICKAXE))return industrialStep();
             if(source.tier()>=2&&!has(Items.STONE_PICKAXE,Items.IRON_PICKAXE,Items.DIAMOND_PICKAXE))return false;
             if(source.tier()>=1&&!has(Items.WOODEN_PICKAXE,Items.STONE_PICKAXE,Items.IRON_PICKAXE,Items.DIAMOND_PICKAXE))return false;
@@ -481,6 +490,9 @@ final class SurvivorWork {
         return bot.furnaceBusy()||bot.smelt(ore.getRegistryName());
     }
     private int requestedMeta=-1;
+    private final com.x4yi.automata.ai.jobs.BlockWorkQueue vein=new com.x4yi.automata.ai.jobs.BlockWorkQueue(64);
+    private net.minecraft.block.Block veinBlock;
+    private int veinMeta=-1;
     private boolean mineOre(net.minecraft.block.Block ore){return mineOre(ore,-1);}
     private boolean mineOre(net.minecraft.block.Block ore,int meta){
         if(requestedOre!=ore||requestedMeta!=meta){clear();requestedOre=ore;requestedMeta=meta;}
@@ -521,7 +533,16 @@ final class SurvivorWork {
         if(progress>=1){
             BlockPos p=target;resetMining();
             boolean harvested=bot.interactionManager.tryHarvestBlock(p);
-            if(harvested)memory().count(bot.getUniqueID(),"mined");else reject(p);
+            if(harvested){
+                memory().count(bot.getUniqueID(),"mined");
+                if(requestedOre!=null&&com.x4yi.automata.ai.jobs.ModdedOreCatalog.isOreBlock(world(),p,state)){
+                    veinBlock=requestedOre;veinMeta=requestedMeta;
+                    for(EnumFacing f:EnumFacing.values()){
+                        BlockPos neighbor=p.offset(f);long key=neighbor.toLong();
+                        if(matches(neighbor,task)&&visible(neighbor)&&!rejected(neighbor)&&!vein.contains(key))vein.append(key);
+                    }
+                }
+            }else reject(p);
             clear();searchStatus=harvested?"harvested "+p:"harvest denied "+p;nextPlan=age+10;return true;
         }
         int nextStage=Math.min(9,(int)(progress*10));
