@@ -976,14 +976,38 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         }
         return false;
     }
+    private boolean routePillar(BlockPos p){
+        BlockPos place=p.down(),support=place.down();
+        if(!world.isBlockLoaded(place)||!world.isBlockLoaded(support)||!world.isAirBlock(place)||!CellClassifier.isSolidSupport(world,support)||!SurvivorPermissions.allowed(this,place,true)||!SurvivorPermissions.allowed(this,support,true)||constructionStock()<=4)return false;
+        if(Math.hypot(posX-place.getX()-.5,posZ-place.getZ()-.5)>.35)return false;
+        if(SurvivorTerrain.hazardous(world,p)||SurvivorTerrain.hazardous(world,p.up())||!CellClassifier.isPassable(world,p)||!CellClassifier.isPassable(world,p.up()))return false;
+        moveForward=0;moveStrafing=0;
+        if(onGround&&posY<place.getY()+.2){jump();navigation="pillar jump";return true;}
+        if(posY<place.getY()+1.01)return true;
+        if(getEntityBoundingBox().intersects(new net.minecraft.util.math.AxisAlignedBB(place)))return true;
+        int slot=-1;
+        for(int i=0;i<36;i++){ItemStack stack=inventory.getStackInSlot(i);if(!stack.isEmpty()&&stack.getItem() instanceof ItemBlock b&&safeBuildingBlock(b)&&b.getBlock()!=net.minecraft.init.Blocks.OBSIDIAN){slot=i;break;}}
+        if(slot<0)return false;
+        equipInventorySlot(slot);
+        var hit=new net.minecraft.util.math.Vec3d(support).add(.5,1,.5);
+        lookAt(hit.x,hit.y,hit.z);
+        var trace=world.rayTraceBlocks(getPositionEyes(1F),hit.add(0,-.01,0),false,true,false);
+        if(trace==null||!support.equals(trace.getBlockPos())||trace.sideHit!=EnumFacing.UP)return false;
+        if(interactionManager.processRightClickBlock(this,world,getHeldItemMainhand(),EnumHand.MAIN_HAND,support,EnumFacing.UP,.5f,1f,.5f)!=EnumActionResult.SUCCESS||world.isAirBlock(place))return false;
+        routeBuilt++;SurvivorMemory.get((WorldServer)world).count(getUniqueID(),"placed");navigation="pillar placed";return true;
+    }
     private void followPath() {
         while(step<path.length()){
             long packed=path.getStep(step);
             BlockPos p=new BlockPos(PackedPos.unpackX(packed),PackedPos.unpackY(packed),PackedPos.unpackZ(packed));
             double dx=p.getX()+.5-posX,dz=p.getZ()+.5-posZ,dy=p.getY()-posY;
             double distance=Math.hypot(dx,dz);
-            if(distance<.30&&Math.abs(dy)<.55){step++;continue;}
             byte action=path.getAction(step);
+            if(action==PathNodeAction.PILLAR_UP){
+                if(CellClassifier.isSolidSupport(world,p.down())){if(distance<.35&&Math.abs(dy)<.55){step++;continue;}return;}
+                if(!routePillar(p)){markRouteFailure(packed);invalidateRoute();}return;
+            }
+            if(distance<.30&&Math.abs(dy)<.55){step++;continue;}
             if(action==PathNodeAction.CLIMB){if(!climbRoute(p)){markRouteFailure(packed);routeResets++;invalidateRoute();}return;}
             if(action==PathNodeAction.BREAK_THROUGH||action==PathNodeAction.BRIDGE){
                 if(!world.isBlockLoaded(p)||dangerousHere()||distance>2.5||Math.abs(dy)>.7){markRouteFailure(packed);invalidateRoute();return;}
