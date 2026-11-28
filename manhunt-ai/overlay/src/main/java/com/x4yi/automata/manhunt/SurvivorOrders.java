@@ -154,22 +154,23 @@ final class SurvivorOrders {
             status="moving to "+goal;return lastDestination=toward(goal);
         }
         if(bot.getDistanceSqToCenter(goal)>40*40)return lastDestination=toward(goal);
-        if(!bot.world.isBlockLoaded(goal)||!(bot.world.getTileEntity(goal) instanceof TileEntityChest chest)||chest.isLocked()||!SurvivorPermissions.interact(bot,goal)){
-            status="chest unavailable or protected";return null;
+        if(!bot.world.isBlockLoaded(goal)||!SurvivorPermissions.interact(bot,goal)){
+            status="container unavailable or protected";return null;
         }
+        var tile=bot.world.getTileEntity(goal);
+        if(!SurvivorContainerTransfer.usable(bot,tile)){status="container locked, unopened, or unavailable";return null;}
         if(bot.getDistanceSqToCenter(goal)<=16&&bot.canEntityBeSeenChest(goal)){
-            if(!chest.isUsableByPlayer(bot)){status="chest out of reach";return null;}
             bot.faceBlock(goal);bot.moveForward=0;bot.moveStrafing=0;
             // Forge right-click event must allow access before server inventory operations.
             var hit=bot.world.rayTraceBlocks(bot.getPositionEyes(1F),new Vec3d(goal).add(.5,.5,.5),false,true,false);
             if(hit==null||!goal.equals(hit.getBlockPos()))return null;
             var event=net.minecraftforge.common.ForgeHooks.onRightClickBlock(bot,EnumHand.MAIN_HAND,goal,hit.sideHit,hit.hitVec);
             if(event.isCanceled()||event.getUseBlock()==net.minecraftforge.fml.common.eventhandler.Event.Result.DENY){status="chest interaction denied";return null;}
-            // Never unpack natural loot on explicit inventory transfer.
-            if(chest.writeToNBT(new NBTTagCompound()).hasKey("LootTable",8)){status="unopened loot chest; use normal exploration";return null;}
+            var handler=SurvivorContainerTransfer.handler(tile,hit.sideHit);
+            if(handler==null){status="no accessible item handler";return null;}
             boolean picking="take".equals(mode)||"courierTake".equals(mode);
-            int moved=picking?take(chest):store(chest);
-            if(moved>0){remaining-=moved;if("courierTake".equals(mode))courierLoaded+=moved;chest.markDirty();bot.inventory.markDirty();failures=0;}
+            int moved=picking?SurvivorContainerTransfer.take(bot,handler,this::match,remaining):SurvivorContainerTransfer.store(bot,handler,this::match,remaining);
+            if(moved>0){remaining-=moved;if("courierTake".equals(mode))courierLoaded+=moved;tile.markDirty();bot.inventory.markDirty();failures=0;}
             else failures++;
             if("courierTake".equals(mode)&&courierLoaded>0&&(remaining<=0||failures>=3)){
                 mode="courierStore";goal=courierDestination;remaining=courierLoaded;next=0;failures=0;status="courier delivering "+remaining;return null;

@@ -47,6 +47,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
     private final SurvivorOrders orders;
     private final SurvivorFlight flight;
     private final SurvivorPearlRescue pearlRescue;
+    private final SurvivorSquadCombat squadCombat;
     private int buildMeta=-1;
     private net.minecraft.block.state.IBlockState buildState;
     private boolean backfillEnabled;
@@ -194,7 +195,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         this.furnace=new SurvivorFurnace(this);
         season=new SurvivorSeason(this);autoTurret=new SurvivorTurret(this);vehicles=new SurvivorVehicles(this);arena=new SurvivorArena(this);
         this.lavaTrap=new SurvivorLavaTrap(this);this.defenseStation=new SurvivorDefenseStation(this);
-        this.foodRecovery=new SurvivorFood(this);this.journey=new SurvivorJourney(this);this.bosses=new SurvivorBossQuest(this);this.schematic=new SurvivorSchematic(this);this.orders=new SurvivorOrders(this);this.flight=new SurvivorFlight(this);this.pearlRescue=new SurvivorPearlRescue(this);
+        this.foodRecovery=new SurvivorFood(this);this.journey=new SurvivorJourney(this);this.bosses=new SurvivorBossQuest(this);this.schematic=new SurvivorSchematic(this);this.orders=new SurvivorOrders(this);this.flight=new SurvivorFlight(this);this.pearlRescue=new SurvivorPearlRescue(this);this.squadCombat=new SurvivorSquadCombat(this);
         // Forge mod packets bypass NetHandlerPlayServer.sendPacket and inspect channel().
         // An isolated channel without a Forge dispatcher makes those sends no-ops.
         this.connection = new NetHandlerPlayServer(server, new NetworkManager(EnumPacketDirection.SERVERBOUND) {
@@ -359,7 +360,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
     void clearTechGoal(){work.clearGoal();}
     void faceBlock(BlockPos p){lookAt(p.getX()+.5,p.getY()+.5,p.getZ()+.5);}
     int equipInventorySlot(int i){if(i<0||i>=36)return -1;if(i>=9){int h=inventory.currentItem;ItemStack old=inventory.getStackInSlot(h);inventory.setInventorySlotContents(h,inventory.getStackInSlot(i));inventory.setInventorySlotContents(i,old);i=h;inventory.markDirty();}inventory.currentItem=i;return i;}
-    public void cancelPlanning() { SurvivorWeapons.cancelReload(this);foodRecovery.interrupt();work.clear();invalidateRoute(); }
+    public void cancelPlanning() { squadCombat.clear();SurvivorWeapons.cancelReload(this);foodRecovery.interrupt();work.clear();invalidateRoute(); }
     private SurvivorGoals.Goal submittedSearchGoal;
     private void invalidateRoute() {
         submittedSearchGoal=null;
@@ -428,7 +429,8 @@ public final class SurvivorPlayer extends EntityPlayerMP {
             if(getDistanceSq(e)<=100)closeEnemies++;
             var threat=AdaptiveThreatAnalyzer.analyzeThreat(null,e);
             observedEnemies.add(new double[]{e.posX,e.posZ,Math.max(1,threat.riskScore()/3)});
-            double value=getDistanceSq(e)*SrpTacticalClassifier.classify(e).threatWeightMultiplier()*threat.priorityMultiplier();
+            double value=getDistanceSq(e)*SrpTacticalClassifier.classify(e).threatWeightMultiplier()*threat.priorityMultiplier()*squadCombat.priority(e);
+            if(threat.priorityMultiplier()<.6)squadCombat.observe(e,threat.priorityMultiplier());
             if(e==target) value*=.75;
             if(work.huntTarget(e))value*=.65;
             if(e instanceof net.minecraft.entity.player.EntityPlayer)value*=.6;
@@ -827,6 +829,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         if(age%10==0&&!dangerousHere())closePassedGate();
         if(gunSlot>=0&&!SurvivorWeapons.isLoaded(inventory.getStackInSlot(gunSlot)))gunSlot=-1;
         if(bowSlot>=0&&!humanRanged(inventory.getStackInSlot(bowSlot)))bowSlot=-1;
+        if(age%10==0&&!stressed)recoverThrownWeapons();
         if(age>=nextInventoryScan) {
             nextInventoryScan=age+(target!=null?4:10);
             if(target==null&&!stressed&&age%100<10)equipHumanArmor();
@@ -851,6 +854,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         if(target!=null&&world.provider.getDimension()==1&&target instanceof net.minecraft.entity.monster.EntityEnderman enderman&&enderman.getAttackTarget()!=this){target=null;closeEnemies=0;}
         if(target!=null && !visible && age-lastThreatTick>60){target=null;closeEnemies=0;}
         visible=target!=null&&visible;
+        if(target==null)squadCombat.clear();
         var profile=SrpTacticalClassifier.classify(target);
         var action=SurvivorBrain.choose(new SurvivorBrain.Situation(getHealth(),getMaxHealth(),getFoodStats().needFood(),foodSlot>=0,
             target!=null,visible,hasLoadedGun(),findMelee()>=0,target==null?Double.MAX_VALUE:getDistanceSq(target),
@@ -1000,6 +1004,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         moveForward = 0; moveStrafing = 0;
         setSprinting(false);
         if (target != null && action==SurvivorBrain.Action.RANGED) {
+            squadCombat.claim(target,true,4);
             if(gunSlot>=0){
                 cancelActiveUse();gunSlot=equipInventorySlot(gunSlot);
                 lookAt(target.posX, target.posY + target.getEyeHeight() * .75, target.posZ);
@@ -1013,10 +1018,11 @@ public final class SurvivorPlayer extends EntityPlayerMP {
             lookAt(target.posX, target.posY + target.getEyeHeight(), target.posZ);
             var meleeProfile=com.x4yi.automata.ai.jobs.WeaponCombatProfile.resolve(getHeldItemMainhand());
             boolean rapid=meleeProfile.getStyle()==com.x4yi.automata.ai.jobs.WeaponCombatProfile.WeaponCombatStyle.RAPID_BRAWLER;
-            if (melee >= 0 && age >= nextAttack && getCooledAttackStrength(0) >= .90F && (rapid||target.hurtResistantTime<=target.maxHurtResistantTime/2) && canEntityBeSeen(target) && getDistanceSq(target)<=8 && ManhuntCompat.isHostile(target)) {
+            boolean assigned=squadCombat.claim(target,false,Math.max(1,Math.min(4,(int)Math.ceil(target.getMaxHealth()/25.0))));
+            if (melee >= 0 && age >= nextAttack && getCooledAttackStrength(0) >= .90F && (rapid||target.hurtResistantTime<=target.maxHurtResistantTime/2) && canEntityBeSeen(target) && getDistanceSq(target)<=8 && ManhuntCompat.isHostile(target)&&assigned&&squadCombat.attack(target,target.getMaxHealth()>=40)) {
                 nextAttack = age + 5 + rand.nextInt(3);
                 float before=target.getHealth();double expected=Math.max(1,com.x4yi.automata.ai.EquipmentSelector.getAttackDamage(getHeldItemMainhand())*.2);
-                setSprinting(false);attackTargetEntityWithCurrentItem(target);
+                setSprinting(false);attackTargetEntityWithCurrentItem(target);squadCombat.afterAttack(target);
                 swingArm(EnumHand.MAIN_HAND);sTapUntil=age+3;
                 if(trackedHit!=target.getEntityId()){trackedHit=target.getEntityId();lowDamageStreak=0;}
                 if(before-target.getHealth()<expected){if(++lowDamageStreak>=2){secondaryUntil=age+120;lowDamageStreak=0;}}else lowDamageStreak=0;
@@ -1096,11 +1102,29 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         moveForward=Math.abs(MathHelper.wrapDegrees(desired-rotationYaw))<40?1:0;moveStrafing=0;setSprinting(getFoodStats().getFoodLevel()>6);
         navigation="Automata directional evasion";return true;
     }
+    private boolean boomerangInFlight(){
+        for(var arrow:world.getEntitiesWithinAABB(net.minecraft.entity.projectile.EntityArrow.class,getEntityBoundingBox().grow(32))){
+            if(arrow.isEntityAlive()&&arrow.shootingEntity==this&&com.x4yi.automata.compat.SpartanWeaponryCompat.isBoomerangEntity(arrow))return true;
+        }
+        return false;
+    }
+    private int thrownRecoveryUntil;
+    private void recoverThrownWeapons(){
+        if(age>=thrownRecoveryUntil||!com.x4yi.automata.compat.SpartanWeaponryCompat.isLoaded())return;
+        for(var arrow:world.getEntitiesWithinAABB(net.minecraft.entity.projectile.EntityArrow.class,getEntityBoundingBox().grow(3,2,3))){
+            if(!arrow.isEntityAlive()||arrow.shootingEntity!=this||arrow.ticksExisted<10||getDistanceSq(arrow)>4)continue;
+            if(com.x4yi.automata.compat.SpartanWeaponryCompat.isBoomerangEntity(arrow)||com.x4yi.automata.compat.SpartanWeaponryCompat.isThrownWeaponEntity(arrow)){
+                // Native pickup performs the actual projectile/stack accounting.
+                arrow.onCollideWithPlayer(this);
+            }
+        }
+    }
     private int rangedStart=-1;
     private void driveSpartanRanged(EntityLivingBase enemy,double distance){
         ItemStack held=getHeldItemMainhand();
         if(!humanRanged(held)||!safeBowShot(enemy)){cancelActiveUse();rangedStart=-1;return;}
         boolean cross=com.x4yi.automata.compat.SpartanWeaponryCompat.isCrossbow(held);
+        if(com.x4yi.automata.compat.SpartanWeaponryCompat.isBoomerang(held)&&boomerangInFlight()){cancelActiveUse();return;}
         boolean loaded=cross&&com.x4yi.automata.compat.SpartanWeaponryCompat.isCrossbowLoaded(held);
         if(!cross&&distance>12){cancelActiveUse();rangedStart=-1;return;}
         double speed=cross?com.x4yi.automata.compat.SpartanWeaponryCompat.getCrossbowBoltSpeed(held)*3:1.5;
@@ -1113,7 +1137,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
             if((!cross||loaded)&&(!aimed||!SurvivorAutomataCombat.clearArc(this,enemy,rotationYaw,rotationPitch,speed)))return;
             rangedStart=age;
             interactionManager.processRightClick(this,world,held,EnumHand.MAIN_HAND);
-            if(!isHandActive()){rangedStart=-1;nextAttack=age+20;}
+            if(!isHandActive()){rangedStart=-1;nextAttack=age+20;if(!cross)thrownRecoveryUntil=age+200;}
             return;
         }
         if(rangedStart<0)rangedStart=age;
@@ -1122,7 +1146,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         if(cross&&!loaded){
             // Use the item's own normal finish hook, as in Automata FakePlayerService.
             resetActiveHand();ItemStack result=held.onItemUseFinish(world,this);setHeldItem(EnumHand.MAIN_HAND,result);
-        }else if(aimed&&SurvivorAutomataCombat.clearArc(this,enemy,rotationYaw,rotationPitch,speed))stopActiveHand();
+        }else if(aimed&&SurvivorAutomataCombat.clearArc(this,enemy,rotationYaw,rotationPitch,speed)){stopActiveHand();if(!cross)thrownRecoveryUntil=age+200;}
         else resetActiveHand();
         rangedStart=-1;nextAttack=age+15;
     }
