@@ -47,10 +47,13 @@ public final class SurvivorRouteSearch {
         return find(graph,start,goal,limit,nanos,cancelled,Integer.MAX_VALUE);
     }
     public static Route find(Graph graph,Cell start,Cell goal,int limit,long nanos,BooleanSupplier cancelled,int scaffolds){
+        return find(graph,start,new SurvivorGoals.Block(goal),limit,nanos,cancelled,scaffolds);
+    }
+    public static Route find(Graph graph,Cell start,SurvivorGoals.Goal goal,int limit,long nanos,BooleanSupplier cancelled,int scaffolds){
         long began=System.nanoTime();
         PriorityQueue<Node> open=new PriorityQueue<>(Comparator.comparingDouble(Node::priority));
         Map<State,Double> bestCost=new HashMap<>();
-        double initial=heuristic(start,goal);
+        double initial=goal.heuristic(start);
         Node root=new Node(start,null,null,0,initial,0),closest=root;
         Node[] partial=new Node[COEFFICIENTS.length];double[] partialScores=new double[partial.length];
         Arrays.fill(partial,root);Arrays.fill(partialScores,initial);
@@ -62,9 +65,9 @@ public final class SurvivorRouteSearch {
             Node current=open.poll();
             if(current.cost>bestCost.getOrDefault(new State(current.cell,current.used),Double.POSITIVE_INFINITY))continue;
             expanded++;
-            if(current.cell.equals(goal))return route(current,true,expanded);
-            double h=heuristic(current.cell,goal);
-            if(h<heuristic(closest.cell,goal))closest=current;
+            if(goal.isInGoal(current.cell))return route(current,true,expanded);
+            double h=goal.heuristic(current.cell);
+            if(h<goal.heuristic(closest.cell))closest=current;
             for(int i=0;i<partial.length;i++){
                 double score=h+current.cost/COEFFICIENTS[i];
                 if(score<partialScores[i]){partialScores[i]=score;partial[i]=current;}
@@ -77,13 +80,13 @@ public final class SurvivorRouteSearch {
                 State state=new State(edge.to,used);
                 if(cost>=bestCost.getOrDefault(state,Double.POSITIVE_INFINITY))continue;
                 bestCost.put(state,cost);
-                open.add(new Node(edge.to,current,edge,cost,cost+heuristic(edge.to,goal),used));
+                open.add(new Node(edge.to,current,edge,cost,cost+goal.heuristic(edge.to),used));
             }
         }
         if(cancelled.getAsBoolean())return new Route(List.of(),false,expanded);
         // As in Baritone, try several cost/heuristic coefficients for useful partial routes.
-        for(int i=partial.length-1;i>=0;i--)if(partial[i]!=root&&heuristic(partial[i].cell,goal)<initial-1)return route(partial[i],false,expanded);
-        return closest!=root&&heuristic(closest.cell,goal)<initial-1?route(closest,false,expanded):new Route(List.of(),false,expanded);
+        for(int i=partial.length-1;i>=0;i--)if(partial[i]!=root&&goal.heuristic(partial[i].cell)<initial-1)return route(partial[i],false,expanded);
+        return closest!=root&&goal.heuristic(closest.cell)<initial-1?route(closest,false,expanded):new Route(List.of(),false,expanded);
     }
     private static Route route(Node end,boolean complete,int expanded){
         ArrayList<Edge> edges=new ArrayList<>();

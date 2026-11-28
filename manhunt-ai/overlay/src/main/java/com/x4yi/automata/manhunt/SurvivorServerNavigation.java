@@ -55,6 +55,12 @@ public final class SurvivorServerNavigation {
                 &&!w.isHazard(nx,y-1,nz)&&!w.isHazard(nx,y,nz)&&!w.isHazard(nx,y+1,nz)&&!w.isHazard(nx,y-2,nz))
                 add(out,penalties,nx,y-1,nz,PathNodeAction.DIG_DESCEND,24);
         }
+        // Collision-checked diagonals: both orthogonal corridors must be open.
+        for(int dx:new int[]{-1,1})for(int dz:new int[]{-1,1}){
+            if(stand(w,x+dx,y,z+dz)&&body(w,x+dx,y,z)&&body(w,x,y,z+dz)
+                &&!w.isClosedDoor(x+dx,y,z)&&!w.isClosedDoor(x,y,z+dz)&&!w.isClosedDoor(x+dx,y,z+dz))
+                add(out,penalties,x+dx,y,z+dz,PathNodeAction.WALK,Math.sqrt(2));
+        }
         // Surface swimming and a submerged ascent, never a planned underwater tunnel.
         if(water(w,x,y,z)&&water(w,x,y+1,z))add(out,penalties,x,y+1,z,PathNodeAction.SWIM,3);
         if(settings.allowSprintJump()&&stand(w,x,y,z)&&openAir(w,x,y+2,z)){
@@ -78,8 +84,12 @@ public final class SurvivorServerNavigation {
     }
     public static PathResult find(INavigationWorldView w,int sx,int sy,int sz,int gx,int gy,int gz,
                                   PathfindingSettings settings,AtomicBoolean cancelled,Long2FloatMap penalties){
+        return find(w,sx,sy,sz,new SurvivorGoals.Block(new Cell(gx,gy,gz)),settings,cancelled,penalties);
+    }
+    public static PathResult find(INavigationWorldView w,int sx,int sy,int sz,SurvivorGoals.Goal goal,
+                                  PathfindingSettings settings,AtomicBoolean cancelled,Long2FloatMap penalties){
         long start=System.nanoTime();
-        Route route=SurvivorRouteSearch.find(p->edges(w,p,penalties,settings),new Cell(sx,sy,sz),new Cell(gx,gy,gz),
+        Route route=SurvivorRouteSearch.find(p->edges(w,p,penalties,settings),new Cell(sx,sy,sz),goal,
             Math.min(4096,settings.maxExpandedNodes()),Math.min(12_000_000L,settings.maxDurationNanos()),()->cancelled!=null&&cancelled.get(),settings.allowScaffolding()?settings.availableScaffoldBlocks():0);
         if(cancelled!=null&&cancelled.get())return PathResult.EMPTY;
         if(route.steps().isEmpty())return PathResult.EMPTY;
