@@ -47,6 +47,37 @@ final class SurvivorSquad {
         }
         return 0;
     }
+    private static double weaponScore(ItemStack s){
+        if(s.isEmpty()||s.getItem().getRegistryName()==null)return -1;
+        String ns=s.getItem().getRegistryName().getNamespace();
+        if(!java.util.Set.of("minecraft","tetra","thermalfoundation").contains(ns))return -1;
+        if(!(s.getItem() instanceof net.minecraft.item.ItemSword||s.getItem() instanceof net.minecraft.item.ItemAxe||s.getItem()==Items.BOW||"tetra".equals(ns)))return -1;
+        return com.x4yi.automata.ai.SquadSupplyService.scoreWeapon(s);
+    }
+    private static int arrows(SurvivorPlayer p){int n=0;for(int i=0;i<36;i++){ItemStack s=p.inventory.getStackInSlot(i);if(s.getItem()==Items.ARROW)n+=s.getCount();}return n;}
+    private static boolean hasBow(SurvivorPlayer p){for(int i=0;i<36;i++)if(p.inventory.getStackInSlot(i).getItem()==Items.BOW)return true;return false;}
+    private static boolean transfer(SurvivorPlayer from,SurvivorPlayer to,int slot,int count){
+        if(slot==from.inventory.currentItem||count<=0)return false;
+        ItemStack s=from.inventory.getStackInSlot(slot);
+        if(s.isEmpty()||from.orders().protectsCargo(s))return false;
+        int n=Math.min(count,s.getCount());ItemStack copy=s.copy();copy.setCount(n);
+        to.inventory.addItemStackToInventory(copy);int moved=n-copy.getCount();if(moved<=0)return false;
+        String name=s.getDisplayName();s.shrink(moved);from.inventory.markDirty();to.inventory.markDirty();
+        announce(from,SurvivorPersonality.share(from.personality(),moved,name,to.getName()));
+        announce(to,SurvivorPersonality.acknowledge(to.personality(),from.getName()));return true;
+    }
+    private static boolean shareCombat(SurvivorPlayer from,SurvivorPlayer to){
+        int give=Math.min(8,Math.min(Math.max(0,8-arrows(to)),com.x4yi.automata.ai.SquadSupplyService.computeAmmoShareAmount(arrows(from))));
+        if(give>0&&hasBow(to))for(int i=0;i<36;i++)if(from.inventory.getStackInSlot(i).getItem()==Items.ARROW&&transfer(from,to,i,give))return true;
+        int best=-1,spare=-1;double top=-1,second=-1,recipient=-1;
+        for(int i=0;i<36;i++){
+            double score=weaponScore(from.inventory.getStackInSlot(i));
+            if(score>top){spare=best;second=top;best=i;top=score;}
+            else if(score>second){spare=i;second=score;}
+            recipient=Math.max(recipient,weaponScore(to.inventory.getStackInSlot(i)));
+        }
+        return spare>=0&&second>Math.max(0,recipient*1.25)&&transfer(from,to,spare,1);
+    }
     static void coordinate(List<SurvivorPlayer> bots,int offset){
         if(bots.size()<2)return;
         long deadline=System.nanoTime()+1_000_000L;
@@ -55,7 +86,8 @@ final class SurvivorSquad {
             SurvivorPlayer to=bots.get(Math.floorMod(offset+j,bots.size()));
             for(SurvivorPlayer from:bots){
                 if(System.nanoTime()>=deadline)return;
-                if(!sameTeam(from,to))continue;
+                if(!sameTeam(from,to)||from.orders().active()||to.orders().active())continue;
+                if(shareCombat(from,to))return;
                 for(var r:SurvivorSupplyPolicy.Resource.values()){
                     int amount=SurvivorSupplyPolicy.transfer(r,from.role(),to.role(),count(from,r),count(to,r));
                     if(amount<=0)continue;

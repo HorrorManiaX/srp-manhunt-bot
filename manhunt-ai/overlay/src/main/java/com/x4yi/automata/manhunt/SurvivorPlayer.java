@@ -45,6 +45,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
     private final SurvivorBossQuest bosses;
     private final SurvivorSchematic schematic;
     private final SurvivorOrders orders;
+    private final SurvivorFlight flight;
     private int buildMeta=-1;
     private net.minecraft.block.state.IBlockState buildState;
     private boolean backfillEnabled;
@@ -192,7 +193,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         this.furnace=new SurvivorFurnace(this);
         season=new SurvivorSeason(this);autoTurret=new SurvivorTurret(this);vehicles=new SurvivorVehicles(this);arena=new SurvivorArena(this);
         this.lavaTrap=new SurvivorLavaTrap(this);this.defenseStation=new SurvivorDefenseStation(this);
-        this.foodRecovery=new SurvivorFood(this);this.journey=new SurvivorJourney(this);this.bosses=new SurvivorBossQuest(this);this.schematic=new SurvivorSchematic(this);this.orders=new SurvivorOrders(this);
+        this.foodRecovery=new SurvivorFood(this);this.journey=new SurvivorJourney(this);this.bosses=new SurvivorBossQuest(this);this.schematic=new SurvivorSchematic(this);this.orders=new SurvivorOrders(this);this.flight=new SurvivorFlight(this);
         // Forge mod packets bypass NetHandlerPlayServer.sendPacket and inspect channel().
         // An isolated channel without a Forge dispatcher makes those sends no-ops.
         this.connection = new NetHandlerPlayServer(server, new NetworkManager(EnumPacketDirection.SERVERBOUND) {
@@ -464,6 +465,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         var item=held.getItem();
         if(SurvivorWeapons.isGun(held)||SurvivorWeapons.isAmmo(held)||work.wantsIngredient(held)||SurvivorTreeCare.sapling(held)||orders.wantsFarmLoot(held)||SurvivorSeason.useful(held)||item==Items.COAL||item==Items.IRON_INGOT||item==Items.WHEAT||item==Items.WHEAT_SEEDS||item==Items.BEETROOT_SEEDS||item==Items.STICK||item==Items.FLINT||item==Items.FEATHER||item==Items.STRING||item==Items.EGG||item==Items.SHEARS)return true;
         if(item instanceof ItemFood)return safeFood(held);
+        if(item==Items.TOTEM_OF_UNDYING||item==Items.ELYTRA||item==Items.MILK_BUCKET||com.x4yi.automata.ai.EquipmentSelector.isHealingOrCureConsumable(held,true,true))return true;
         if(item instanceof net.minecraft.item.ItemSword||item instanceof net.minecraft.item.ItemTool||item instanceof net.minecraft.item.ItemArmor||item==Items.BOW||item==Items.ARROW||item==Items.BUCKET||item==Items.WATER_BUCKET)return true;
         if(item instanceof ItemBlock block){
             var b=block.getBlock();
@@ -706,6 +708,12 @@ public final class SurvivorPlayer extends EntityPlayerMP {
             if(!old.isEmpty()&&(!(old.getItem() instanceof net.minecraft.item.ItemArmor)||humanArmorScore(old)>=score))continue;
             inventory.setInventorySlotContents(i,old);
             setItemStackToSlot(slot,s);inventory.markDirty();
+        }
+        if(getHealth()<getMaxHealth()*.4f&&getHeldItemOffhand().getItem()!=Items.TOTEM_OF_UNDYING){
+            for(int i=0;i<36;i++)if(inventory.getStackInSlot(i).getItem()==Items.TOTEM_OF_UNDYING){
+                ItemStack previous=getHeldItemOffhand(),totem=inventory.getStackInSlot(i);
+                inventory.setInventorySlotContents(i,previous);setHeldItem(EnumHand.OFF_HAND,totem);inventory.markDirty();return;
+            }
         }
         if(getHeldItemOffhand().isEmpty()||getHeldItemOffhand().getItem()==Items.SHIELD&&getHeldItemOffhand().getItemDamage()>getHeldItemOffhand().getMaxDamage()*.85)for(int i=0;i<36;i++){
             ItemStack shield=inventory.getStackInSlot(i);
@@ -1023,8 +1031,10 @@ public final class SurvivorPlayer extends EntityPlayerMP {
             if(action==SurvivorBrain.Action.SCAVENGE && loot!=null && getDistanceSq(loot)<1.44){int before=loot.getItem().getCount();loot.onCollideWithPlayer(this);if(loot.isDead||loot.getItem().getCount()<before)SurvivorMemory.get((WorldServer)world).count(getUniqueID(),"loot");else{failedLoot.put(loot.getEntityId(),age+200);while(failedLoot.size()>32)failedLoot.remove(failedLoot.keySet().iterator().next());}loot=null;}
             if(action==SurvivorBrain.Action.PATROL&&buildGoal==null&&!stressed){switch(taskArbiter.current()){case FOOD -> foodRecovery.act(age);case ORDER -> orders.act(age);case RESOURCE -> work.act();case INFRASTRUCTURE -> {if(lavaTrap.destination()!=null)lavaTrap.tick(age);}default -> {}}}
         }
+        if(flight.tick(age,target,hasLoadedGun(),visible&&!dangerousHere()&&!stressed&&action!=SurvivorBrain.Action.EAT&&action!=SurvivorBrain.Action.EVADE&&action!=SurvivorBrain.Action.RETREAT)){invalidateRoute();navigation="Automata aerial combat";}
         onUpdateEntity();
     }
+    void launchWings(){if(onGround)jump();}
     private int findBow(){
         boolean arrows=false;int slot=-1;
         for(int i=0;i<36;i++){
