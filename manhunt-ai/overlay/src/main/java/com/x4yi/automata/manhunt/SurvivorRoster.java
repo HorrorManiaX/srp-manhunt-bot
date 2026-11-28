@@ -43,12 +43,28 @@ public final class SurvivorRoster extends WorldSavedData {
     boolean recruited(String key){return recruited.getBoolean(key);}
     boolean died(String key){return fatalities.hasKey(key,10);}
     NBTTagCompound death(String key){return fatalities.getCompoundTag(key).copy();}
-    void recordDeath(String key,SurvivorPlayer bot){
+    void recordDeath(String key,SurvivorPlayer bot,int seconds){
         var d=death(key);int count=Math.max(0,d.getInteger("count"))+1;
-        d.setInteger("count",count);d.setLong("until",System.currentTimeMillis()+SurvivorPopulationPolicy.deathDelay(count)*50L);
+        d.setInteger("count",count);d.setLong("until",System.currentTimeMillis()+1000L*SurvivorPopulationPolicy.respawnSeconds(seconds));
+        d.setBoolean("shortRespawn",true);d.setString("name",bot.getName());
+        d.setLong("home",bot.homePosition().toLong());
+        d.setBoolean("autonomous",bot.autonomousEnabled());d.setBoolean("industry",bot.industryEnabled());d.setBoolean("backfill",bot.backfillEnabled());
+        BlockPos bed=bot.getBedLocation(0);if(bed!=null)d.setLong("bed",bed.toLong());else d.removeTag("bed");
         d.setLong("pos",bot.getPosition().toLong());d.setInteger("dim",bot.world.provider.getDimension());d.setBoolean("pending",true);
         d.setString("uuid",bot.getUniqueID().toString());
         fatalities.setTag(key,d);recruited.setBoolean(key,true);markDirty();
+    }
+    java.util.Set<String> pendingDeaths(){
+        java.util.Set<String> out=new java.util.TreeSet<>();
+        for(String key:fatalities.getKeySet())if(fatalities.getCompoundTag(key).getBoolean("pending"))out.add(key);
+        return out;
+    }
+    void migrateRespawn(String key,int seconds){
+        var d=fatalities.getCompoundTag(key);
+        if(!d.getBoolean("pending")||d.getBoolean("shortRespawn"))return;
+        d.setBoolean("shortRespawn",true);
+        d.setLong("until",Math.min(d.getLong("until"),System.currentTimeMillis()+1000L*SurvivorPopulationPolicy.respawnSeconds(seconds)));
+        markDirty();
     }
     void acknowledgeRespawn(String key){if(!died(key))return;fatalities.getCompoundTag(key).setBoolean("pending",false);markDirty();}
     void markRecruited(String key){recruited.setBoolean(key,true);markDirty();}

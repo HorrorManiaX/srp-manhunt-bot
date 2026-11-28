@@ -22,6 +22,12 @@ public final class PopulationSelfTest {
         require(!SurvivorDefense.recovery(12,20,18,true,true,25),"don't eat close to threat");
         require(SurvivorDefense.recovery(12,20,18,true,true,225),"heal at distance");
         require(SurvivorDefense.neededBlocks(30,12)==18&&SurvivorDefense.neededBlocks(5,20)==0,"materials");
+        require(SurvivorPopulationPolicy.respawnSeconds(0)==5&&SurvivorPopulationPolicy.respawnSeconds(15)==15&&SurvivorPopulationPolicy.respawnSeconds(999)==300,"respawn clamp");
+        require(SurvivorPopulationPolicy.mayRespawn(true,false,false,0,6,15000,15000),"manual agent respawns independent of recruitment");
+        require(!SurvivorPopulationPolicy.mayRespawn(true,true,false,0,6,15000,15000),"pause");
+        require(!SurvivorPopulationPolicy.mayRespawn(true,false,true,0,6,15000,15000),"removed");
+        require(!SurvivorPopulationPolicy.mayRespawn(true,false,false,6,6,15000,15000),"full");
+        require(!SurvivorPopulationPolicy.mayRespawn(true,false,false,0,6,14999,15000),"delay");
         var rng=new java.util.Random(9001);
         for(int i=0;i<10000;i++){int delay=SurvivorPopulationPolicy.joinDelay(rng);require(delay>=1200&&delay<=12000,"join interval");}
         for(var need:SurvivorHelpPolicy.Need.values()){

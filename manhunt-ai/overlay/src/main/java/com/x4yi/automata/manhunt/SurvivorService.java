@@ -255,7 +255,7 @@ public final class SurvivorService extends CommandBase {
         if(!event.getEntityLiving().world.isRemote&&event.getEntityLiving() instanceof SurvivorPlayer bot&&bots.get(key(bot.getName()))==bot){
             SurvivorMemory.get((WorldServer)bot.world).count(bot.getUniqueID(),"deaths");
             SurvivorRoster roster=SurvivorRoster.get((WorldServer)bot.world);
-            roster.recordDeath(key(bot.getName()),bot);roster.forget(key(bot.getName()));
+            roster.recordDeath(key(bot.getName()),bot,population.respawnSeconds());roster.forget(key(bot.getName()));
             SurvivorTelemetry.event("death",bot,event.getSource().getDeathMessage(bot).getUnformattedText());
         }
         if(event.getEntityLiving().world.isRemote)return;
@@ -341,7 +341,7 @@ public final class SurvivorService extends CommandBase {
             sender.sendMessage(new TextComponentString("Parked across dimensions: "+parkedNames));return;
         }
         if(args.length==1 && args[0].equals("pause")){
-            population.configure(false,population.target());
+            population.configure(false,population.target());population.pauseRespawns(true);
             int parked=0;
             java.util.List<String> failed=new ArrayList<>();
             for(SurvivorPlayer bot:new ArrayList<>(bots.values())){
@@ -539,10 +539,14 @@ public final class SurvivorService extends CommandBase {
             for (SurvivorPlayer bot : bots.values()) sender.sendMessage(new TextComponentString(bot.getName() + " " + bot.activity() + " HP=" + bot.getHealth()+" "+bot.infrastructureStatus()));
             return;
         }
-        if (args.length == 1 && args[0].equals("clear")) { population.configure(false,population.target());for(SurvivorPlayer b:bots.values())SurvivorRoster.get((WorldServer)b.world).forget(key(b.getName()));clear(server); return; }
+        if (args.length == 1 && args[0].equals("clear")) { population.configure(false,population.target());population.pauseRespawns(true);WorldServer ow=server.getWorld(0);if(ow!=null){var roster=SurvivorRoster.get(ow);for(String k:roster.pendingDeaths())roster.acknowledgeRespawn(k);}for(SurvivorPlayer b:bots.values())SurvivorRoster.get((WorldServer)b.world).forget(key(b.getName()));clear(server); return; }
         if (args.length == 2 && args[0].equals("remove")) {
             SurvivorPlayer bot = bots.get(key(args[1]));
-            if (bot == null) throw new CommandException("AI survivor not found");
+            if (bot == null){
+                var roster=SurvivorRoster.get(server.getWorld(0));String k=key(args[1]);
+                if(!roster.death(k).getBoolean("pending"))throw new CommandException("AI survivor not found");
+                population.suppress(k);roster.acknowledgeRespawn(k);sender.sendMessage(new TextComponentString("Pending respawn canceled"));return;
+            }
             population.suppress(bot.getName());SurvivorRoster.get((WorldServer)bot.world).forget(key(bot.getName()));remove(server, bot); return;
         }
         if (args.length != 2 || !args[0].equals("spawn") || !args[1].matches("[A-Za-z0-9_]{1,13}")) throw new CommandException(getUsage(sender));
@@ -590,6 +594,32 @@ public final class SurvivorService extends CommandBase {
         else if(siegeKit)bot.equipSiegeStarter();
         bot.autonomous(true);bot.industry(true);
         activate(server,world,bot);roster.markRecruited(k);roster.acknowledgeRespawn(k);return true;
+    }
+    boolean respawnDead(MinecraftServer server,WorldServer world,String k,String name,net.minecraft.nbt.NBTTagCompound death)throws CommandException{
+        if(!name.matches("[A-Za-z0-9_]{1,16}")||!key(name).equals(k)||activeName(name)||bots.size()>=MAX||server.getPlayerList().getPlayerByUsername(name)!=null)return false;
+        BlockPos pos=null;
+        java.util.List<BlockPos> anchors=new ArrayList<>();
+        if(death.hasKey("bed"))anchors.add(BlockPos.fromLong(death.getLong("bed")));
+        if(death.getInteger("dim")==0&&death.hasKey("home"))anchors.add(BlockPos.fromLong(death.getLong("home")));
+        anchors.add(world.getSpawnPoint());
+        BlockPos camp=overworldCamp(world);if(camp!=null)anchors.add(camp);
+        anchors.addAll(safeHumanAnchors(world));
+        for(BlockPos anchor:anchors){
+            if(resumeSite(world,anchor)){pos=anchor;break;}
+            if(world.isBlockLoaded(anchor)){pos=nearResumeSite(world,anchor);if(pos!=null)break;}
+        }
+        if(pos==null)return false;
+        UUID uuid;
+        try{uuid=UUID.fromString(death.getString("uuid"));}catch(IllegalArgumentException ex){uuid=UUID.nameUUIDFromBytes(("ManhuntAI:"+name).getBytes(StandardCharsets.UTF_8));}
+        SurvivorPlayer bot=new SurvivorPlayer(server,world,new GameProfile(uuid,name),pos);
+        bot.inventory.clear();
+        bot.autonomous(!death.hasKey("autonomous")||death.getBoolean("autonomous"));
+        bot.industry(!death.hasKey("industry")||death.getBoolean("industry"));
+        bot.backfill(death.getBoolean("backfill"));
+        if(!SurvivorPermissions.allowed(bot,pos,true)){bot.cancelPlanning();return false;}
+        activate(server,world,bot,true,false);
+        var roster=SurvivorRoster.get(world);roster.markRecruited(k);roster.acknowledgeRespawn(k);
+        SurvivorTelemetry.event("respawn",bot,"");return true;
     }
     private boolean savedSite(WorldServer world,BlockPos pos){
         if(pos==null||pos.getY()<1||pos.getY()>253||!world.getWorldBorder().contains(pos))return false;
@@ -682,7 +712,8 @@ public final class SurvivorService extends CommandBase {
         AutomataMod.LOGGER.info("AI {} used portal from {} to {}",old.getName(),sourceDim,dim);return true;
     }
     private void activate(MinecraftServer server,WorldServer world,SurvivorPlayer bot)throws CommandException{activate(server,world,bot,true);}
-    private void activate(MinecraftServer server,WorldServer world,SurvivorPlayer bot,boolean allowChoice)throws CommandException{
+    private void activate(MinecraftServer server,WorldServer world,SurvivorPlayer bot,boolean allowChoice)throws CommandException{activate(server,world,bot,allowChoice,true);}
+    private void activate(MinecraftServer server,WorldServer world,SurvivorPlayer bot,boolean allowChoice,boolean announce)throws CommandException{
         String name=bot.getName();
         // Validate before world insertion: vanilla can replace an existing entity on a UUID collision.
         if(!name.matches("[A-Za-z0-9_]{1,16}") || bot.getUniqueID()==null || bots.containsKey(key(name)) || server.getPlayerList().getPlayerByUsername(name)!=null || server.getPlayerList().getPlayerByUUID(bot.getUniqueID())!=null){
@@ -697,8 +728,7 @@ public final class SurvivorService extends CommandBase {
             if (!world.spawnEntity(bot)) throw new CommandException("AI spawn rejected");
             bots.put(key(name), bot);
             SurvivorRoster.get(world).park(key(name),bot);
-            SurvivorTelemetry.event("join",bot,"");
-            announceLifecycle(server,bot,true);
+            if(announce){SurvivorTelemetry.event("join",bot,"");announceLifecycle(server,bot,true);}
             updateAgentStatus(server);
         } catch (RuntimeException | CommandException e) {
             bots.remove(key(name));bot.cancelPlanning();
@@ -761,13 +791,13 @@ public final class SurvivorService extends CommandBase {
     private static void broadcast(MinecraftServer server, SPacketPlayerListItem packet) {
         for (EntityPlayerMP player : server.getPlayerList().getPlayers()) if (player.connection != null) player.connection.sendPacket(packet);
     }
-    private void remove(MinecraftServer server, SurvivorPlayer bot) {
+    private void remove(MinecraftServer server, SurvivorPlayer bot) {remove(server,bot,true);}
+    private void remove(MinecraftServer server, SurvivorPlayer bot,boolean announce) {
         bots.remove(key(bot.getName()));
         bot.cancelPlanning();
         bot.world.removeEntityDangerously(bot);
         broadcast(server, new SPacketPlayerListItem(SPacketPlayerListItem.Action.REMOVE_PLAYER, bot));
-        SurvivorTelemetry.event("leave",bot,"");
-        announceLifecycle(server,bot,false);
+        if(announce){SurvivorTelemetry.event("leave",bot,"");announceLifecycle(server,bot,false);}
         updateAgentStatus(server);
     }
     public void clear(MinecraftServer server) {
@@ -927,7 +957,15 @@ public final class SurvivorService extends CommandBase {
         for (SurvivorPlayer bot : new ArrayList<>(bots.values())) {
             MinecraftServer server = bot.getServer();
             if (server == null) continue;
-            if (!bot.isEntityAlive() || com.x4yi.automata.compat.ManhuntCompat.isParasite(bot) || server.getPlayerList().getPlayerByUsername(bot.getName()) != null) { if(!bot.isEntityAlive()||com.x4yi.automata.compat.ManhuntCompat.isParasite(bot))SurvivorRoster.get((WorldServer)bot.world).forget(key(bot.getName()));else SurvivorRoster.get((WorldServer)bot.world).park(key(bot.getName()),bot);population.lost(bot.getName(),!bot.isEntityAlive());remove(server, bot); continue; }
+            if(!bot.isEntityAlive()){
+                var roster=SurvivorRoster.get((WorldServer)bot.world);String k=key(bot.getName());
+                if(!roster.death(k).getBoolean("pending"))roster.recordDeath(k,bot,population.respawnSeconds());
+                roster.forget(k);population.lost(bot.getName(),true);remove(server,bot,false);continue;
+            }
+            if(com.x4yi.automata.compat.ManhuntCompat.isParasite(bot)||server.getPlayerList().getPlayerByUsername(bot.getName())!=null){
+                if(com.x4yi.automata.compat.ManhuntCompat.isParasite(bot))SurvivorRoster.get((WorldServer)bot.world).forget(key(bot.getName()));else SurvivorRoster.get((WorldServer)bot.world).park(key(bot.getName()),bot);
+                population.lost(bot.getName(),false);remove(server,bot);continue;
+            }
             try { bot.setStressed(stressed || (System.nanoTime()-start)>4_000_000L); bot.drive(); if(bot.isEntityAlive()&&advanceJourney(bot))continue; if(bot.isEntityAlive()&&Math.floorMod(ticks+Math.floorMod(bot.getUniqueID().hashCode(),1200),1200)==0)SurvivorRoster.get((WorldServer)bot.world).park(key(bot.getName()),bot); } catch (RuntimeException | LinkageError e) {
                 AutomataMod.LOGGER.error("Manhunt AI disabled after error: " + bot.getName(), e);
                 population.lost(bot.getName(),false);remove(server, bot);

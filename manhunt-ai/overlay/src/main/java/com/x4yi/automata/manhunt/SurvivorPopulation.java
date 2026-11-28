@@ -19,8 +19,9 @@ final class SurvivorPopulation {
     private final Map<String,Long> cooldown=new HashMap<>();
     private final Map<String,Integer> deaths=new HashMap<>();
     private Configuration config;
-    private boolean enabled, siegeKit,autoRespawn;
-    private int target,failures;
+    private boolean enabled, siegeKit,autoRespawn,respawnsPaused;
+    private int target,failures,respawnSeconds,respawnCursor;
+    private long nextRespawn;
     private final Random random=new Random();
     private long tick,nextJoin=SurvivorPopulationPolicy.joinDelay(random);
     private BlockPos camp;
@@ -35,28 +36,38 @@ final class SurvivorPopulation {
         enabled=config.getBoolean("enabled","population",true,"Automatically start clearly labelled AI survivors in loaded overworld areas.");
         target=config.getInt("target","population",4,0,6,"Maximum desired total active AI survivors.");
         siegeKit=config.getBoolean("siegeStarterKit","population",true,"One-time equipped survivor kit for already infected worlds; no repeated kit after death.");
-        autoRespawn=config.getBoolean("autoRespawn","population",true,"Allow dead AI to return after persisted death cooldown, without items from a previous life.");
+        autoRespawn=config.getBoolean("autoRespawn","population",true,"Respawn dead AI independently of automatic recruitment.");
+        respawnSeconds=config.getInt("respawnSeconds","population",15,5,300,"Seconds before an existing AI can respawn.");
+        respawnsPaused=config.getBoolean("respawnsPaused","population",false,"Pause existing AI respawns (set by /manhuntai pause; cleared by population on).");
         if(config.hasChanged())config.save();
     }
     boolean enabled(){init();return enabled;}
     int target(){init();return target;}
+    int respawnSeconds(){init();return respawnSeconds;}
+    void pauseRespawns(boolean value){init();respawnsPaused=value;config.get("population","respawnsPaused",false).set(value);config.save();}
     void configure(boolean value,int count){
         init();enabled=value;target=SurvivorPopulationPolicy.capacity(count);
         config.get("population","enabled",true).set(enabled);
         config.get("population","target",4).set(target);config.save();
-        if(value){suppressed.clear();nextJoin=tick+SurvivorPopulationPolicy.joinDelay(random);failures=0;}
+        if(value){pauseRespawns(false);suppressed.clear();nextJoin=tick+SurvivorPopulationPolicy.joinDelay(random);failures=0;}
     }
     private static String canonical(String n){return (n.regionMatches(true,0,"AI_",0,3)?n:"AI_"+n).toLowerCase(Locale.ROOT);}
-    void reinforce(){init();enabled=true;if(target==0)target=4;reinforcement=true;failures=0;nextJoin=tick+20;suppressed.clear();config.get("population","enabled",true).set(true);config.get("population","target",4).set(target);config.save();}
+    void reinforce(){init();pauseRespawns(false);enabled=true;if(target==0)target=4;reinforcement=true;failures=0;nextJoin=tick+20;suppressed.clear();config.get("population","enabled",true).set(true);config.get("population","target",4).set(target);config.save();}
     void suppress(String name){suppressed.add(canonical(name));}
     void lost(String name,boolean death){
         String k=canonical(name);
-        if(death){int n=deaths.merge(k,1,Integer::sum);cooldown.put(k,tick+SurvivorPopulationPolicy.deathDelay(n));}
+        if(death){cooldown.remove(k);}
         else cooldown.put(k,tick+6000);
     }
-    void reset(){config=null;tick=0;nextJoin=SurvivorPopulationPolicy.joinDelay(random);failures=0;camp=null;reinforcement=false;sample=0;candidateCursor=0;suppressed.clear();cooldown.clear();deaths.clear();}
+    void reset(){config=null;tick=0;nextRespawn=0;respawnCursor=0;nextJoin=SurvivorPopulationPolicy.joinDelay(random);failures=0;camp=null;reinforcement=false;sample=0;candidateCursor=0;suppressed.clear();cooldown.clear();deaths.clear();}
     void tick(MinecraftServer server,SurvivorService service,boolean stressed){
-        tick+=20;if(tick<nextJoin)return;init();
+        tick+=20;init();
+        WorldServer ow=server.getWorld(0);
+        if(ow!=null&&autoRespawn&&!respawnsPaused&&tick>=nextRespawn&&service.activeCount()<6){
+            nextRespawn=tick+100;
+            if(respawn(server,ow,service))return;
+        }
+        if(tick<nextJoin)return;
         if(!SurvivorPopulationPolicy.mayJoin(enabled,stressed,service.activeCount(),target,tick,nextJoin)){status=!enabled?"disabled":stressed?"server load":service.activeCount()>=target?"full":"waiting";return;}
         WorldServer world=server.getWorld(0);
         if(world==null){status="overworld unavailable";nextJoin=tick+200;return;}
@@ -80,7 +91,7 @@ final class SurvivorPopulation {
                 }
                 if(service.parkedElsewhere(server,k)){status="parked "+full+" in another dimension";continue;}
                 var death=roster.death(k);
-                if(death.getBoolean("pending")&&(!autoRespawn||System.currentTimeMillis()<death.getLong("until"))){status="respawn pending for "+full;continue;}
+                if(death.getBoolean("pending")){status="respawn pending for "+full;continue;}
                 BlockPos site=pickSite(world,service);
                 if(site==null){status="no safe loaded site for "+full;break;}
                 if(service.autoSpawn(server,world,full,site,siegeKit)){if(camp==null)camp=site;success();return;}status="spawn denied for "+full;
@@ -92,6 +103,35 @@ final class SurvivorPopulation {
             break;
         }
         nextJoin=tick+SurvivorPopulationPolicy.retryDelay(++failures);
+    }
+    private boolean respawn(MinecraftServer server,WorldServer world,SurvivorService service){
+        SurvivorRoster roster=SurvivorRoster.get(world);
+        var keys=new ArrayList<>(roster.pendingDeaths());
+        if(keys.isEmpty())return false;
+        long now=System.currentTimeMillis();
+        for(int i=0;i<keys.size();i++){
+            String k=keys.get(Math.floorMod(respawnCursor++,keys.size()));
+            roster.migrateRespawn(k,respawnSeconds);
+            var d=roster.death(k);
+            if(!SurvivorPopulationPolicy.mayRespawn(autoRespawn,respawnsPaused,suppressed.contains(k),service.activeCount(),6,now,d.getLong("until"))||service.activeName(k)||roster.contains(k))continue;
+            String name=d.getString("name");
+            if(name.isEmpty()){
+                name=k.startsWith("ai_")?k.substring(3):k;
+                for(String reserved:NAMES)if(canonical(reserved).equals(k)){name=reserved;break;}
+            }
+            try{
+                if(service.respawnDead(server,world,k,name,d)){
+                    status="respawned "+name;return true;
+                }
+                status="respawn waiting for safe site: "+name;
+            }catch(Exception|LinkageError ex){
+                status="respawn failed: "+name+" ("+ex.getClass().getSimpleName()+")";
+                AutomataMod.LOGGER.warn("Manhunt AI respawn deferred: "+name,ex);
+            }
+            break;
+        }
+        // Reserve an available slot for existing dead agents instead of recruiting replacements.
+        return keys.stream().anyMatch(k->!suppressed.contains(k)&&!service.activeName(k)&&!roster.contains(k));
     }
     void failure(Throwable ex){
         nextJoin=tick+6000;

@@ -8,5 +8,9 @@ public final class SurvivorPopulationPolicy {
         return enabled&&!stressed&&active<capacity(target)&&now>=nextJoin;
     }
     public static int retryDelay(int consecutiveFailures){return Math.min(6000,200*(1<<Math.min(5,Math.max(0,consecutiveFailures))));}
+    public static int respawnSeconds(int requested){return Math.max(5,Math.min(300,requested));}
+    public static boolean mayRespawn(boolean enabled,boolean paused,boolean suppressed,int active,int max,long now,long due){
+        return enabled&&!paused&&!suppressed&&active<max&&now>=due;
+    }
     public static int deathDelay(int deaths){return Math.min(24000,6000*Math.max(1,Math.min(4,deaths)));}
 }
