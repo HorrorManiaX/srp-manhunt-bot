@@ -627,6 +627,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
             return;
         }
     }
+    @Override public boolean isServerWorld(){return !world.isRemote;}
     public void drive() {
         if (!isEntityAlive()) return;
         age++;
@@ -733,14 +734,16 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         if (pending != null && pending.isDone()) {
             try { path = pending.getNow(PathResult.EMPTY); } catch (RuntimeException e) { path = PathResult.EMPTY; }
             pending = null; step = 0;
-            if(path.length()==0&&submittedGoal!=null&&getDistanceSqToCenter(submittedGoal)>9){emptyRoutes++;navigation="no route";if(action==SurvivorBrain.Action.PATROL)work.routeFailed(submittedGoal);nextPlan=age+10;}
+            if(jobGoal!=null&&submittedGoal!=null&&!jobGoal.equals(submittedGoal)&&action==SurvivorBrain.Action.PATROL){path=PathResult.EMPTY;plannedGoal=null;nextPlan=age;navigation="stale route discarded";}
+            else if(path.length()==0&&submittedGoal!=null&&getDistanceSqToCenter(submittedGoal)>9){emptyRoutes++;navigation="no route";if(action==SurvivorBrain.Action.PATROL)work.routeFailed(submittedGoal);nextPlan=age+10;}
             else navigation="server path steps="+path.length()+" complete="+path.isComplete()+" nodes="+path.getExpandedNodes();
         }
         if (age >= nextPlan && pending == null && (step>=path.length()||retreat||jobGoal!=null&&!jobGoal.equals(plannedGoal)) && action!=SurvivorBrain.Action.RANGED && action!=SurvivorBrain.Action.MELEE && action!=SurvivorBrain.Action.EAT) {
             nextPlan=age+(stressed?60:retreat?15:30)+rand.nextInt(10);
             BlockPos goal=retreat?escapeGoal:target!=null?(visible?target.getPosition():lastThreat):action==SurvivorBrain.Action.BUILD?findBuildApproach():action==SurvivorBrain.Action.SCAVENGE?loot.getPosition():jobGoal!=null?jobGoal:patrolGoal();
             if(goal!=null) plannedGoal=goal;
-            if (goal != null && world.isBlockLoaded(goal) && getDistanceSqToCenter(goal) < 48 * 48) {
+            if(goal!=null&&getDistanceSqToCenter(goal)<.5){path=PathResult.EMPTY;step=0;navigation="at goal";}
+            else if (goal != null && world.isBlockLoaded(goal) && getDistanceSqToCenter(goal) < 48 * 48) {
                 cancelled=new AtomicBoolean();submittedGoal=goal;submittedAt=age;navigation="planning";
                 pending = PathfindingExecutor.submitServerPath(world, getPosition(), goal, 1,
                         new PathfindingSettings(!retreat&&!stressed&&autonomousEnabled(),getFoodStats().getFoodLevel()>8,!stressed&&constructionStock()>4,stressed?2048:4096,2,Math.max(0,Math.min(8,constructionStock()-4)),stressed?10_000_000L:18_000_000L,true),cancelled,new it.unimi.dsi.fastutil.longs.Long2FloatOpenHashMap(routeFailures));

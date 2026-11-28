@@ -40,7 +40,7 @@ final class SurvivorTechnology {
     boolean step(boolean table){
         if(goal==null)return false;
         if(count(goal)>0){clear();return false;}
-        missing="";stopNanos=System.nanoTime()+2_000_000L;
+        missing="";leaf=ItemStack.EMPTY;stopNanos=System.nanoTime()+2_000_000L;
         boolean progress=produce(goal,goalMeta,table,0,new int[]{MAX_NODES},new HashSet<>());
         if(count(goal)>0)clear();
         return progress;

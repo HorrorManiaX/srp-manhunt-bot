@@ -12,6 +12,14 @@ public final class SurvivorExplorationPolicy {
         return list;
     }
     public static int[] scanOffset(int k){if(k<0||k>=SCAN_SIZE)throw new IllegalArgumentException();return OFFSETS[k].clone();}
+    // Search close levels first, then scan both above and below in bounded slices.
+    public static final int RESOURCE_SCAN_SIZE=25*25*49;
+    public static int[] resourceOffset(int index){
+        if(index<0||index>=RESOURCE_SCAN_SIZE)throw new IllegalArgumentException();
+        int layer=index/625,col=index%625;
+        int dy=layer==0?0:(layer+1)/2*(layer%2==1?1:-1);
+        return new int[]{col%25-12,dy,col/25-12};
+    }
     public static int[] waypoint(int index){
         int k=Math.floorMod(index,48);
         double angle=(k%16)*Math.PI/8;

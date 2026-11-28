@@ -66,8 +66,8 @@ final class SurvivorWork {
         reject(salvage);clear();return true;
     }
     private final java.util.LinkedHashMap<BlockPos,Integer> failedTargets=new java.util.LinkedHashMap<>();
-    private static final int SCAN_SIZE=SurvivorExplorationPolicy.SCAN_SIZE;
-    private boolean inRange(BlockPos p){return SurvivorExplorationPolicy.within(p.distanceSq(home));}
+    private static final int SCAN_SIZE=SurvivorExplorationPolicy.SCAN_SIZE+SurvivorExplorationPolicy.RESOURCE_SCAN_SIZE;
+    private boolean inRange(BlockPos p){return p.distanceSq(bot.getPosition())<=128*128;}
     String searchStatus(){return searchStatus+" | acquisition="+acquisition+" | tasks="+taskChain.status()+" | wood seen="+woodSeen+" denied="+woodDenied+" unreachable="+woodUnreachable+(target==null?"":" target="+target+" progress="+Math.round(progress*100)+"%");}
     private void reject(BlockPos p){if(p==null)return;failedTargets.put(p.toImmutable(),age+2400);while(failedTargets.size()>64)failedTargets.remove(failedTargets.keySet().iterator().next());}
     private boolean rejected(BlockPos p){return failedTargets.getOrDefault(p,0)>age;}
@@ -134,9 +134,11 @@ final class SurvivorWork {
     }
     private BlockPos adjacent(BlockPos p){
         BlockPos best=null;double d=Double.MAX_VALUE;
-        for(EnumFacing face:EnumFacing.HORIZONTALS)for(int dy=-1;dy<=1;dy++){
-            BlockPos q=p.offset(face).up(dy);
-            if(standable(q)&&bot.getDistanceSqToCenter(q)<d){best=q;d=bot.getDistanceSqToCenter(q);}
+        for(EnumFacing face:EnumFacing.HORIZONTALS)for(int radius=1;radius<=2;radius++)for(int dy=-3;dy<=1;dy++){
+            BlockPos q=p.offset(face,radius).up(dy);
+            if(!standable(q))continue;
+            var hit=world().rayTraceBlocks(new Vec3d(q).add(.5,bot.getEyeHeight(),.5),new Vec3d(p).add(.5,.5,.5),false,true,false);
+            if(hit!=null&&p.equals(hit.getBlockPos())&&bot.getDistanceSqToCenter(q)<d){best=q;d=bot.getDistanceSqToCenter(q);}
         }
         return best;
     }
@@ -189,9 +191,9 @@ final class SurvivorWork {
         }
         searchStatus="survey "+task+" "+scanCursor+"/"+SCAN_SIZE;
         long stop=System.nanoTime()+500_000L;
-        for(int i=0;i<96&&scanCursor<SCAN_SIZE&&System.nanoTime()<stop;i++){
+        for(int i=0;i<192&&scanCursor<SCAN_SIZE&&System.nanoTime()<stop;i++){
             int k=scanCursor++;
-            int[] offset=SurvivorExplorationPolicy.scanOffset(k);
+            int[] offset=k<SurvivorExplorationPolicy.SCAN_SIZE?SurvivorExplorationPolicy.scanOffset(k):SurvivorExplorationPolicy.resourceOffset(k-SurvivorExplorationPolicy.SCAN_SIZE);
             BlockPos p=scanOrigin.add(offset[0],offset[1],offset[2]);
             if(selectResource(p))return true;
             if(world().isBlockLoaded(p)&&world().getBlockState(p).getBlock() instanceof net.minecraft.block.BlockChest&&visible(p)&&naturalChest(p)){
@@ -208,7 +210,7 @@ final class SurvivorWork {
             int k=expeditionIndex++;
             int[] offset=SurvivorExplorationPolicy.waypoint(k);
             BlockPos column=here.add(offset[0],0,offset[1]);
-            for(int dy:new int[]{0,1,-1,3,-3,5,-5}){
+            for(int dy:new int[]{0,1,-1,3,-3,5,-5,8,-8,12,-12,16,-16,24,-24}){
                 BlockPos p=column.up(dy);
                 if(rejected(p)||!standable(p)||SurvivorTerrain.safeExits(world(),p)==0)continue; // Moving is not a block placement.
                 expedition=p;destination=p;expeditionDeadline=age+600;searchStatus="expedition "+task;return true;
@@ -367,10 +369,11 @@ final class SurvivorWork {
         if(!matches(target,task)||!SurvivorPermissions.allowed(bot,target,false)||!reserve(target)){reject(target);clear();return false;}
         if(bot.getDistanceSqToCenter(target)>16||!visible(target)){resetMining();return false;}
         searchStatus="harvesting "+task;
-        if(!bot.onGround&&!bot.isInWater())return false;
+        if(!bot.onGround&&!bot.isInWater()){searchStatus="waiting for grounded mining stance";return false;}
         IBlockState state=world().getBlockState(target);
         if(state.getBlock().hasTileEntity(state)||state.getBlockHardness(world(),target)<0){clear();return false;}
         if(miningState!=null&&!miningState.equals(state))resetMining();
+        boolean newMining=miningState==null;
         miningState=state;
         int best=-1;float speed=1;
         for(int i=0;i<36;i++){
@@ -378,16 +381,23 @@ final class SurvivorWork {
             if(!s.isEmpty()&&s.getDestroySpeed(state)>speed){speed=s.getDestroySpeed(state);best=i;}
         }
         if(best>=0)bot.equipInventorySlot(best);
-        if(!state.getBlock().canHarvestBlock(world(),target,bot)){reject(target);clear();return false;}
+        if(!state.getBlock().canHarvestBlock(world(),target,bot)){BlockPos p=target;reject(p);clear();searchStatus="tool cannot harvest "+p;return false;}
         bot.faceBlock(target);bot.moveForward=0;bot.moveStrafing=0;
+        if(newMining){
+            var trace=world().rayTraceBlocks(bot.getPositionEyes(1F),new Vec3d(target).add(.5,.5,.5),false,true,false);
+            if(trace==null||!target.equals(trace.getBlockPos())){resetMining();return false;}
+            var event=net.minecraftforge.common.ForgeHooks.onLeftClickBlock(bot,target,trace.sideHit,trace.hitVec);
+            if(event.isCanceled()||event.getUseItem()==net.minecraftforge.fml.common.eventhandler.Event.Result.DENY||event.getUseBlock()==net.minecraftforge.fml.common.eventhandler.Event.Result.DENY){BlockPos p=target;reject(p);clear();searchStatus="left-click denied "+p;return false;}
+        }
         if(age%5==0)bot.swingArm(EnumHand.MAIN_HAND);
         float delta=state.getPlayerRelativeBlockHardness(bot,world(),target);
         if(delta<=0||!Float.isFinite(delta)){reject(target);clear();return false;}
         progress=Math.min(1,progress+delta);
         if(progress>=1){
             BlockPos p=target;resetMining();
-            if(bot.interactionManager.tryHarvestBlock(p))memory().count(bot.getUniqueID(),"mined");else{reject(p);searchStatus="harvest denied "+p;}
-            clear();nextPlan=age+10;return true;
+            boolean harvested=bot.interactionManager.tryHarvestBlock(p);
+            if(harvested)memory().count(bot.getUniqueID(),"mined");else reject(p);
+            clear();searchStatus=harvested?"harvested "+p:"harvest denied "+p;nextPlan=age+10;return true;
         }
         int nextStage=Math.min(9,(int)(progress*10));
         if(stage!=nextStage){stage=nextStage;world().sendBlockBreakProgress(bot.getEntityId(),target,stage);}
