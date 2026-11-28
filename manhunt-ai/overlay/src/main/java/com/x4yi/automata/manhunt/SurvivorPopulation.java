@@ -19,8 +19,8 @@ final class SurvivorPopulation {
     private final Map<String,Long> cooldown=new HashMap<>();
     private final Map<String,Integer> deaths=new HashMap<>();
     private Configuration config;
-    private boolean enabled, siegeKit,autoRespawn,respawnsPaused;
-    private int target,failures,respawnSeconds,respawnCursor;
+    private boolean enabled, siegeKit,autoRespawn,respawnsPaused,srpEscape;
+    private int target,failures,respawnSeconds,respawnCursor,srpRespawnSeconds;
     private long nextRespawn;
     private final Random random=new Random();
     private long tick,nextJoin=SurvivorPopulationPolicy.joinDelay(random);
@@ -38,12 +38,16 @@ final class SurvivorPopulation {
         siegeKit=config.getBoolean("siegeStarterKit","population",true,"One-time equipped survivor kit for already infected worlds; no repeated kit after death.");
         autoRespawn=config.getBoolean("autoRespawn","population",true,"Respawn dead AI independently of automatic recruitment.");
         respawnSeconds=config.getInt("respawnSeconds","population",15,5,300,"Seconds before an existing AI can respawn.");
+        srpEscape=config.getBoolean("srpEscape","population",true,"Accept native SRP escape-on-death offers for AI.");
+        srpRespawnSeconds=config.getInt("srpRespawnSeconds","population",5,5,300,"Respawn delay after SRP-caused death when escape system is enabled; short delay allows the native six-deaths-per-minute threshold.");
         respawnsPaused=config.getBoolean("respawnsPaused","population",false,"Pause existing AI respawns (set by /manhuntai pause; cleared by population on).");
         if(config.hasChanged())config.save();
     }
     boolean enabled(){init();return enabled;}
     int target(){init();return target;}
     int respawnSeconds(){init();return respawnSeconds;}
+    boolean srpEscape(){init();return srpEscape;}
+    int respawnSeconds(boolean parasite){init();return parasite&&srpEscape?srpRespawnSeconds:respawnSeconds;}
     void pauseRespawns(boolean value){init();respawnsPaused=value;config.get("population","respawnsPaused",false).set(value);config.save();}
     void configure(boolean value,int count){
         init();enabled=value;target=SurvivorPopulationPolicy.capacity(count);
@@ -64,8 +68,8 @@ final class SurvivorPopulation {
         tick+=20;init();
         WorldServer ow=server.getWorld(0);
         if(ow!=null&&autoRespawn&&!respawnsPaused&&tick>=nextRespawn&&service.activeCount()<6){
-            nextRespawn=tick+100;
-            if(respawn(server,ow,service))return;
+            nextRespawn=tick+20;
+            if(respawn(server,ow,service,stressed))return;
         }
         if(tick<nextJoin)return;
         if(!SurvivorPopulationPolicy.mayJoin(enabled,stressed,service.activeCount(),target,tick,nextJoin)){status=!enabled?"disabled":stressed?"server load":service.activeCount()>=target?"full":"waiting";return;}
@@ -104,7 +108,7 @@ final class SurvivorPopulation {
         }
         nextJoin=tick+SurvivorPopulationPolicy.retryDelay(++failures);
     }
-    private boolean respawn(MinecraftServer server,WorldServer world,SurvivorService service){
+    private boolean respawn(MinecraftServer server,WorldServer world,SurvivorService service,boolean stressed){
         SurvivorRoster roster=SurvivorRoster.get(world);
         var keys=new ArrayList<>(roster.pendingDeaths());
         if(keys.isEmpty())return false;
@@ -114,13 +118,14 @@ final class SurvivorPopulation {
             roster.migrateRespawn(k,respawnSeconds);
             var d=roster.death(k);
             if(!SurvivorPopulationPolicy.mayRespawn(autoRespawn,respawnsPaused,suppressed.contains(k),service.activeCount(),6,now,d.getLong("until"))||service.activeName(k)||roster.contains(k))continue;
+            if(stressed&&srpEscape&&d.getBoolean("srpEscapeOffered")&&!d.getBoolean("srpEscapeAttempted"))continue;
             String name=d.getString("name");
             if(name.isEmpty()){
                 name=k.startsWith("ai_")?k.substring(3):k;
                 for(String reserved:NAMES)if(canonical(reserved).equals(k)){name=reserved;break;}
             }
             try{
-                if(service.respawnDead(server,world,k,name,d)){
+                if(service.respawnDead(server,world,k,name,d,srpEscape)){
                     status="respawned "+name;return true;
                 }
                 status="respawn waiting for safe site: "+name;

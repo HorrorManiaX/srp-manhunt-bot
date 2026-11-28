@@ -43,10 +43,12 @@ public final class SurvivorRoster extends WorldSavedData {
     boolean recruited(String key){return recruited.getBoolean(key);}
     boolean died(String key){return fatalities.hasKey(key,10);}
     NBTTagCompound death(String key){return fatalities.getCompoundTag(key).copy();}
-    void recordDeath(String key,SurvivorPlayer bot,int seconds){
+    void recordDeath(String key,SurvivorPlayer bot,int seconds){recordDeath(key,bot,seconds,false);}
+    void recordDeath(String key,SurvivorPlayer bot,int seconds,boolean escapeOffered){
         var d=death(key);int count=Math.max(0,d.getInteger("count"))+1;
         d.setInteger("count",count);d.setLong("until",System.currentTimeMillis()+1000L*SurvivorPopulationPolicy.respawnSeconds(seconds));
         d.setBoolean("shortRespawn",true);d.setString("name",bot.getName());
+        d.setBoolean("srpEscapeOffered",escapeOffered);d.setBoolean("srpEscapeAttempted",false);d.removeTag("srpEscapeDestination");
         d.setLong("home",bot.homePosition().toLong());
         d.setBoolean("autonomous",bot.autonomousEnabled());d.setBoolean("industry",bot.industryEnabled());d.setBoolean("backfill",bot.backfillEnabled());
         BlockPos bed=bot.getBedLocation(0);if(bed!=null)d.setLong("bed",bed.toLong());else d.removeTag("bed");
@@ -64,6 +66,13 @@ public final class SurvivorRoster extends WorldSavedData {
         if(!d.getBoolean("pending")||d.getBoolean("shortRespawn"))return;
         d.setBoolean("shortRespawn",true);
         d.setLong("until",Math.min(d.getLong("until"),System.currentTimeMillis()+1000L*SurvivorPopulationPolicy.respawnSeconds(seconds)));
+        markDirty();
+    }
+    void markEscapeAttempt(String key,BlockPos destination){
+        var d=fatalities.getCompoundTag(key);
+        if(!d.getBoolean("pending"))return;
+        d.setBoolean("srpEscapeAttempted",true);
+        if(destination==null)d.removeTag("srpEscapeDestination");else d.setLong("srpEscapeDestination",destination.toLong());
         markDirty();
     }
     void acknowledgeRespawn(String key){if(!died(key))return;fatalities.getCompoundTag(key).setBoolean("pending",false);markDirty();}

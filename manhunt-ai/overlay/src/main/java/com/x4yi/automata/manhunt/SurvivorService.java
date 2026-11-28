@@ -255,7 +255,9 @@ public final class SurvivorService extends CommandBase {
         if(!event.getEntityLiving().world.isRemote&&event.getEntityLiving() instanceof SurvivorPlayer bot&&bots.get(key(bot.getName()))==bot){
             SurvivorMemory.get((WorldServer)bot.world).count(bot.getUniqueID(),"deaths");
             SurvivorRoster roster=SurvivorRoster.get((WorldServer)bot.world);
-            roster.recordDeath(key(bot.getName()),bot,population.respawnSeconds());roster.forget(key(bot.getName()));
+            boolean parasite=SurvivorSrpEscape.parasiteDeath(event);
+            boolean escape=parasite&&population.srpEscape()&&SurvivorSrpEscape.offered(bot);
+            roster.recordDeath(key(bot.getName()),bot,population.respawnSeconds(parasite),escape);roster.forget(key(bot.getName()));
             SurvivorTelemetry.event("death",bot,event.getSource().getDeathMessage(bot).getUnformattedText());
         }
         if(event.getEntityLiving().world.isRemote)return;
@@ -595,7 +597,7 @@ public final class SurvivorService extends CommandBase {
         bot.autonomous(true);bot.industry(true);
         activate(server,world,bot);roster.markRecruited(k);roster.acknowledgeRespawn(k);return true;
     }
-    boolean respawnDead(MinecraftServer server,WorldServer world,String k,String name,net.minecraft.nbt.NBTTagCompound death)throws CommandException{
+    boolean respawnDead(MinecraftServer server,WorldServer world,String k,String name,net.minecraft.nbt.NBTTagCompound death,boolean allowEscape)throws CommandException{
         if(!name.matches("[A-Za-z0-9_]{1,16}")||!key(name).equals(k)||activeName(name)||bots.size()>=MAX||server.getPlayerList().getPlayerByUsername(name)!=null)return false;
         BlockPos pos=null;
         java.util.List<BlockPos> anchors=new ArrayList<>();
@@ -609,6 +611,20 @@ public final class SurvivorService extends CommandBase {
             if(world.isBlockLoaded(anchor)){pos=nearResumeSite(world,anchor);if(pos!=null)break;}
         }
         if(pos==null)return false;
+        BlockPos ordinary=pos;
+        var roster=SurvivorRoster.get(world);
+        boolean escaped=false;
+        if(allowEscape&&death.getBoolean("srpEscapeOffered")&&SurvivorSrpEscape.active()){
+            BlockPos dest=null;
+            if(death.getBoolean("srpEscapeAttempted")){
+                if(death.hasKey("srpEscapeDestination"))dest=BlockPos.fromLong(death.getLong("srpEscapeDestination"));
+            }else{
+                roster.markEscapeAttempt(k,null);
+                dest=SurvivorSrpEscape.destination(world,ordinary);
+                if(dest!=null&&resumeSite(world,dest))roster.markEscapeAttempt(k,dest);else dest=null;
+            }
+            if(dest!=null&&resumeSite(world,dest)){pos=dest;escaped=true;}
+        }
         UUID uuid;
         try{uuid=UUID.fromString(death.getString("uuid"));}catch(IllegalArgumentException ex){uuid=UUID.nameUUIDFromBytes(("ManhuntAI:"+name).getBytes(StandardCharsets.UTF_8));}
         SurvivorPlayer bot=new SurvivorPlayer(server,world,new GameProfile(uuid,name),pos);
@@ -616,10 +632,16 @@ public final class SurvivorService extends CommandBase {
         bot.autonomous(!death.hasKey("autonomous")||death.getBoolean("autonomous"));
         bot.industry(!death.hasKey("industry")||death.getBoolean("industry"));
         bot.backfill(death.getBoolean("backfill"));
-        if(!SurvivorPermissions.allowed(bot,pos,true)){bot.cancelPlanning();return false;}
+        if(!SurvivorPermissions.allowed(bot,pos,true)){
+            bot.cancelPlanning();
+            if(escaped)roster.markEscapeAttempt(k,null); // Fall back to ordinary respawn on next pass.
+            return false;
+        }
         activate(server,world,bot,true,false);
-        var roster=SurvivorRoster.get(world);roster.markRecruited(k);roster.acknowledgeRespawn(k);
-        SurvivorTelemetry.event("respawn",bot,"");return true;
+        roster.markRecruited(k);roster.acknowledgeRespawn(k);
+        SurvivorTelemetry.event("respawn",bot,escaped?"srp_escape":"");
+        if(escaped)AutomataMod.LOGGER.info("Manhunt AI {} accepted native SRP escape offer",name);
+        return true;
     }
     private boolean savedSite(WorldServer world,BlockPos pos){
         if(pos==null||pos.getY()<1||pos.getY()>253||!world.getWorldBorder().contains(pos))return false;
