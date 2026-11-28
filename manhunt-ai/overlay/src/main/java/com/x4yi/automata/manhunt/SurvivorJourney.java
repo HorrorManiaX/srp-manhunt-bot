@@ -20,7 +20,6 @@ final class SurvivorJourney {
     private String status="idle";
     SurvivorJourney(SurvivorPlayer bot){this.bot=bot;construction=new SurvivorPortalConstruction(bot);stronghold=new SurvivorStrongholdSearch(bot);}
     ItemStack supplyNeed(){
-        if(desired==1&&bot.world.provider.getDimension()==0){BlockPos p=stronghold.tick(age);if(portalAt(p))portal=p;status="stronghold expedition";return p;}
         if(constructPortal&&desired==-1)return construction.need();
         if(desired==1&&stronghold.needsEyes())return new ItemStack(Items.ENDER_EYE);
         return ItemStack.EMPTY;
@@ -52,7 +51,7 @@ final class SurvivorJourney {
             &&bot.getTotalArmorValue()>=8&&bot.getFoodStats().getFoodLevel()>=16&&bot.bestMelee()>=0)request(-1);
         if(desired==Integer.MIN_VALUE&&bot.world.provider.getDimension()==-1){
             if(count(Items.BLAZE_ROD)*2+count(Items.BLAZE_POWDER)+count(Items.ENDER_EYE)>=14&&skulls()>=3&&soulSand()>=4)request(0);
-            else if(soulSand()<4&&count(Items.BLAZE_ROD)>=6&&skulls()>=3){status="collecting soul sand";return null;}
+            else if(soulSand()<4&&count(Items.BLAZE_ROD)*2+count(Items.BLAZE_POWDER)+count(Items.ENDER_EYE)>=14&&skulls()>=3){status="collecting soul sand";return null;}
             else return netherExpedition(age);
         }
         if(desired==Integer.MIN_VALUE&&bot.world.provider.getDimension()==0&&bot.industryEnabled()&&bot.autonomousEnabled()&&count(net.minecraft.item.Item.getItemFromBlock(Blocks.DRAGON_EGG))==0&&count(Items.BLAZE_ROD)*2+count(Items.BLAZE_POWDER)+count(Items.ENDER_EYE)>=14&&bot.getTotalArmorValue()>=12&&bot.hasLoadedGun())request(1);
@@ -62,6 +61,7 @@ final class SurvivorJourney {
             if(bot.getDistanceSqToCenter(portal)<2.5){status="entering portal";return portal;}
             status="portal found "+portal;return portal;
         }
+        if(desired==1&&bot.world.provider.getDimension()==0){BlockPos p=stronghold.tick(age);if(portalAt(p))portal=p;status="stronghold expedition";return p;}
         if(constructPortal&&desired==-1&&bot.world.provider.getDimension()==0){BlockPos built=construction.tick(age);if(portalAt(built)){portal=built;constructPortal=false;}return built;}
         if(age<nextSearch)return null;
         nextSearch=age+10;
