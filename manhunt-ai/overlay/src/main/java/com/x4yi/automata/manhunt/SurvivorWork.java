@@ -285,7 +285,10 @@ final class SurvivorWork {
             nextDefenseMaterials=age+200;
             defenseDeficit=SurvivorDefense.neededBlocks(bot.missingWallBlocks(),bot.constructionStock());
         }
-        if(technology.active()&&age>=nextTech){nextTech=age+40;if(technology.step(SurvivorCrafting.nearbyBench(bot))){memory().count(bot.getUniqueID(),"crafted");return;}if(acquire(technology.missingResource()))return;}
+        if(technology.active()&&age>=nextTech){nextTech=age+40;
+            boolean table=SurvivorCrafting.nearbyBench(bot);
+            if(!table&&stock().bench())ensureBench();
+            if(technology.step(table)){memory().count(bot.getUniqueID(),"crafted");return;}if(acquire(technology.missingResource()))return;}
         if(!bot.journey().expeditionActive()&&!bot.schematic().active()&&defenseDeficit>0 && has(Items.STONE_PICKAXE,Items.IRON_PICKAXE,Items.DIAMOND_PICKAXE)&&count(Item.getItemFromBlock(Blocks.COBBLESTONE))<Math.min(32,defenseDeficit+4)){
             if(task!=SurvivorProgression.Task.STONE||requestedOre!=null){clear();requestedOre=null;task=SurvivorProgression.Task.STONE;}
             if(findResource())return;
@@ -310,12 +313,13 @@ final class SurvivorWork {
             default -> {destination=null;}
         }
     }
-    private boolean acquire(ItemStack need){
-        if(need.isEmpty())return false;
+    private boolean acquire(ItemStack need){return acquire(need,0,new java.util.HashSet<>());}
+    private boolean acquire(ItemStack need,int depth,java.util.Set<String> chain){
+        if(need.isEmpty()||depth>=6||!chain.add(need.getItem().getRegistryName()+":"+need.getMetadata()))return false;
         Item item=need.getItem();
         acquisition=String.valueOf(item.getRegistryName());
         if(item==Item.getItemFromBlock(Blocks.LOG)||item==Item.getItemFromBlock(Blocks.LOG2)||item==Item.getItemFromBlock(Blocks.PLANKS)){
-            if(item==Item.getItemFromBlock(Blocks.PLANKS)&&craft(item,false))return true;
+            if(item==Item.getItemFromBlock(Blocks.PLANKS)&&SurvivorCrafting.craftOutput(bot,item,need.getMetadata()==32767?-1:need.getMetadata(),false))return true;
             if(task!=SurvivorProgression.Task.WOOD||requestedOre!=null){clear();requestedOre=null;task=SurvivorProgression.Task.WOOD;}
             return findResource();
         }
@@ -331,13 +335,13 @@ final class SurvivorWork {
         }
         if(SurvivorGatherTask.supported(need))return gather.plan(need,age);
         if(item==Items.FLINT)return mineOre(Blocks.GRAVEL);
-        if(item==Items.FLINT_AND_STEEL)return craft(item,false);
-        if(item==Item.getItemFromBlock(Blocks.TORCH)){if(craft(item,false))return true;if(!has(Items.STICK))return craft(Items.STICK,false);if(!has(Items.COAL))return mineOre(Blocks.COAL_ORE);return false;}
+        if(item==Items.FLINT_AND_STEEL){if(craft(item,false))return true;if(!has(Items.FLINT))return acquire(new ItemStack(Items.FLINT),depth+1,chain);if(!has(Items.IRON_INGOT))return industrialStep(true);return false;}
+        if(item==Item.getItemFromBlock(Blocks.TORCH)){if(craft(item,false))return true;if(!has(Items.STICK))return acquire(new ItemStack(Items.STICK),depth+1,chain);if(!has(Items.COAL))return acquire(new ItemStack(Items.COAL),depth+1,chain);return false;}
         if(item==Items.ENDER_EYE){if(craft(item,false))return true;if(!has(Items.BLAZE_POWDER)&&has(Items.BLAZE_ROD))return craft(Items.BLAZE_POWDER,false);acquisition="hunt enderman or collect blaze rods";return gather.plan(new ItemStack(has(Items.BLAZE_POWDER,Items.BLAZE_ROD)?Items.ENDER_PEARL:Items.BLAZE_ROD),age);}
         if(item==Items.DIAMOND||item==Items.REDSTONE||item==Item.getItemFromBlock(Blocks.OBSIDIAN)){
             if(item==Item.getItemFromBlock(Blocks.OBSIDIAN)&&!has(Items.DIAMOND_PICKAXE)){
                 if(count(Items.DIAMOND)>=3){if(count(Items.STICK)<2)return craft(Items.STICK,false);if(!stock().bench()&&stock().planks()<4)return false;if(ensureBench())craft(Items.DIAMOND_PICKAXE,true);return true;}
-                return acquire(new ItemStack(Items.DIAMOND));
+                return acquire(new ItemStack(Items.DIAMOND),depth+1,chain);
             }
             if(!has(Items.IRON_PICKAXE,Items.DIAMOND_PICKAXE))return industrialStep();
             return mineOre(item==Items.DIAMOND?Blocks.DIAMOND_ORE:item==Items.REDSTONE?Blocks.REDSTONE_ORE:Blocks.OBSIDIAN);
@@ -376,20 +380,11 @@ final class SurvivorWork {
             catalogueSource++;return false;
         }
         if(!SurvivorCrafting.recipesFor(item).isEmpty()){
+            if(SurvivorCrafting.craftOutput(bot,item,need.getMetadata()==32767?-1:need.getMetadata(),false))return true;
             if(!SurvivorCrafting.nearbyBench(bot)){if(!stock().bench()&&stock().planks()<4)return false;ensureBench();return true;}
             if(catalogueCraft.produceOnce(item.getRegistryName(),need.getMetadata()==32767?-1:need.getMetadata()))return true;
             ItemStack leaf=catalogueCraft.missingResource();
-            if(!leaf.isEmpty()&&leaf.getItem()!=item){
-                if(SurvivorGatherTask.supported(leaf)&&gather.plan(leaf,age))return true;
-                var raw=SurvivorResourceCatalogue.sources(leaf,world().provider.getDimension());
-                if(!raw.isEmpty()){
-                    var source=raw.get(Math.floorMod(catalogueSource,raw.size()));
-                    if(source.tier()>=3&&!has(Items.IRON_PICKAXE,Items.DIAMOND_PICKAXE))return industrialStep();
-                    if(source.tier()>=1&&!stock().pickaxe())return false;
-                    if(source.tier()>=2&&!stock().stonePickaxe())return false;
-                    return mineOre(source.block());
-                }
-            }
+            if(!leaf.isEmpty()&&leaf.getItem()!=item&&acquire(leaf,depth+1,chain))return true;
         }
         acquisition+=" (requires other source)";
         return false;

@@ -28,7 +28,7 @@ final class SurvivorTechnology {
     boolean produceOnce(ResourceLocation id,int meta){
         Item item=ForgeRegistries.ITEMS.getValue(id);
         if(item==null||!SurvivorCrafting.nearbyBench(bot))return false;
-        leaf=ItemStack.EMPTY;missing="";leaf=ItemStack.EMPTY;stopNanos=System.nanoTime()+2_000_000L;
+        leaf=ItemStack.EMPTY;missing="";stopNanos=System.nanoTime()+2_000_000L;
         return produce(item,meta,true,0,new int[]{MAX_NODES},new HashSet<>());
     }
     String status(){return goal==null?"":goal.getRegistryName()+(missing.isEmpty()?"":" needs "+missing);}
@@ -57,7 +57,7 @@ final class SurvivorTechnology {
                 IRecipe recipe=ForgeRegistries.RECIPES.getValue(recipeId);
                 int size=table?3:2;
                 if(recipe==null||(meta>=0&&recipe.getRecipeOutput().getMetadata()!=meta)||recipe.isDynamic()||!recipe.canFit(size,size)||recipe.getIngredients().size()>size*size)continue;
-                if(SurvivorCrafting.craft(bot,recipeId,table))return true;
+                if(SurvivorCrafting.craft(bot,recipeId,table,item,meta))return true;
                 int[] free=new int[36];
                 for(int i=0;i<36;i++)free[i]=bot.inventory.getStackInSlot(i).getCount();
                 for(Ingredient ingredient:recipe.getIngredients()){
@@ -76,7 +76,7 @@ final class SurvivorTechnology {
                 }
             }
             if(missing.isEmpty())missing=itemId.toString();
-            if(leaf.isEmpty()&&SurvivorCrafting.recipesFor(item).isEmpty())leaf=new ItemStack(item,1,Math.max(0,meta));
+            if(leaf.isEmpty()&&SurvivorCrafting.recipesFor(item).isEmpty())leaf=new ItemStack(item,1,meta<0?32767:meta);
             return false;
         }finally{chain.remove(key);}
     }

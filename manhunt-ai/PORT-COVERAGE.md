@@ -20,3 +20,5 @@ Build regression tests cover pure algorithms and compile Java sources, not real 
 Portal generation may create a vanilla-style counterpart only in a permitted empty destination after real portal contact. Config manhunt-ai.cfg navigation.generatePortalDestination controls this. Generation is bounded by one chunk-load attempt per 20 server ticks shared with ordinary chunk loading. Existing navigation.generateNewChunks values are preserved; new config defaults to true for autonomous exploration.
 
 Explicit server goto/follow and counted chest take/store tasks are implemented with persistent orders, ordinary permission checks and no item creation. They are not a complete implementation of the original public process APIs.
+
+Revision after build319: bounded descending mining steps, expedition priority over infrastructure, actual crafted-result metadata verification, and recursive acquisition across smelting, gathering and crafting. These are server adaptations; game validation is still required.

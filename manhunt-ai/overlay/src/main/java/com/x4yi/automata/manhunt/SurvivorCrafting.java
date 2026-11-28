@@ -28,13 +28,16 @@ final class SurvivorCrafting {
         }
         indexed=true;
     }
-    static boolean craftOutput(SurvivorPlayer bot,Item output, boolean table) {
+    static boolean craftOutput(SurvivorPlayer bot,Item output, boolean table) {return craftOutput(bot,output,-1,table);}
+    static boolean craftOutput(SurvivorPlayer bot,Item output,int meta, boolean table) {
         index();
         int attempts=0;
         for(ResourceLocation id:recipes.getOrDefault(output,java.util.Collections.emptyList())) {
             // The output item is explicitly requested; GroovyScript may replace vanilla recipe IDs.
-            if(++attempts>16)break;
-            if(craft(bot,id,table))return true;
+            if(++attempts>32)break;
+            IRecipe recipe=ForgeRegistries.RECIPES.getValue(id);
+            if(recipe==null||meta>=0&&recipe.getRecipeOutput().getMetadata()!=meta)continue;
+            if(craft(bot,id,table,output,meta))return true;
         }
         return false;
     }
@@ -74,7 +77,8 @@ final class SurvivorCrafting {
     static boolean craft(SurvivorPlayer bot, ResourceLocation id) {
         return craft(bot,id,false);
     }
-    static boolean craft(SurvivorPlayer bot,ResourceLocation id,boolean table) {
+    static boolean craft(SurvivorPlayer bot,ResourceLocation id,boolean table) {return craft(bot,id,table,null,-1);}
+    static boolean craft(SurvivorPlayer bot,ResourceLocation id,boolean table,Item expected,int meta) {
         IRecipe r = ForgeRegistries.RECIPES.getValue(id);
         if (r == null || r.isDynamic() || (SurvivorVehicles.aircraft(r.getRecipeOutput()) && !"srp_mcheli".equals(id.getNamespace()))) return false;
         List<Ingredient> ingredients = r.getIngredients();
@@ -90,7 +94,7 @@ final class SurvivorCrafting {
         int[] budget = { 512 };
         if (!assign(r, bot, ingredients, w, 0, stock, grid, budget)) return false;
         ItemStack output = r.getCraftingResult(grid);
-        if (output.isEmpty() || !insert(stock, output.copy())) return false;
+        if (output.isEmpty() || expected!=null&&(output.getItem()!=expected||meta>=0&&output.getMetadata()!=meta) || !insert(stock, output.copy())) return false;
         for (ItemStack s : r.getRemainingItems(grid)) if (!s.isEmpty() && !insert(stock, s.copy())) return false;
         for (int i=0; i<36; i++) bot.inventory.setInventorySlotContents(i, stock.get(i));
         bot.inventory.markDirty();
