@@ -449,7 +449,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         if(stack.isEmpty())return false;
         ItemStack held=stack;
         var item=held.getItem();
-        if(SurvivorWeapons.isGun(held)||SurvivorWeapons.isAmmo(held)||work.wantsIngredient(held)||SurvivorSeason.useful(held)||item==Items.COAL||item==Items.IRON_INGOT||item==Items.WHEAT||item==Items.WHEAT_SEEDS||item==Items.BEETROOT_SEEDS||item==Items.STICK||item==Items.FLINT||item==Items.FEATHER||item==Items.STRING||item==Items.EGG||item==Items.SHEARS)return true;
+        if(SurvivorWeapons.isGun(held)||SurvivorWeapons.isAmmo(held)||work.wantsIngredient(held)||orders.wantsFarmLoot(held)||SurvivorSeason.useful(held)||item==Items.COAL||item==Items.IRON_INGOT||item==Items.WHEAT||item==Items.WHEAT_SEEDS||item==Items.BEETROOT_SEEDS||item==Items.STICK||item==Items.FLINT||item==Items.FEATHER||item==Items.STRING||item==Items.EGG||item==Items.SHEARS)return true;
         if(item instanceof ItemFood)return safeFood(held);
         if(item instanceof net.minecraft.item.ItemSword||item instanceof net.minecraft.item.ItemTool||item instanceof net.minecraft.item.ItemArmor||item==Items.BOW||item==Items.ARROW||item==Items.BUCKET||item==Items.WATER_BUCKET)return true;
         if(item instanceof ItemBlock block){
@@ -919,19 +919,19 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         }
         if(moveForward!=0 && Math.abs(posX-lastX)+Math.abs(posZ-lastZ)<.025&&!isInWater()) stuckTicks++; else stuckTicks=0;
         lastX=posX;lastZ=posZ;
-        if(stuckTicks>16) {if(step<path.length())markRouteFailure(path.getStep(step));routeResets++;navigation="stuck";if(action==SurvivorBrain.Action.PATROL)work.routeFailed(plannedGoal);invalidateRoute();stuckTicks=0;}
+        if(stuckTicks>16) {if(step<path.length())markRouteFailure(path.getStep(step));routeResets++;navigation="stuck";if(action==SurvivorBrain.Action.PATROL){work.routeFailed(plannedGoal);orders.routeFailed(plannedGoal,age);}invalidateRoute();stuckTicks=0;}
         if(action==SurvivorBrain.Action.PATROL&&jobGoal!=null&&getDistanceSqToCenter(jobGoal)>4){
             double moved=(posX-watchX)*(posX-watchX)+(posY-watchY)*(posY-watchY)+(posZ-watchZ)*(posZ-watchZ);
             if(watchGoal==null||!watchGoal.equals(jobGoal)||moved>=1){
                 watchGoal=jobGoal;watchX=posX;watchY=posY;watchZ=posZ;stationarySince=age;
             }else if(age-stationarySince>=100&&routeDig==null){
-                routeResets++;work.routeFailed(jobGoal);invalidateRoute();navigation="stationary watchdog";
+                routeResets++;work.routeFailed(jobGoal);orders.routeFailed(jobGoal,age);invalidateRoute();navigation="stationary watchdog";
                 stationarySince=age;nextPlan=age+5;
             }
         }else{watchGoal=null;stationarySince=age;}
         if(pending!=null&&!pending.isDone()&&age-submittedAt>=80){
             BlockPos failed=submittedGoal;routeTimeouts++;invalidateRoute();navigation="path timeout";
-            if(action==SurvivorBrain.Action.PATROL)work.routeFailed(failed);
+            if(action==SurvivorBrain.Action.PATROL){work.routeFailed(failed);orders.routeFailed(failed,age);}
             nextPlan=age+10;
         }
         if (pending != null && pending.isDone()) {
@@ -945,7 +945,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
                 }
             }
             if(jobGoal!=null&&submittedGoal!=null&&!jobGoal.equals(submittedGoal)&&action==SurvivorBrain.Action.PATROL){path=PathResult.EMPTY;plannedGoal=null;nextPlan=age;navigation="stale route discarded";}
-            else if(path.length()==0&&submittedGoal!=null&&getDistanceSqToCenter(submittedGoal)>9){emptyRoutes++;navigation="no route";if(action==SurvivorBrain.Action.PATROL)work.routeFailed(submittedGoal);nextPlan=age+10;}
+            else if(path.length()==0&&submittedGoal!=null&&getDistanceSqToCenter(submittedGoal)>9){emptyRoutes++;navigation="no route";if(action==SurvivorBrain.Action.PATROL){work.routeFailed(submittedGoal);orders.routeFailed(submittedGoal,age);}nextPlan=age+10;}
             else navigation="server path steps="+path.length()+" complete="+path.isComplete()+" nodes="+path.getExpandedNodes();
         }
         if (age >= nextPlan && pending == null && (step>=path.length()||retreat||jobGoal!=null&&!jobGoal.equals(plannedGoal)) && action!=SurvivorBrain.Action.RANGED && action!=SurvivorBrain.Action.MELEE && action!=SurvivorBrain.Action.EAT) {
@@ -992,7 +992,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
             if(isHandActive()&&!(action==SurvivorBrain.Action.RANGED&&gunSlot<0&&getActiveItemStack().getItem()==Items.BOW)&&!(action==SurvivorBrain.Action.MELEE&&getActiveHand()==EnumHand.OFF_HAND&&(age<nextAttack||getCooledAttackStrength(0)<.9F)))cancelActiveUse();
             if (action==SurvivorBrain.Action.BUILD) placeRequestedBlock();
             if(action==SurvivorBrain.Action.SCAVENGE && loot!=null && getDistanceSq(loot)<1.44){int before=loot.getItem().getCount();loot.onCollideWithPlayer(this);if(loot.isDead||loot.getItem().getCount()<before)SurvivorMemory.get((WorldServer)world).count(getUniqueID(),"loot");else{failedLoot.put(loot.getEntityId(),age+200);while(failedLoot.size()>32)failedLoot.remove(failedLoot.keySet().iterator().next());}loot=null;}
-            if(action==SurvivorBrain.Action.PATROL&&buildGoal==null&&!stressed){switch(taskArbiter.current()){case FOOD -> foodRecovery.act(age);case RESOURCE -> work.act();case INFRASTRUCTURE -> {if(lavaTrap.destination()!=null)lavaTrap.tick(age);}default -> {}}}
+            if(action==SurvivorBrain.Action.PATROL&&buildGoal==null&&!stressed){switch(taskArbiter.current()){case FOOD -> foodRecovery.act(age);case ORDER -> orders.act(age);case RESOURCE -> work.act();case INFRASTRUCTURE -> {if(lavaTrap.destination()!=null)lavaTrap.tick(age);}default -> {}}}
         }
         onUpdateEntity();
     }
