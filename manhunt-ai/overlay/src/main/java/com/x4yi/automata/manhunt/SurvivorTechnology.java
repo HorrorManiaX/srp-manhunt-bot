@@ -16,17 +16,19 @@ final class SurvivorTechnology {
     private Item goal;
     private int goalMeta=-1;
     private String missing="";
+    private ItemStack leaf=ItemStack.EMPTY;
+    ItemStack missingResource(){return leaf.copy();}
     SurvivorTechnology(SurvivorPlayer bot){this.bot=bot;}
     boolean setGoal(ResourceLocation id){
         Item item=ForgeRegistries.ITEMS.getValue(id);
         if(item==null||item==net.minecraft.init.Items.AIR||!ALLOWED.contains(id.getNamespace()))return false;
-        goal=item;goalMeta=-1;missing="";return true;
+        goal=item;goalMeta=-1;missing="";leaf=ItemStack.EMPTY;return true;
     }
-    void clear(){goal=null;goalMeta=-1;missing="";}
+    void clear(){goal=null;goalMeta=-1;missing="";leaf=ItemStack.EMPTY;}
     boolean produceOnce(ResourceLocation id,int meta){
         Item item=ForgeRegistries.ITEMS.getValue(id);
         if(item==null||!SurvivorCrafting.nearbyBench(bot))return false;
-        stopNanos=System.nanoTime()+2_000_000L;
+        leaf=ItemStack.EMPTY;missing="";leaf=ItemStack.EMPTY;stopNanos=System.nanoTime()+2_000_000L;
         return produce(item,meta,true,0,new int[]{MAX_NODES},new HashSet<>());
     }
     String status(){return goal==null?"":goal.getRegistryName()+(missing.isEmpty()?"":" needs "+missing);}
@@ -67,13 +69,14 @@ final class SurvivorTechnology {
                     for(ItemStack candidate:ingredient.getMatchingStacks()){
                         if(++variants>6||budget[0]<=0)break;
                         if(candidate.isEmpty()||candidate.getItem()==item&&candidate.getMetadata()==meta)continue;
-                        if(candidate.getItem()==net.minecraft.init.Items.NETHER_STAR||candidate.getItem()==net.minecraft.item.Item.getItemFromBlock(net.minecraft.init.Blocks.DRAGON_EGG))continue;
+                        if(candidate.getItem()==net.minecraft.init.Items.NETHER_STAR||candidate.getItem()==net.minecraft.item.Item.getItemFromBlock(net.minecraft.init.Blocks.DRAGON_EGG)){if(leaf.isEmpty())leaf=candidate.copy();continue;}
                         missing=String.valueOf(candidate.getItem().getRegistryName());
                         if(produce(candidate.getItem(),candidate.getMetadata()==32767?-1:candidate.getMetadata(),table,depth+1,budget,chain))return true;
                     }
                 }
             }
             if(missing.isEmpty())missing=itemId.toString();
+            if(leaf.isEmpty()&&SurvivorCrafting.recipesFor(item).isEmpty())leaf=new ItemStack(item,1,Math.max(0,meta));
             return false;
         }finally{chain.remove(key);}
     }
