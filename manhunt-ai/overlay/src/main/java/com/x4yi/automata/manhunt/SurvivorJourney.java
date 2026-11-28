@@ -8,17 +8,22 @@ import net.minecraft.world.WorldServer;
 /** Per-agent portal discovery and travel intent. Never creates chunks or portal blocks. */
 final class SurvivorJourney {
     private final SurvivorPlayer bot;
-    private int desired=Integer.MIN_VALUE, cursor,nextSearch,requested=Integer.MIN_VALUE;
+    private int desired=Integer.MIN_VALUE, cursor,nextSearch,requested=Integer.MIN_VALUE,exitCursor,contactAge=-1;
+    private BlockPos exitOrigin,overworldHome;
     private BlockPos origin,portal;
     private String status="idle";
     SurvivorJourney(SurvivorPlayer bot){this.bot=bot;}
     String status(){return status;}
     int desired(){return desired;}
     void restore(int dim){desired=dim;}
+    void save(net.minecraft.nbt.NBTTagCompound n){n.setInteger("journey",desired);if(overworldHome!=null)n.setLong("journeyHome",overworldHome.toLong());}
+    void load(net.minecraft.nbt.NBTTagCompound n){if(n.hasKey("journey"))desired=n.getInteger("journey");if(n.hasKey("journeyHome"))overworldHome=BlockPos.fromLong(n.getLong("journeyHome"));}
+    BlockPos arrivalHome(int dim,BlockPos exit){return dim==0&&overworldHome!=null&&overworldHome.distanceSq(exit)<128*128?overworldHome:exit;}
     boolean request(int dim){
         if(dim!=0&&dim!=-1&&dim!=1)return false;
         if(dim==bot.world.provider.getDimension())return false;
-        desired=dim;cursor=0;origin=null;portal=null;requested=Integer.MIN_VALUE;return true;
+        if(bot.world.provider.getDimension()==0)overworldHome=bot.homePosition();
+        desired=dim;cursor=0;origin=null;portal=null;requested=Integer.MIN_VALUE;contactAge=-1;exitOrigin=null;return true;
     }
     private boolean portalAt(BlockPos p){
         if(p==null||!bot.world.isBlockLoaded(p))return false;
@@ -47,7 +52,7 @@ final class SurvivorJourney {
         for(int i=0;i<128&&System.nanoTime()<until;i++){
             int k=cursor++%size;
             BlockPos p=origin.add(k%33-16,(k/1089)%17-8,(k/33)%33-16);
-            if(portalAt(p)&&bot.getDistanceSqToCenter(p)<40*40){portal=p;status="portal found";return p;}
+            if(portalAt(p)&&SurvivorTerrain.stand(bot.world,p)&&bot.getDistanceSqToCenter(p)<40*40){portal=p;status="portal found";return p;}
         }
         status="seeking existing portal to "+desired+" ("+(cursor%size)+"/"+size+")";
         return null;
@@ -55,8 +60,42 @@ final class SurvivorJourney {
     boolean contact(int dim){
         int actual=bot.world.provider.getDimension()==1&&dim==1?0:dim;
         if(actual!=desired||!portalAt(bot.getPosition())&&!portalAt(bot.getPosition().up())&&!portalAt(bot.getPosition().down()))return false;
-        requested=actual;status="portal contact";return true;
+        if(requested!=actual){requested=actual;contactAge=-1;exitCursor=0;exitOrigin=null;}status="portal contact";return true;
     }
-    int takeRequest(){int r=requested;requested=Integer.MIN_VALUE;return r;}
-    void failed(){status="destination portal not loaded or unsafe";portal=null;origin=null;cursor=0;}
+    int pendingDimension(){return requested;}
+    BlockPos findExit(WorldServer destination,int age){
+        if(requested==Integer.MIN_VALUE)return null;
+        if(contactAge<0)contactAge=age;
+        if(age-contactAge>600||!portalAt(bot.getPosition())&&!portalAt(bot.getPosition().up())&&!portalAt(bot.getPosition().down())){failed();return null;}
+        if(destination==null){status="destination dimension not loaded";return null;}
+        int source=bot.world.provider.getDimension();
+        if(requested==1||source==1){
+            BlockPos p=requested==1?destination.getSpawnCoordinate():destination.getSpawnPoint();
+            if(p==null)return null;
+            for(int dy:new int[]{0,1,2,-1,3,-2})for(int dx=-2;dx<=2;dx++)for(int dz=-2;dz<=2;dz++){
+                BlockPos q=p.add(dx,dy,dz);if(SurvivorTerrain.stand(destination,q))return q;
+            }
+            status="end arrival platform unavailable";return null;
+        }
+        if(exitOrigin==null){
+            double factor=bot.world.provider.getMovementFactor()/destination.provider.getMovementFactor();
+            exitOrigin=new BlockPos(bot.posX*factor,Math.max(1,Math.min(126,bot.posY)),bot.posZ*factor);
+        }
+        int size=33*33*33;
+        long until=System.nanoTime()+450_000L;
+        for(int i=0;i<160&&exitCursor<size&&System.nanoTime()<until;i++){
+            int k=exitCursor++;
+            int dx=k%33-16,dz=(k/33)%33-16,dy=(k/1089)-16;
+            BlockPos p=exitOrigin.add(dx,dy,dz);
+            if(!destination.isBlockLoaded(p)||destination.getBlockState(p).getBlock()!=Blocks.PORTAL||!SurvivorTerrain.stand(destination,p))continue;
+            for(var f:net.minecraft.util.EnumFacing.HORIZONTALS){
+                BlockPos q=p.offset(f);
+                if(destination.isBlockLoaded(q)&&destination.getBlockState(q).getBlock()!=Blocks.PORTAL&&SurvivorTerrain.stand(destination,q))return q;
+            }
+        }
+        if(exitCursor>=size)failed();else status="searching linked portal "+exitCursor+"/"+size;
+        return null;
+    }
+    void arrived(){desired=Integer.MIN_VALUE;requested=Integer.MIN_VALUE;status="arrived";}
+    void failed(){requested=Integer.MIN_VALUE;contactAge=-1;status="destination portal not loaded or unsafe";portal=null;origin=null;cursor=0;exitOrigin=null;}
 }
