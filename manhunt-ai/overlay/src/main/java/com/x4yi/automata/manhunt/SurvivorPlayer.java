@@ -744,7 +744,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
             escapeGoal=chooseEscape();nextEvade=age+20;
             if(escapeGoal!=null && !escapeGoal.equals(plannedGoal)) invalidateRoute();
         }
-        if(moveForward!=0 && Math.abs(posX-lastX)+Math.abs(posZ-lastZ)<.025) stuckTicks++; else stuckTicks=0;
+        if(moveForward!=0 && Math.abs(posX-lastX)+Math.abs(posZ-lastZ)<.025&&!isInWater()) stuckTicks++; else stuckTicks=0;
         lastX=posX;lastZ=posZ;
         if(stuckTicks>16) {if(step<path.length())markRouteFailure(path.getStep(step));routeResets++;navigation="stuck";if(action==SurvivorBrain.Action.PATROL)work.routeFailed(plannedGoal);invalidateRoute();stuckTicks=0;}
         if(action==SurvivorBrain.Action.PATROL&&jobGoal!=null&&getDistanceSqToCenter(jobGoal)>4){
@@ -929,14 +929,14 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         routeGate=null;
     }
     private boolean shortGapJump(BlockPos p,double dx,double dz,double distance){
-        if(!standable(p)||distance>2.6||getFoodStats().getFoodLevel()<=8)return false;
+        if(!standable(p)||distance>3.6||getFoodStats().getFoodLevel()<=8)return false;
         if(onGround){
             BlockPos here=getPosition();
             int x=p.getX()-here.getX(),z=p.getZ()-here.getZ(),dy=p.getY()-here.getY();
-            if(Math.abs(x)+Math.abs(z)>2||x!=0&&z!=0||dy>1||dy< -1)return false;
+            if(Math.abs(x)+Math.abs(z)>3||x!=0&&z!=0||dy>1||dy< -1)return false;
             if(!world.isBlockLoaded(here.up(2))||!CellClassifier.isPassable(world,here.up(2)))return false;
-            if(Math.abs(x)+Math.abs(z)==2){
-                BlockPos gap=here.add(Integer.signum(x),0,Integer.signum(z));
+            for(int n=1;n<Math.abs(x)+Math.abs(z);n++){
+                BlockPos gap=here.add(Integer.signum(x)*n,0,Integer.signum(z)*n);
                 for(int y=-1;y<=2;y++)if(SurvivorTerrain.hazardous(world,gap.up(y)))return false;
                 if(!CellClassifier.isPassable(world,gap)||!CellClassifier.isPassable(world,gap.up())||!CellClassifier.isPassable(world,gap.up(2)))return false;
             }
@@ -1062,6 +1062,20 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         if(interactionManager.processRightClickBlock(this,world,getHeldItemMainhand(),EnumHand.MAIN_HAND,support,EnumFacing.UP,.5f,1f,.5f)!=EnumActionResult.SUCCESS||world.isAirBlock(place))return false;
         routeBuilt++;SurvivorMemory.get((WorldServer)world).count(getUniqueID(),"placed");navigation="pillar placed";return true;
     }
+    private boolean swimRoute(BlockPos p){
+        if(!world.isBlockLoaded(p)||!world.isBlockLoaded(p.up())||SurvivorTerrain.hazardous(world,p)||SurvivorTerrain.hazardous(world,p.up())||isInLava())return false;
+        var material=world.getBlockState(p).getMaterial();
+        if(material!=net.minecraft.block.material.Material.WATER&&!standable(p))return false;
+        double dx=p.getX()+.5-posX,dz=p.getZ()+.5-posZ;
+        if(Math.hypot(dx,dz)>.2){
+            float yaw=(float)Math.toDegrees(Math.atan2(dz,dx))-90;
+            lookAt(p.getX()+.5,posY+getEyeHeight(),p.getZ()+.5);
+            if(Math.abs(MathHelper.wrapDegrees(yaw-rotationYaw))<30)moveForward=.85f;
+        }
+        if(isInWater()&&(getAir()<280||p.getY()+.3>posY||material!=net.minecraft.block.material.Material.WATER))handleJumpWater();
+        if(!isInWater()&&onGround&&p.getY()>posY+.3)jump();
+        navigation="swimming";return true;
+    }
     private void followPath() {
         while(step<path.length()){
             long packed=path.getStep(step);
@@ -1074,6 +1088,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
                 if(!routePillar(p)){markRouteFailure(packed);invalidateRoute();}return;
             }
             if(distance<.30&&Math.abs(dy)<.55){step++;continue;}
+            if(action==PathNodeAction.SWIM){if(!swimRoute(p)){markRouteFailure(packed);invalidateRoute();}return;}
             if(action==PathNodeAction.CLIMB){if(!climbRoute(p)){markRouteFailure(packed);routeResets++;invalidateRoute();}return;}
             if(action==PathNodeAction.BREAK_THROUGH||action==PathNodeAction.BRIDGE){
                 if(!world.isBlockLoaded(p)||dangerousHere()||distance>2.5||Math.abs(dy)>.7){markRouteFailure(packed);invalidateRoute();return;}

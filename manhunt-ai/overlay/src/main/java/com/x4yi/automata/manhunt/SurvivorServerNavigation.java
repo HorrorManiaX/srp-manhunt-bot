@@ -18,6 +18,8 @@ public final class SurvivorServerNavigation {
             &&!w.isHazard(x,y,z)&&!w.isHazard(x,y+1,z)&&!w.isHazard(x,y-1,z)
             &&!w.isWater(x,y,z)&&!w.isWater(x,y+1,z);
     }
+    private static boolean water(INavigationWorldView w,int x,int y,int z){return y>0&&y<254&&w.isWater(x,y,z)&&w.isPassable(x,y+1,z)&&!w.isHazard(x,y+1,z)&&!w.isHazard(x,y-1,z);}
+    private static boolean openAir(INavigationWorldView w,int x,int y,int z){return w.getCellType(x,y,z)==BlockCellType.AIR;}
     private static boolean stand(INavigationWorldView w,int x,int y,int z){
         return body(w,x,y,z)&&w.isSolidSupport(x,y-1,z);
     }
@@ -31,7 +33,11 @@ public final class SurvivorServerNavigation {
         int x=p.x(),y=p.y(),z=p.z();
         for(int[] d:CARDINAL){
             int nx=x+d[0],nz=z+d[1];
-            if(stand(w,nx,y,nz)||w.isLadder(nx,y,nz)&&body(w,nx,y,nz)){
+            if(water(w,nx,y,nz)&&!w.isWater(nx,y+1,nz)){
+                add(out,penalties,nx,y,nz,PathNodeAction.SWIM,4);
+            }else if(water(w,x,y,z)&&stand(w,nx,y+1,nz)){
+                add(out,penalties,nx,y+1,nz,PathNodeAction.SWIM,5);
+            }else if(stand(w,nx,y,nz)||w.isLadder(nx,y,nz)&&body(w,nx,y,nz)){
                 add(out,penalties,nx,y,nz,PathNodeAction.WALK,1+(w.isClosedDoor(nx,y,nz)?1.5:0));
             }else if(w.isPassable(x,y+2,z)&&stand(w,nx,y+1,nz)){
                 add(out,penalties,nx,y+1,nz,PathNodeAction.JUMP,1.5);
@@ -42,6 +48,20 @@ public final class SurvivorServerNavigation {
             }else if(settings.allowBreakThrough()&&w.isSolidSupport(nx,y-1,nz)&&breakable(w,nx,y,nz)&&breakable(w,nx,y+1,nz)
                 &&!w.isWater(nx,y,nz)&&!w.isWater(nx,y+1,nz)&&!w.isHazard(nx,y-1,nz)){
                 add(out,penalties,nx,y,nz,PathNodeAction.BREAK_THROUGH,18);
+            }
+        }
+        // Surface swimming and a submerged ascent, never a planned underwater tunnel.
+        if(water(w,x,y,z)&&water(w,x,y+1,z))add(out,penalties,x,y+1,z,PathNodeAction.SWIM,3);
+        if(settings.allowSprintJump()&&stand(w,x,y,z)&&openAir(w,x,y+2,z)){
+            for(int[] d:CARDINAL){
+                for(int length=1;length<=3;length++){
+                    int nx=x+d[0]*length,nz=z+d[1]*length;
+                    if(!openAir(w,nx,y,nz)||!openAir(w,nx,y+1,nz)||!openAir(w,nx,y+2,nz)||w.isHazard(nx,y-1,nz))break;
+                    if(w.isSolidSupport(nx,y-1,nz)){
+                        if(length>=2)add(out,penalties,nx,y,nz,PathNodeAction.SPRINT_JUMP,length+1.8);
+                        break;
+                    }
+                }
             }
         }
         if(settings.allowScaffolding()&&settings.availableScaffoldBlocks()>0&&w.getCellType(x,y,z)==BlockCellType.AIR&&w.isSolidSupport(x,y-1,z)&&body(w,x,y+1,z))add(out,penalties,x,y+1,z,PathNodeAction.PILLAR_UP,10);
