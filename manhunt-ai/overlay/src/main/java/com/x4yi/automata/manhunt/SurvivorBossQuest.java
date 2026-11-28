@@ -32,7 +32,10 @@ final class SurvivorBossQuest {
     String status(){return status;}
     int count(Item item,int meta){int n=0;for(int i=0;i<36;i++){ItemStack s=bot.inventory.getStackInSlot(i);if(!s.isEmpty()&&s.getItem()==item&&(meta<0||s.getMetadata()==meta))n+=s.getCount();}return n;}
     boolean hasEgg(){return count(EGG,-1)>0;}
-    boolean readyWither(){return count(Items.NETHER_STAR,-1)<3&&count(Items.SKULL,1)>=3&&count(SAND,-1)>=4;}
+    boolean specimen(){return bot.arenaSpecimen()||count(net.minecraftforge.fml.common.registry.ForgeRegistries.ITEMS.getValue(new ResourceLocation("overlast:final_specimen")),-1)>0;}
+    int starRequirement(){return (specimen()?0:2)+(count(Item.getItemFromBlock(Blocks.BEACON),-1)>0?0:1);}
+    boolean needsStar(){return count(Items.NETHER_STAR,-1)<starRequirement();}
+    boolean readyWither(){return needsStar()&&count(Items.SKULL,1)>=3&&count(SAND,-1)>=4;}
     boolean ritualActive(){return waitingWither||altar!=null;}
     boolean equipped(){return bot.getTotalArmorValue()>=12&&bot.hasLoadedGun()&&bot.getHealth()>=bot.getMaxHealth()*.85f&&bot.getFoodStats().getFoodLevel()>=16;}
     void save(NBTTagCompound n){
@@ -160,13 +163,14 @@ final class SurvivorBossQuest {
         BlockPos support=egg.down(),torch=egg.down(2);
         if(!bot.world.isBlockLoaded(support)||!bot.world.isBlockLoaded(torch))return null;
         if(bot.getDistanceSqToCenter(egg)>16)return approach(egg);
-        if(bot.world.getBlockState(support).getBlock()==Blocks.BEDROCK||!bot.world.isAirBlock(torch)&&bot.world.getBlockState(torch).getBlock()!=Blocks.TORCH){
+        if(bot.world.getBlockState(support).getBlock()==Blocks.BEDROCK||bot.world.getBlockState(torch).getBlock()==Blocks.BEDROCK){
             // Right clicking the vanilla egg relocates it naturally. Never set or give an egg ourselves.
             var trace=bot.world.rayTraceBlocks(bot.getPositionEyes(1F),new Vec3d(egg).add(.5,.5,.5),false,true,false);
             if(trace==null||!egg.equals(trace.getBlockPos()))return approach(egg);
             if(age>=nextRitual){nextRitual=age+40;bot.interactionManager.processRightClickBlock(bot,bot.world,bot.getHeldItemMainhand(),EnumHand.MAIN_HAND,egg,trace.sideHit,.5f,.5f,.5f);egg=null;eggCursor=0;}
             return bot.getPosition();
         }
+        if(!bot.world.isAirBlock(torch)&&bot.world.getBlockState(torch).getBlock()!=Blocks.TORCH){if(bot.mineEggSupport(torch)){status="clearing torch cavity";return bot.getPosition();}return approach(torch);}
         if(bot.world.getBlockState(torch).getBlock()!=Blocks.TORCH){
             if(count(Item.getItemFromBlock(Blocks.TORCH),-1)==0){status="need torch for dragon egg";return null;}
             if(bot.requestJourneyBlock(torch,new ResourceLocation("minecraft:torch")))status="placing torch below egg";
