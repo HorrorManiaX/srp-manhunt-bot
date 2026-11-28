@@ -46,6 +46,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
     private final SurvivorSchematic schematic;
     private final SurvivorOrders orders;
     private final SurvivorFlight flight;
+    private final SurvivorPearlRescue pearlRescue;
     private int buildMeta=-1;
     private net.minecraft.block.state.IBlockState buildState;
     private boolean backfillEnabled;
@@ -193,7 +194,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         this.furnace=new SurvivorFurnace(this);
         season=new SurvivorSeason(this);autoTurret=new SurvivorTurret(this);vehicles=new SurvivorVehicles(this);arena=new SurvivorArena(this);
         this.lavaTrap=new SurvivorLavaTrap(this);this.defenseStation=new SurvivorDefenseStation(this);
-        this.foodRecovery=new SurvivorFood(this);this.journey=new SurvivorJourney(this);this.bosses=new SurvivorBossQuest(this);this.schematic=new SurvivorSchematic(this);this.orders=new SurvivorOrders(this);this.flight=new SurvivorFlight(this);
+        this.foodRecovery=new SurvivorFood(this);this.journey=new SurvivorJourney(this);this.bosses=new SurvivorBossQuest(this);this.schematic=new SurvivorSchematic(this);this.orders=new SurvivorOrders(this);this.flight=new SurvivorFlight(this);this.pearlRescue=new SurvivorPearlRescue(this);
         // Forge mod packets bypass NetHandlerPlayServer.sendPacket and inspect channel().
         // An isolated channel without a Forge dispatcher makes those sends no-ops.
         this.connection = new NetHandlerPlayServer(server, new NetworkManager(EnumPacketDirection.SERVERBOUND) {
@@ -465,7 +466,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         var item=held.getItem();
         if(SurvivorWeapons.isGun(held)||SurvivorWeapons.isAmmo(held)||work.wantsIngredient(held)||SurvivorTreeCare.sapling(held)||orders.wantsFarmLoot(held)||SurvivorSeason.useful(held)||item==Items.COAL||item==Items.IRON_INGOT||item==Items.WHEAT||item==Items.WHEAT_SEEDS||item==Items.BEETROOT_SEEDS||item==Items.STICK||item==Items.FLINT||item==Items.FEATHER||item==Items.STRING||item==Items.EGG||item==Items.SHEARS)return true;
         if(item instanceof ItemFood)return safeFood(held);
-        if(item==Items.TOTEM_OF_UNDYING||item==Items.ELYTRA||item==Items.MILK_BUCKET||com.x4yi.automata.ai.EquipmentSelector.isHealingOrCureConsumable(held,true,true))return true;
+        if(humanRanged(held)||com.x4yi.automata.compat.SpartanWeaponryCompat.isBoltItem(held)||item==Items.ENDER_PEARL||item==Items.TOTEM_OF_UNDYING||item==Items.ELYTRA||item==Items.MILK_BUCKET||com.x4yi.automata.ai.EquipmentSelector.isHealingOrCureConsumable(held,true,true))return true;
         if(item instanceof net.minecraft.item.ItemSword||item instanceof net.minecraft.item.ItemTool||item instanceof net.minecraft.item.ItemArmor||item==Items.BOW||item==Items.ARROW||item==Items.BUCKET||item==Items.WATER_BUCKET)return true;
         if(item instanceof ItemBlock block){
             var b=block.getBlock();
@@ -815,6 +816,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         if (!isEntityAlive()) return;
         age++;
         if(waterClutch()){onUpdateEntity();return;}
+        if(pearlRescue.tryRescue(age,target)){invalidateRoute();SurvivorWeapons.cancelReload(this);navigation="ender pearl rescue";onUpdateEntity();return;}
         if(age%20==0)SurvivorMemory.get((WorldServer)world).count(getUniqueID(),"active_seconds");
         if(SurvivorWeapons.advanceReload(this,age)){
             if(target!=null&&getDistanceSq(target)<36){SurvivorWeapons.cancelReload(this);}
@@ -824,7 +826,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         planFortification();
         if(age%10==0&&!dangerousHere())closePassedGate();
         if(gunSlot>=0&&!SurvivorWeapons.isLoaded(inventory.getStackInSlot(gunSlot)))gunSlot=-1;
-        if(bowSlot>=0&&inventory.getStackInSlot(bowSlot).getItem()!=Items.BOW)bowSlot=-1;
+        if(bowSlot>=0&&!humanRanged(inventory.getStackInSlot(bowSlot)))bowSlot=-1;
         if(age>=nextInventoryScan) {
             nextInventoryScan=age+(target!=null?4:10);
             if(target==null&&!stressed&&age%100<10)equipHumanArmor();
@@ -1026,7 +1028,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
             foodSlot=equipInventorySlot(foodSlot); moveForward = 0;
             if (!isHandActive()) setActiveHand(EnumHand.MAIN_HAND);
         } else {
-            if(isHandActive()&&!(action==SurvivorBrain.Action.RANGED&&gunSlot<0&&getActiveItemStack().getItem()==Items.BOW)&&!(action==SurvivorBrain.Action.MELEE&&getActiveHand()==EnumHand.OFF_HAND&&(age<nextAttack||getCooledAttackStrength(0)<.9F)))cancelActiveUse();
+            if(isHandActive()&&!(action==SurvivorBrain.Action.RANGED&&gunSlot<0&&humanRanged(getActiveItemStack()))&&!(action==SurvivorBrain.Action.MELEE&&getActiveHand()==EnumHand.OFF_HAND&&(age<nextAttack||getCooledAttackStrength(0)<.9F)))cancelActiveUse();
             if (action==SurvivorBrain.Action.BUILD) placeRequestedBlock();
             if(action==SurvivorBrain.Action.SCAVENGE && loot!=null && getDistanceSq(loot)<1.44){int before=loot.getItem().getCount();loot.onCollideWithPlayer(this);if(loot.isDead||loot.getItem().getCount()<before)SurvivorMemory.get((WorldServer)world).count(getUniqueID(),"loot");else{failedLoot.put(loot.getEntityId(),age+200);while(failedLoot.size()>32)failedLoot.remove(failedLoot.keySet().iterator().next());}loot=null;}
             if(action==SurvivorBrain.Action.PATROL&&buildGoal==null&&!stressed){switch(taskArbiter.current()){case FOOD -> foodRecovery.act(age);case ORDER -> orders.act(age);case RESOURCE -> work.act();case INFRASTRUCTURE -> {if(lavaTrap.destination()!=null)lavaTrap.tick(age);}default -> {}}}
@@ -1035,18 +1037,31 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         onUpdateEntity();
     }
     void launchWings(){if(onGround)jump();}
+    private static boolean humanRanged(ItemStack s){
+        if(s.isEmpty())return false;
+        if(s.getItem()==Items.BOW)return true;
+        if(s.getItem().getRegistryName()==null||!"spartanweaponry".equals(s.getItem().getRegistryName().getNamespace()))return false;
+        return com.x4yi.automata.compat.SpartanWeaponryCompat.isCrossbow(s)||com.x4yi.automata.compat.SpartanWeaponryCompat.isThrowableWeapon(s)||com.x4yi.automata.compat.SpartanWeaponryCompat.isBoomerang(s);
+    }
     private int findBow(){
-        boolean arrows=false;int slot=-1;
+        boolean arrows=false,bolts=false;int slot=-1,alternate=-1;
         for(int i=0;i<36;i++){
             ItemStack s=inventory.getStackInSlot(i);if(s.isEmpty())continue;
             if(s.getItem()==Items.ARROW)arrows=true;
-            if(s.getItem()==Items.BOW&&s.getItemDamage()<s.getMaxDamage()-1)slot=i;
+            if(com.x4yi.automata.compat.SpartanWeaponryCompat.isBoltItem(s))bolts=true;
         }
-        return arrows?slot:-1;
+        for(int i=0;i<36;i++){
+            ItemStack s=inventory.getStackInSlot(i);if(!humanRanged(s)||!com.x4yi.automata.ai.EquipmentSelector.hasSafeDurability(s))continue;
+            if(s.getItem()==Items.BOW&&arrows)slot=i;
+            else if(com.x4yi.automata.compat.SpartanWeaponryCompat.isCrossbow(s)){
+                if(bolts||com.x4yi.automata.compat.SpartanWeaponryCompat.isCrossbowLoaded(s))alternate=i;
+            }else if(com.x4yi.automata.compat.SpartanWeaponryCompat.getRemainingThrowingAmmo(s)>0)alternate=i;
+        }
+        return slot>=0?slot:alternate;
     }
     private void cancelActiveUse(){
         if(!isHandActive())return;
-        if(getActiveItemStack().getItem()==Items.BOW)resetActiveHand();else stopActiveHand();
+        if(humanRanged(getActiveItemStack()))resetActiveHand();else stopActiveHand();
     }
     private boolean safeBowShot(EntityLivingBase enemy){
         if(enemy==null||!enemy.isEntityAlive()||!ManhuntCompat.isHostile(enemy)||!canEntityBeSeen(enemy))return false;
@@ -1063,6 +1078,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         double distance=Math.sqrt(getDistanceSq(enemy));
         if(distance<3||distance>24){cancelActiveUse();return;}
         bowSlot=equipInventorySlot(bowSlot);
+        if(getHeldItemMainhand().getItem()!=Items.BOW){driveSpartanRanged(enemy,distance);return;}
         float[] aim=SurvivorAutomataCombat.bowAim(this,enemy);
         rotationYaw+=MathHelper.clamp(MathHelper.wrapDegrees(aim[0]-rotationYaw),-25F,25F);
         rotationPitch+=MathHelper.clamp(aim[1]-rotationPitch,-20F,20F);rotationYawHead=rotationYaw;
@@ -1079,6 +1095,36 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         float desired=(float)Math.toDegrees(Math.atan2(dz,dx))-90;
         moveForward=Math.abs(MathHelper.wrapDegrees(desired-rotationYaw))<40?1:0;moveStrafing=0;setSprinting(getFoodStats().getFoodLevel()>6);
         navigation="Automata directional evasion";return true;
+    }
+    private int rangedStart=-1;
+    private void driveSpartanRanged(EntityLivingBase enemy,double distance){
+        ItemStack held=getHeldItemMainhand();
+        if(!humanRanged(held)||!safeBowShot(enemy)){cancelActiveUse();rangedStart=-1;return;}
+        boolean cross=com.x4yi.automata.compat.SpartanWeaponryCompat.isCrossbow(held);
+        boolean loaded=cross&&com.x4yi.automata.compat.SpartanWeaponryCompat.isCrossbowLoaded(held);
+        if(!cross&&distance>12){cancelActiveUse();rangedStart=-1;return;}
+        double speed=cross?com.x4yi.automata.compat.SpartanWeaponryCompat.getCrossbowBoltSpeed(held)*3:1.5;
+        float[] aim=com.x4yi.automata.ai.jobs.BallisticsSolver.solveProjectileAngles(getPositionEyes(1),enemy.getPositionVector().add(0,enemy.height*.55,0),new net.minecraft.util.math.Vec3d(enemy.motionX,enemy.motionY,enemy.motionZ),speed,.05);
+        rotationYaw+=MathHelper.clamp(MathHelper.wrapDegrees(aim[0]-rotationYaw),-25F,25F);
+        rotationPitch+=MathHelper.clamp(aim[1]-rotationPitch,-20F,20F);rotationYawHead=rotationYaw;
+        if(age<nextAttack)return;
+        boolean aimed=Math.abs(MathHelper.wrapDegrees(aim[0]-rotationYaw))<4&&Math.abs(aim[1]-rotationPitch)<4;
+        if(!isHandActive()){
+            if((!cross||loaded)&&(!aimed||!SurvivorAutomataCombat.clearArc(this,enemy,rotationYaw,rotationPitch,speed)))return;
+            rangedStart=age;
+            interactionManager.processRightClick(this,world,held,EnumHand.MAIN_HAND);
+            if(!isHandActive()){rangedStart=-1;nextAttack=age+20;}
+            return;
+        }
+        if(rangedStart<0)rangedStart=age;
+        int required=cross?(loaded?com.x4yi.automata.compat.SpartanWeaponryCompat.getCrossbowAimTicks(held):com.x4yi.automata.compat.SpartanWeaponryCompat.getCrossbowReloadTicks(held)):(int)Math.max(6,com.x4yi.automata.ai.jobs.WeaponCombatProfile.resolve(held).getRangedChargeTicks());
+        if(age-rangedStart<required)return;
+        if(cross&&!loaded){
+            // Use the item's own normal finish hook, as in Automata FakePlayerService.
+            resetActiveHand();ItemStack result=held.onItemUseFinish(world,this);setHeldItem(EnumHand.MAIN_HAND,result);
+        }else if(aimed&&SurvivorAutomataCombat.clearArc(this,enemy,rotationYaw,rotationPitch,speed))stopActiveHand();
+        else resetActiveHand();
+        rangedStart=-1;nextAttack=age+15;
     }
     private int nextConsumable,consumableUntil;
     private boolean emergencyConsumable(){

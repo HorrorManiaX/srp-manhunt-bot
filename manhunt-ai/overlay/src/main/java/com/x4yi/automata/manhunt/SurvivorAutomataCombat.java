@@ -42,10 +42,12 @@ final class SurvivorAutomataCombat {
         return BallisticsSolver.solveBowAngles(bot.getPositionEyes(1),enemy);
     }
     /** Trace the actual ballistic arc (rather than only the chord) before release. */
-    static boolean clearArc(SurvivorPlayer bot,EntityLivingBase target,float yaw,float pitch){
+    static boolean clearArc(SurvivorPlayer bot,EntityLivingBase target,float yaw,float pitch){return clearArc(bot,target,yaw,pitch,3);}
+    static boolean clearArc(SurvivorPlayer bot,EntityLivingBase target,float yaw,float pitch,double speed){
+        if(!Double.isFinite(speed)||speed<=0||speed>12)return false;
         Vec3d p=bot.getPositionEyes(1).add(0,-.1,0);
         double ry=Math.toRadians(yaw),rp=Math.toRadians(pitch);
-        Vec3d velocity=new Vec3d(-Math.sin(ry)*Math.cos(rp)*3,-Math.sin(rp)*3,Math.cos(ry)*Math.cos(rp)*3);
+        Vec3d velocity=new Vec3d(-Math.sin(ry)*Math.cos(rp)*speed,-Math.sin(rp)*speed,Math.cos(ry)*Math.cos(rp)*speed);
         var targetBox=target.getEntityBoundingBox().grow(.45);
         for(int tick=0;tick<20;tick++){
             Vec3d q=p.add(velocity);
