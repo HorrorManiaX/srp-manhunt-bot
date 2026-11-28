@@ -25,7 +25,8 @@ public final class SurvivorServerNavigation {
         double penalty=penalties==null?0:Math.max(0,penalties.get(PackedPos.pack(x,y,z)));
         out.add(new Edge(new Cell(x,y,z),action,cost+penalty));
     }
-    private static List<Edge> edges(INavigationWorldView w,Cell p,Long2FloatMap penalties){
+    private static boolean breakable(INavigationWorldView w,int x,int y,int z){return w.isPassable(x,y,z)||w.getCellType(x,y,z)==BlockCellType.SOLID;}
+    private static List<Edge> edges(INavigationWorldView w,Cell p,Long2FloatMap penalties,PathfindingSettings settings){
         List<Edge> out=new ArrayList<>(8);
         int x=p.x(),y=p.y(),z=p.z();
         for(int[] d:CARDINAL){
@@ -36,6 +37,11 @@ public final class SurvivorServerNavigation {
                 add(out,penalties,nx,y+1,nz,PathNodeAction.JUMP,1.5);
             }else if(body(w,nx,y,nz)&&stand(w,nx,y-1,nz)){
                 add(out,penalties,nx,y-1,nz,PathNodeAction.FALL,1.5);
+            }else if(settings.allowScaffolding()&&settings.availableScaffoldBlocks()>0&&body(w,nx,y,nz)&&w.getCellType(nx,y-1,nz)==BlockCellType.AIR){
+                add(out,penalties,nx,y,nz,PathNodeAction.BRIDGE,7);
+            }else if(settings.allowBreakThrough()&&w.isSolidSupport(nx,y-1,nz)&&breakable(w,nx,y,nz)&&breakable(w,nx,y+1,nz)
+                &&!w.isWater(nx,y,nz)&&!w.isWater(nx,y+1,nz)&&!w.isHazard(nx,y-1,nz)){
+                add(out,penalties,nx,y,nz,PathNodeAction.BREAK_THROUGH,18);
             }
         }
         if(w.isLadder(x,y,z)){
@@ -47,7 +53,7 @@ public final class SurvivorServerNavigation {
     public static PathResult find(INavigationWorldView w,int sx,int sy,int sz,int gx,int gy,int gz,
                                   PathfindingSettings settings,AtomicBoolean cancelled,Long2FloatMap penalties){
         long start=System.nanoTime();
-        Route route=SurvivorRouteSearch.find(p->edges(w,p,penalties),new Cell(sx,sy,sz),new Cell(gx,gy,gz),
+        Route route=SurvivorRouteSearch.find(p->edges(w,p,penalties,settings),new Cell(sx,sy,sz),new Cell(gx,gy,gz),
             Math.min(4096,settings.maxExpandedNodes()),Math.min(12_000_000L,settings.maxDurationNanos()),()->cancelled!=null&&cancelled.get());
         if(cancelled!=null&&cancelled.get())return PathResult.EMPTY;
         if(route.steps().isEmpty())return PathResult.EMPTY;
