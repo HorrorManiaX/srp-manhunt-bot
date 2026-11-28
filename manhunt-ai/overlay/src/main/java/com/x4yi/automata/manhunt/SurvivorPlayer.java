@@ -386,13 +386,42 @@ public final class SurvivorPlayer extends EntityPlayerMP {
             }
         }
     }
+    boolean wantsLoot(ItemStack stack){
+        if(stack.isEmpty())return false;
+        ItemStack held=stack;
+        var item=held.getItem();
+        if(SurvivorSeason.useful(held)||item==Items.COAL||item==Items.IRON_INGOT||item==Items.WHEAT||item==Items.WHEAT_SEEDS||item==Items.BEETROOT_SEEDS||item==Items.STICK||item==Items.FLINT||item==Items.FEATHER||item==Items.STRING)return true;
+        if(item instanceof ItemFood)return safeFood(held);
+        if(item instanceof net.minecraft.item.ItemSword||item instanceof net.minecraft.item.ItemTool||item instanceof net.minecraft.item.ItemArmor||item==Items.BOW||item==Items.ARROW||item==Items.BUCKET||item==Items.WATER_BUCKET)return true;
+        if(item instanceof ItemBlock block){
+            var b=block.getBlock();
+            if(b==net.minecraft.init.Blocks.LOG||b==net.minecraft.init.Blocks.LOG2||b==net.minecraft.init.Blocks.IRON_ORE||b==net.minecraft.init.Blocks.GOLD_ORE||b==net.minecraft.init.Blocks.HAY_BLOCK||b==net.minecraft.init.Blocks.CRAFTING_TABLE||b==net.minecraft.init.Blocks.FURNACE||b==net.minecraft.init.Blocks.TORCH)return true;
+            return safeBuildingBlock(block)&&constructionStock()<128;
+        }
+        return false;
+    }
+    private int lastClutch=-100;
+    private boolean waterClutch(){
+        if(onGround||motionY>-.45||fallDistance<3||world.provider.doesWaterVaporize()||age-lastClutch<10)return false;
+        int slot=-1;for(int i=0;i<36;i++)if(inventory.getStackInSlot(i).getItem()==Items.WATER_BUCKET){slot=i;break;}
+        if(slot<0)return false;
+        var eyes=getPositionEyes(1F);
+        var hit=world.rayTraceBlocks(eyes,eyes.add(0,-5,0),false,true,false);
+        if(hit==null||hit.sideHit!=EnumFacing.UP||!world.isBlockLoaded(hit.getBlockPos())||!world.isAirBlock(hit.getBlockPos().up()))return false;
+        BlockPos floor=hit.getBlockPos();
+        if(!SurvivorPermissions.allowed(this,floor.up(),true)||!SurvivorPermissions.interact(this,floor)||getDistanceSqToCenter(floor)>20)return false;
+        if(Math.abs(motionX)>.45||Math.abs(motionZ)>.45)return false;
+        cancelActiveUse();equipInventorySlot(slot);rotationPitch=90;lastClutch=age;
+        interactionManager.processRightClick(this,world,getHeldItemMainhand(),EnumHand.MAIN_HAND);
+        navigation="water bucket fall recovery";moveForward=0;moveStrafing=0;return true;
+    }
     private void scanLoot() {
         loot=null; double distance=144; int checked=0;
         for(net.minecraft.entity.item.EntityItem item:world.getEntitiesWithinAABB(net.minecraft.entity.item.EntityItem.class,getEntityBoundingBox().grow(12))) {
             if(++checked>48) break;
             if(item.isDead || item.getItem().isEmpty() || item.cannotPickup() || item.getOwner()!=null) continue;
             ItemStack stack=item.getItem();
-            if(!(stack.getItem() instanceof ItemFood || stack.getItem() instanceof net.minecraft.item.ItemSword || stack.getItem() instanceof ItemBlock || stack.getItem()==Items.COAL || stack.getItem()==Items.IRON_INGOT || stack.getItem() instanceof net.minecraft.item.ItemTool || stack.getItem() instanceof net.minecraft.item.ItemArmor || SurvivorSeason.useful(stack))) continue;
+            if(!wantsLoot(stack))continue;
             double d=getDistanceSq(item);
             if(d<distance && canEntityBeSeen(item)) {loot=item;distance=d;}
         }
@@ -631,6 +660,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
     public void drive() {
         if (!isEntityAlive()) return;
         age++;
+        if(waterClutch()){onUpdateEntity();return;}
         if(age%20==0)SurvivorMemory.get((WorldServer)world).count(getUniqueID(),"active_seconds");
         if(SurvivorWeapons.advanceReload(this,age)){
             if(target!=null&&getDistanceSq(target)<36){SurvivorWeapons.cancelReload(this);}

@@ -14,11 +14,12 @@ import net.minecraft.util.math.BlockPos;
 /** Local food recovery; hostile defense always preempts it. No attacks on owned or enclosed livestock. */
 final class SurvivorFood {
     private final SurvivorPlayer bot;
+    private final SurvivorFarm farm;
     private EntityAnimal quarry;
     private int nextScan,nextHit,expires;
-    SurvivorFood(SurvivorPlayer bot){this.bot=bot;}
-    void interrupt(){quarry=null;}
-    BlockPos destination(){return quarry==null?null:quarry.getPosition();}
+    SurvivorFood(SurvivorPlayer bot){this.bot=bot;farm=new SurvivorFarm(bot);}
+    void interrupt(){quarry=null;farm.interrupt();}
+    BlockPos destination(){return quarry==null?farm.destination():quarry.getPosition();}
     private int provisions(){
         int n=0;
         for(int i=0;i<36;i++){
@@ -44,7 +45,9 @@ final class SurvivorFood {
         return true;
     }
     void plan(int age,boolean stressed){
-        if(stressed||!bot.autonomousEnabled()||provisions()>=3){interrupt();return;}
+        if(stressed||!bot.autonomousEnabled()){interrupt();return;}
+        if(provisions()>=3){quarry=null;farm.interrupt();return;}
+        if(quarry==null){farm.plan(age,stressed);if(farm.destination()!=null)return;}
         if(quarry!=null&&(age>=expires||!quarry.isEntityAlive()||quarry.getPosition().distanceSq(bot.homePosition())>128*128)){interrupt();}
         if(quarry!=null||age<nextScan)return;
         nextScan=age+100;
@@ -69,7 +72,7 @@ final class SurvivorFood {
         if(quarry!=null)expires=age+200;
     }
     boolean act(int age){
-        if(quarry==null)return false;
+        if(quarry==null)return farm.act(age);
         if(!quarry.isEntityAlive()){interrupt();return false;}
         if(bot.getDistanceSq(quarry)>6.25||!bot.canEntityBeSeen(quarry))return false;
         if(!allowed(quarry)){interrupt();return false;}

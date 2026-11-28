@@ -58,7 +58,7 @@ final class SurvivorWork {
         c.fillWithLoot(bot);
         int movedTotal=0;
         for(int i=0;i<c.getSizeInventory();i++){
-            ItemStack source=c.getStackInSlot(i);if(source.isEmpty())continue;
+            ItemStack source=c.getStackInSlot(i);if(source.isEmpty()||!bot.wantsLoot(source))continue;
             ItemStack offer=source.copy();int before=offer.getCount();bot.inventory.addItemStackToInventory(offer);int moved=before-offer.getCount();
             if(moved>0){c.decrStackSize(i,moved);movedTotal+=moved;}
         }
@@ -246,7 +246,7 @@ final class SurvivorWork {
         if(salvage!=null){if(age>=deadline||!naturalChest(salvage)){reject(salvage);clear();}else return;}
         if(target!=null && (age>=deadline||!matches(target,task))){if(age>=deadline)reject(target);clear();}
         if(target!=null)return;
-        if(age<nextPlan)return;nextPlan=age+10;
+        if(age<nextPlan)return;nextPlan=age+(scanOrigin!=null?3:10);
         ItemStack journeyNeed=bot.journey().supplyNeed();
         if(!journeyNeed.isEmpty()&&acquire(journeyNeed))return;
         if(expedition!=null&&findResource())return;

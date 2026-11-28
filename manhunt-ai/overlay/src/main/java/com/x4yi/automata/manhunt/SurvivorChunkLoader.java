@@ -30,7 +30,7 @@ public final class SurvivorChunkLoader {
         Configuration cfg=new Configuration(new File(Loader.instance().getConfigDir(),"manhunt-ai.cfg"));cfg.load();
         enabled=cfg.getBoolean("keepNearbyChunks","navigation",true,"Keep a small bounded chunk window around active AI.");
         radius=cfg.getInt("chunkRadius","navigation",1,0,1,"0=one chunk; 1=3x3 chunks per agent.");
-        generate=cfg.getBoolean("generateNewChunks","navigation",false,"Allow one new chunk per second globally while not stressed. False loads existing terrain only.");
+        generate=cfg.getBoolean("generateNewChunks","navigation",true,"Allow one new chunk per second globally while not stressed. False loads existing terrain only.");
         portalGeneration=cfg.getBoolean("generatePortalDestination","navigation",true,"Generate a bounded destination chunk after genuine portal travel, like a normal player.");
         if(cfg.hasChanged())cfg.save();
     }
