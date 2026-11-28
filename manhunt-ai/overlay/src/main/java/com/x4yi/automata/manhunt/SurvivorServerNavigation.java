@@ -49,6 +49,11 @@ public final class SurvivorServerNavigation {
                 &&!w.isWater(nx,y,nz)&&!w.isWater(nx,y+1,nz)&&!w.isHazard(nx,y-1,nz)){
                 add(out,penalties,nx,y,nz,PathNodeAction.BREAK_THROUGH,18);
             }
+            if(settings.allowBreakThrough()&&y>5&&w.isSolidSupport(nx,y-2,nz)
+                &&breakable(w,nx,y-1,nz)&&breakable(w,nx,y,nz)&&breakable(w,nx,y+1,nz)
+                &&!w.isWater(nx,y-1,nz)&&!w.isWater(nx,y,nz)&&!w.isWater(nx,y+1,nz)
+                &&!w.isHazard(nx,y-1,nz)&&!w.isHazard(nx,y,nz)&&!w.isHazard(nx,y+1,nz)&&!w.isHazard(nx,y-2,nz))
+                add(out,penalties,nx,y-1,nz,PathNodeAction.DIG_DESCEND,24);
         }
         // Surface swimming and a submerged ascent, never a planned underwater tunnel.
         if(water(w,x,y,z)&&water(w,x,y+1,z))add(out,penalties,x,y+1,z,PathNodeAction.SWIM,3);

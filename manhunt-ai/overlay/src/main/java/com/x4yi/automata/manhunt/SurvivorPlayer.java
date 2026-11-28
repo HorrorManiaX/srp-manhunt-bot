@@ -138,6 +138,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
     private net.minecraft.entity.player.EntityPlayerMP humanCaller;
     private int humanHelpUntil;
     private boolean helpCombat;
+    boolean hasMiningToolForExpedition(){for(int i=0;i<36;i++){ItemStack s=inventory.getStackInSlot(i);if(!s.isEmpty()&&s.getItem() instanceof net.minecraft.item.ItemPickaxe&&s.getMaxDamage()-s.getItemDamage()>12)return true;}return false;}
     boolean hasLoadedGun(){return gunSlot>=0||bowSlot>=0;}
     int helpPriority(){
         if(dangerousHere()||getHealth()<getMaxHealth()*.4f)return 100;
@@ -738,7 +739,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         var action=SurvivorBrain.choose(new SurvivorBrain.Situation(getHealth(),getMaxHealth(),getFoodStats().needFood(),foodSlot>=0,
             target!=null,visible,hasLoadedGun(),findMelee()>=0,target==null?Double.MAX_VALUE:getDistanceSq(target),
             profile.preferredMinRangeSq(),profile.fleeWhenSwelling(),dangerousHere(),buildGoal!=null,loot!=null));
-        if(target==null&&action==SurvivorBrain.Action.PATROL){planBackfill();planDefenseRepair();}
+        if(target==null&&action==SurvivorBrain.Action.PATROL&&!journey.expeditionActive()&&!orders.active()&&!schematic.active()){planBackfill();planDefenseRepair();}
         assessCombat(visible);
         if(target!=null&&action!=SurvivorBrain.Action.EVADE){
             if(getPosition().distanceSq(home)>32*32&&!visible)action=SurvivorBrain.Action.RETREAT;
@@ -766,12 +767,12 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         if(assistance==null&&autonomousEnabled()&&target==null&&action==SurvivorBrain.Action.PATROL&&!stressed&&orders.active())assistance=orders.plan(age);
         if(assistance==null&&!orders.active()&&autonomousEnabled()&&target==null&&action==SurvivorBrain.Action.PATROL&&!stressed&&schematic.active())assistance=schematic.plan(age);
         if(assistance==null&&!orders.active()&&!schematic.active()&&autonomousEnabled()&&target==null&&action==SurvivorBrain.Action.PATROL&&!stressed)assistance=journey.plan(age);
-        if(action==SurvivorBrain.Action.PATROL&&assistance==null&&!orders.active()&&buildGoal==null&&!stressed&&autonomousEnabled()){
+        if(action==SurvivorBrain.Action.PATROL&&assistance==null&&!orders.active()&&!journey.expeditionActive()&&!schematic.active()&&buildGoal==null&&!stressed&&autonomousEnabled()){
             boolean handled=vehicleWork(age);
             if(!handled&&vehicles.destination()==null&&buildGoal==null&&(role()==SurvivorProgression.Role.ENGINEER||role()==SurvivorProgression.Role.GUARD))turretWork(age);
         }
-        BlockPos infrastructure=lavaTrap.destination()!=null?lavaTrap.destination():defenseStation.destination()!=null?defenseStation.destination():vehicles.destination()!=null?vehicles.destination():autoTurret.destination();
-        if(action==SurvivorBrain.Action.PATROL&&assistance==null&&!orders.active()&&buildGoal==null&&!stressed)defenseStation.tick(age);
+        BlockPos infrastructure=journey.expeditionActive()||schematic.active()?null:lavaTrap.destination()!=null?lavaTrap.destination():defenseStation.destination()!=null?defenseStation.destination():vehicles.destination()!=null?vehicles.destination():autoTurret.destination();
+        if(action==SurvivorBrain.Action.PATROL&&assistance==null&&!orders.active()&&!journey.expeditionActive()&&!schematic.active()&&buildGoal==null&&!stressed)defenseStation.tick(age);
         if(action==SurvivorBrain.Action.PATROL && assistance==null && !orders.active() && buildGoal==null&&!stressed&&furnace.active())furnace.tick(age);
         if(action==SurvivorBrain.Action.PATROL&&assistance==null&&!orders.active()&&infrastructure==null&&buildGoal==null&&!furnace.active())foodRecovery.plan(age,stressed);
         else foodRecovery.interrupt();
@@ -854,7 +855,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
             if(isHandActive()&&!(action==SurvivorBrain.Action.RANGED&&gunSlot<0&&getActiveItemStack().getItem()==Items.BOW)&&!(action==SurvivorBrain.Action.MELEE&&getActiveHand()==EnumHand.OFF_HAND&&(age<nextAttack||getCooledAttackStrength(0)<.9F)))cancelActiveUse();
             if (action==SurvivorBrain.Action.BUILD) placeRequestedBlock();
             if(action==SurvivorBrain.Action.SCAVENGE && loot!=null && getDistanceSq(loot)<1.44){int before=loot.getItem().getCount();loot.onCollideWithPlayer(this);if(loot.isDead||loot.getItem().getCount()<before)SurvivorMemory.get((WorldServer)world).count(getUniqueID(),"loot");if(loot.isDead)loot=null;}
-            if(action==SurvivorBrain.Action.PATROL&&assistance==null&&!orders.active()&&buildGoal==null&&!stressed){if(lavaTrap.destination()!=null)lavaTrap.tick(age);else if(infrastructure==null&&(!furnace.active()||furnace.destination()==null)){if(foodRecovery.destination()!=null)foodRecovery.act(age);else work.act();}}
+            if(action==SurvivorBrain.Action.PATROL&&assistance==null&&!orders.active()&&buildGoal==null&&!stressed){if(!journey.expeditionActive()&&!schematic.active()&&lavaTrap.destination()!=null)lavaTrap.tick(age);else if(infrastructure==null&&(!furnace.active()||furnace.destination()==null)){if(foodRecovery.destination()!=null)foodRecovery.act(age);else work.act();}}
         }
         onUpdateEntity();
     }
@@ -1139,6 +1140,16 @@ public final class SurvivorPlayer extends EntityPlayerMP {
                 if(!routePillar(p)){markRouteFailure(packed);invalidateRoute();}return;
             }
             if(distance<.30&&Math.abs(dy)<.55){step++;continue;}
+            if(action==PathNodeAction.DIG_DESCEND){
+                if(distance>2.3||Math.abs(dy)>1.6||dangerousHere()||!world.isBlockLoaded(p.down())||!CellClassifier.isSolidSupport(world,p.down())||SurvivorTerrain.hazardous(world,p.down())){markRouteFailure(packed);invalidateRoute();return;}
+                for(BlockPos q:new BlockPos[]{p.up(),p.up(2),p}){
+                    if(SurvivorTerrain.hazardous(world,q)||world.getBlockState(q).getMaterial()==net.minecraft.block.material.Material.WATER){markRouteFailure(packed);invalidateRoute();return;}
+                    if(!CellClassifier.isPassable(world,q)){
+                        if(!routeMine(q)){markRouteFailure(packed);invalidateRoute();}return;
+                    }
+                }
+                resetRouteDig();action=PathNodeAction.FALL;
+            }
             if(action==PathNodeAction.SWIM){if(!swimRoute(p)){markRouteFailure(packed);invalidateRoute();}return;}
             if(action==PathNodeAction.CLIMB){if(!climbRoute(p)){markRouteFailure(packed);routeResets++;invalidateRoute();}return;}
             if(action==PathNodeAction.BREAK_THROUGH||action==PathNodeAction.BRIDGE){

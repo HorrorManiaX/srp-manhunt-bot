@@ -41,7 +41,7 @@ patch('navigation/PathfindingSettings.java', [
     public static PathfindingSettings defaults(''')
 ])
 patch('navigation/BlockCellType.java', [('    private BlockCellType()', '    public static final byte LADDER = 8;\n\n    private BlockCellType()')])
-patch('navigation/PathNodeAction.java', [('    private PathNodeAction()', '    public static final byte CLIMB = 9;\n    public static final byte SWIM = 10;\n\n    private PathNodeAction()')])
+patch('navigation/PathNodeAction.java', [('    private PathNodeAction()', '    public static final byte CLIMB = 9;\n    public static final byte SWIM = 10;\n    public static final byte DIG_DESCEND = 11;\n\n    private PathNodeAction()')])
 patch('movement/CellClassifier.java', [
     ('    public static byte classify(World world, BlockPos pos, IBlockState state) {','    public static byte classify(World world, BlockPos pos, IBlockState state) {\n        if (state.getBlock() instanceof net.minecraft.block.BlockLadder) return BlockCellType.LADDER;'),
     ('return cell == BlockCellType.AIR || cell == BlockCellType.WATER;', 'return cell == BlockCellType.AIR || cell == BlockCellType.WATER || cell == BlockCellType.LADDER;')

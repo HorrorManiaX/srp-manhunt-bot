@@ -19,7 +19,8 @@ final class SurvivorStrongholdSearch {
     private SurvivorPortalPolicy.Estimate estimate;
     private EntityEnderEye eye;
     private double throwX,throwZ;
-    private int thrownAt,nextThrow,scanCursor,nextScan,nextHunt;
+    private int thrownAt,nextThrow,scanCursor,nextScan,nextHunt,descentCursor;
+    private BlockPos descent;
     private BlockPos scanOrigin,frame,waypoint;
     private String status="not started";
     SurvivorStrongholdSearch(SurvivorPlayer bot){this.bot=bot;}
@@ -122,6 +123,18 @@ final class SurvivorStrongholdSearch {
             double d=Math.hypot(bot.posX-estimate.x(),bot.posZ-estimate.z());
             status="stronghold estimate "+Math.round(estimate.x())+","+Math.round(estimate.z());
             if(d>12){if(waypoint==null||age>=nextHunt||bot.getDistanceSqToCenter(waypoint)<4){waypoint=walkToward(estimate.x(),estimate.z());nextHunt=age+100;}return waypoint;}
+            if(descent!=null&&age<nextHunt&&bot.getDistanceSqToCenter(descent)>2)return descent;
+            if(bot.getPosition().getY()>18&&bot.hasMiningToolForExpedition()){
+                BlockPos here=bot.getPosition();descent=null;
+                // Search bounded, loaded stairs targets; the route executor must mine each step normally.
+                for(int i=0;i<8;i++){
+                    EnumFacing f=EnumFacing.HORIZONTALS[Math.floorMod(descentCursor++,4)];
+                    BlockPos p=here.offset(f,3).down(3);
+                    if(!bot.world.isBlockLoaded(p)||!bot.world.isBlockLoaded(p.down())||!com.x4yi.automata.movement.CellClassifier.isSolidSupport(bot.world,p.down())||!SurvivorPermissions.allowed(bot,p,false))continue;
+                    if(SurvivorTerrain.hazardous(bot.world,p)||SurvivorTerrain.hazardous(bot.world,p.up())||SurvivorTerrain.hazardous(bot.world,p.down()))continue;
+                    descent=p;nextHunt=age+300;status="descending toward stronghold";return p;
+                }
+            }
             status="surveying loaded depths around estimated stronghold";return bot.getPosition();
         }
         if(needsEyes()){

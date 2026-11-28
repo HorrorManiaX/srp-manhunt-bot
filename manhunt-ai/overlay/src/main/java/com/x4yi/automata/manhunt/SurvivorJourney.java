@@ -29,6 +29,7 @@ final class SurvivorJourney {
     }
     String status(){return status+(constructPortal?" | "+construction.status():"")+(desired==1?" | "+stronghold.status():"");}
     int desired(){return desired;}
+    boolean expeditionActive(){return desired!=Integer.MIN_VALUE||bot.world.provider.getDimension()!=0||bot.bosses().ritualActive();}
     void restore(int dim){desired=dim;}
     void save(net.minecraft.nbt.NBTTagCompound n){n.setInteger("journey",desired);n.setInteger("journeyDim",bot.world.provider.getDimension());n.setBoolean("constructPortal",constructPortal);if(portal!=null)n.setLong("journeyPortal",portal.toLong());if(overworldHome!=null)n.setLong("journeyHome",overworldHome.toLong());construction.save(n);stronghold.save(n);}
     void load(net.minecraft.nbt.NBTTagCompound n){if(n.hasKey("journey"))desired=n.getInteger("journey");if(n.hasKey("journeyHome"))overworldHome=BlockPos.fromLong(n.getLong("journeyHome"));if(n.getInteger("journeyDim")==bot.world.provider.getDimension()){constructPortal=n.getBoolean("constructPortal");if(n.hasKey("journeyPortal"))portal=BlockPos.fromLong(n.getLong("journeyPortal"));construction.load(n);stronghold.load(n);}}

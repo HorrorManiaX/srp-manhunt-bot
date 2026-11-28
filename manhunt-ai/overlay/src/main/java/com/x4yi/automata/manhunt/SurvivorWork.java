@@ -276,7 +276,7 @@ final class SurvivorWork {
         if(!journeyNeed.isEmpty()&&acquire(journeyNeed))return;
         if(expedition!=null&&findResource())return;
         if(world().provider.getDimension()==-1&&count(Item.getItemFromBlock(Blocks.SOUL_SAND))<4){if(mineOre(Blocks.SOUL_SAND))return;}
-        if(bot.seasonWork(age))return;
+        if(!bot.journey().expeditionActive()&&bot.seasonWork(age))return;
         if(age>=nextEquipment){
             nextEquipment=age+100;
             if(SurvivorEquipment.improve(bot)){memory().count(bot.getUniqueID(),"crafted");return;}
@@ -286,7 +286,7 @@ final class SurvivorWork {
             defenseDeficit=SurvivorDefense.neededBlocks(bot.missingWallBlocks(),bot.constructionStock());
         }
         if(technology.active()&&age>=nextTech){nextTech=age+40;if(technology.step(SurvivorCrafting.nearbyBench(bot))){memory().count(bot.getUniqueID(),"crafted");return;}if(acquire(technology.missingResource()))return;}
-        if(defenseDeficit>0 && has(Items.STONE_PICKAXE,Items.IRON_PICKAXE,Items.DIAMOND_PICKAXE)&&count(Item.getItemFromBlock(Blocks.COBBLESTONE))<Math.min(32,defenseDeficit+4)){
+        if(!bot.journey().expeditionActive()&&!bot.schematic().active()&&defenseDeficit>0 && has(Items.STONE_PICKAXE,Items.IRON_PICKAXE,Items.DIAMOND_PICKAXE)&&count(Item.getItemFromBlock(Blocks.COBBLESTONE))<Math.min(32,defenseDeficit+4)){
             if(task!=SurvivorProgression.Task.STONE||requestedOre!=null){clear();requestedOre=null;task=SurvivorProgression.Task.STONE;}
             if(findResource())return;
             defenseDeficit=0;scanCursor=0;
