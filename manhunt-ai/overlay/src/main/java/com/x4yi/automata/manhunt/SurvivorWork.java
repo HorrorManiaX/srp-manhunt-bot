@@ -24,6 +24,7 @@ final class SurvivorWork {
     private int nextTech,nextDefenseMaterials,nextEquipment,nextSeasonResource,nextCatalogue;
     private final SurvivorTechnology catalogueCraft;
     private final SurvivorGatherTask gather;
+    private final SurvivorTreeCare tree;
     private ItemStack collectGoal=ItemStack.EMPTY;
     private int catalogueSource;
     private String acquisition="idle";
@@ -86,7 +87,7 @@ final class SurvivorWork {
     private void reject(BlockPos p){if(p==null)return;failedTargets.put(p.toImmutable(),age+2400);while(failedTargets.size()>64)failedTargets.remove(failedTargets.keySet().iterator().next());}
     private boolean rejected(BlockPos p){return failedTargets.getOrDefault(p,0)>age;}
     private SurvivorProgression.Task task=SurvivorProgression.Task.IDLE;
-    SurvivorWork(SurvivorPlayer bot,BlockPos home) {this.bot=bot;this.home=home;role=SurvivorProgression.role(bot.getUniqueID().hashCode());technology=new SurvivorTechnology(bot);catalogueCraft=new SurvivorTechnology(bot);gather=new SurvivorGatherTask(bot);}
+    SurvivorWork(SurvivorPlayer bot,BlockPos home) {this.bot=bot;this.home=home;role=SurvivorProgression.role(bot.getUniqueID().hashCode());technology=new SurvivorTechnology(bot);catalogueCraft=new SurvivorTechnology(bot);gather=new SurvivorGatherTask(bot);tree=new SurvivorTreeCare(bot);}
     String status(){return role.name()+"/"+(enabled?task.name():"DISABLED")+"/industry="+industry+(technology.active()?" goal="+technology.status():"");}
     boolean goal(net.minecraft.util.ResourceLocation id){return technology.setGoal(id);}
     boolean collect(net.minecraft.util.ResourceLocation id,int meta,int count){
@@ -226,6 +227,9 @@ final class SurvivorWork {
     }
     private boolean findResource(){
         if(target!=null)return true;
+        if(task==SurvivorProgression.Task.WOOD||requestedOre==Blocks.LOG||requestedOre==Blocks.LOG2){
+            for(int i=0;i<8;i++){BlockPos p=tree.nextLog();if(p==null)break;if(selectResource(p))return true;}
+        }
         if(requestedOre!=veinBlock||requestedMeta!=veinMeta){vein.clear();veinBlock=requestedOre;veinMeta=requestedMeta;}
         for(int i=0;i<8&&!vein.isEmpty();i++){
             long key=vein.poll();BlockPos p=BlockPos.fromLong(key);
@@ -501,6 +505,7 @@ final class SurvivorWork {
     boolean act(){
         if(!enabled)return false;
         if(gather.act(age))return true;
+        if(target==null&&age%20==0&&tree.replant())return true;
         if(salvage!=null)return salvageChest();
         if(target==null)return false;
         if(!matches(target,task)||!SurvivorPermissions.allowed(bot,target,false)||!reserve(target)){reject(target);clear();return false;}
@@ -512,10 +517,12 @@ final class SurvivorWork {
         if(miningState!=null&&!miningState.equals(state))resetMining();
         boolean newMining=miningState==null;
         miningState=state;
-        int best=-1;float speed=1;
+        int best=-1;float speed=com.x4yi.automata.ai.EquipmentSelector.scoreToolForBlock(ItemStack.EMPTY,world(),target,state);
         for(int i=0;i<36;i++){
             ItemStack s=bot.inventory.getStackInSlot(i);
-            if(!s.isEmpty()&&s.getDestroySpeed(state)>speed){speed=s.getDestroySpeed(state);best=i;}
+            if(s.isEmpty()||!com.x4yi.automata.ai.EquipmentSelector.hasSafeDurability(s))continue;
+            float value=com.x4yi.automata.ai.EquipmentSelector.scoreToolForBlock(s,world(),target,state);
+            if(value>speed){speed=value;best=i;}
         }
         if(best>=0)bot.equipInventorySlot(best);
         if(!state.getBlock().canHarvestBlock(world(),target,bot)){BlockPos p=target;reject(p);clear();searchStatus="tool cannot harvest "+p;return false;}
@@ -531,10 +538,10 @@ final class SurvivorWork {
         if(delta<=0||!Float.isFinite(delta)){reject(target);clear();return false;}
         progress=Math.min(1,progress+delta);
         if(progress>=1){
-            BlockPos p=target;resetMining();
+            BlockPos p=target;boolean natural=tree.natural(p,state);resetMining();
             boolean harvested=bot.interactionManager.tryHarvestBlock(p);
             if(harvested){
-                memory().count(bot.getUniqueID(),"mined");
+                memory().count(bot.getUniqueID(),"mined");tree.harvested(p,state,natural);
                 if(requestedOre!=null&&com.x4yi.automata.ai.jobs.ModdedOreCatalog.isOreBlock(world(),p,state)){
                     veinBlock=requestedOre;veinMeta=requestedMeta;
                     for(EnumFacing f:EnumFacing.values()){

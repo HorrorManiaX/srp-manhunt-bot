@@ -445,7 +445,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
             double[] dodge=SurvivorAutomataCombat.dodge(this,e);
             if(dodge!=null){directedDodge=dodge;dodgeUntil=age+8;explosionAlert(e.getPosition());return;}
             var id=net.minecraft.entity.EntityList.getKey(e);
-            if(SrpTacticalClassifier.isSrpAreaHazardId(id) || SrpTacticalClassifier.isSrpExplosiveId(id)) {
+            if(com.x4yi.automata.ai.ExplosiveHazardDetector.isExplosiveHazard(e)||com.x4yi.automata.ai.ExplosiveHazardDetector.isStaticAreaHazard(e)||SrpTacticalClassifier.isSrpAreaHazardId(id) || SrpTacticalClassifier.isSrpExplosiveId(id)) {
                 if(getDistanceSq(e)<36 && canEntityBeSeen(e)) {if(age>=explosionUntil||lastThreat==null||lastThreat.distanceSq(e.getPosition())>9)explosionAlert(e.getPosition());return;}
             } else if(SurvivorAutomataCombat.projectile(e,this)) {
                 double dx=posX-e.posX,dy=posY+.8-e.posY,dz=posZ-e.posZ;
@@ -462,7 +462,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         if(stack.isEmpty())return false;
         ItemStack held=stack;
         var item=held.getItem();
-        if(SurvivorWeapons.isGun(held)||SurvivorWeapons.isAmmo(held)||work.wantsIngredient(held)||orders.wantsFarmLoot(held)||SurvivorSeason.useful(held)||item==Items.COAL||item==Items.IRON_INGOT||item==Items.WHEAT||item==Items.WHEAT_SEEDS||item==Items.BEETROOT_SEEDS||item==Items.STICK||item==Items.FLINT||item==Items.FEATHER||item==Items.STRING||item==Items.EGG||item==Items.SHEARS)return true;
+        if(SurvivorWeapons.isGun(held)||SurvivorWeapons.isAmmo(held)||work.wantsIngredient(held)||SurvivorTreeCare.sapling(held)||orders.wantsFarmLoot(held)||SurvivorSeason.useful(held)||item==Items.COAL||item==Items.IRON_INGOT||item==Items.WHEAT||item==Items.WHEAT_SEEDS||item==Items.BEETROOT_SEEDS||item==Items.STICK||item==Items.FLINT||item==Items.FEATHER||item==Items.STRING||item==Items.EGG||item==Items.SHEARS)return true;
         if(item instanceof ItemFood)return safeFood(held);
         if(item instanceof net.minecraft.item.ItemSword||item instanceof net.minecraft.item.ItemTool||item instanceof net.minecraft.item.ItemArmor||item==Items.BOW||item==Items.ARROW||item==Items.BUCKET||item==Items.WATER_BUCKET)return true;
         if(item instanceof ItemBlock block){
@@ -732,6 +732,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         }
         return best;
     }
+    private int lowDamageStreak,secondaryUntil,sTapUntil,trackedHit=-1;
     private int findMelee() {
         int best=-1;float score=-1;
         for(int i=0;i<36;i++){
@@ -744,7 +745,9 @@ public final class SurvivorPlayer extends EntityPlayerMP {
             for(var modifier:s.getAttributeModifiers(net.minecraft.inventory.EntityEquipmentSlot.MAINHAND).get(net.minecraft.entity.SharedMonsterAttributes.ATTACK_DAMAGE.getName()))
                 if(modifier.getOperation()==0)damage+=modifier.getAmount();
             if(damage<=1||!Double.isFinite(damage))continue;
-            float v=(float)damage+net.minecraft.enchantment.EnchantmentHelper.getEnchantmentLevel(net.minecraft.init.Enchantments.SHARPNESS,s)*.5f;
+            if(!com.x4yi.automata.ai.EquipmentSelector.hasSafeDurability(s))continue;
+            float v=(float)com.x4yi.automata.ai.EquipmentSelector.scoreMeleeWeapon(s)+net.minecraft.enchantment.EnchantmentHelper.getEnchantmentLevel(net.minecraft.init.Enchantments.SHARPNESS,s)*.5f;
+            if(age<secondaryUntil&&s.getItem()==getHeldItemMainhand().getItem())v*=.25f;
             var style=com.x4yi.automata.ai.jobs.WeaponCombatProfile.resolve(s);
             if(style.getRole()!=com.x4yi.automata.ai.jobs.WeaponCombatProfile.CombatRole.MELEE)continue;
             if(target!=null&&style.prefersCrits()&&target.getTotalArmorValue()>=8)v*=1.12f;
@@ -825,6 +828,8 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         }
         if(age>=nextHazardScan) {nextHazardScan=age+(stressed?12:target!=null?3:8);scanHazards();}
         if(age<dodgeUntil&&directedDodge!=null&&onGround&&directedEvasion()){onUpdateEntity();return;}
+        if(emergencyConsumable()){onUpdateEntity();return;}
+        if(isInWater()&&getAir()<80){cancelActiveUse();invalidateRoute();handleJumpWater();moveForward=0;moveStrafing=0;navigation="surface for air";onUpdateEntity();return;}
         if(target==null&&!stressed&&age%100==0&&autonomousEnabled())freeInventorySlot();
         if(target==null && !stressed && age>=nextLootScan) {nextLootScan=age+40;scanLoot();}
         if(loot!=null && (loot.isDead || loot.cannotPickup() || !canAcceptLoot(loot.getItem()) || getDistanceSq(loot)>144)) loot=null;
@@ -1000,8 +1005,11 @@ public final class SurvivorPlayer extends EntityPlayerMP {
             boolean rapid=meleeProfile.getStyle()==com.x4yi.automata.ai.jobs.WeaponCombatProfile.WeaponCombatStyle.RAPID_BRAWLER;
             if (melee >= 0 && age >= nextAttack && getCooledAttackStrength(0) >= .90F && (rapid||target.hurtResistantTime<=target.maxHurtResistantTime/2) && canEntityBeSeen(target) && getDistanceSq(target)<=8 && ManhuntCompat.isHostile(target)) {
                 nextAttack = age + 5 + rand.nextInt(3);
+                float before=target.getHealth();double expected=Math.max(1,com.x4yi.automata.ai.EquipmentSelector.getAttackDamage(getHeldItemMainhand())*.2);
                 setSprinting(false);attackTargetEntityWithCurrentItem(target);
-                swingArm(EnumHand.MAIN_HAND);
+                swingArm(EnumHand.MAIN_HAND);sTapUntil=age+3;
+                if(trackedHit!=target.getEntityId()){trackedHit=target.getEntityId();lowDamageStreak=0;}
+                if(before-target.getHealth()<expected){if(++lowDamageStreak>=2){secondaryUntil=age+120;lowDamageStreak=0;}}else lowDamageStreak=0;
             } else if(getHeldItemOffhand().getItem()==Items.SHIELD && !isHandActive() && (age<nextAttack||getCooledAttackStrength(0)<.9F)) setActiveHand(EnumHand.OFF_HAND);
             combatFootwork(target,false);
         } else { followPath(); if(!retreat&&action==SurvivorBrain.Action.PATROL&&moveForward==0&&step>=path.length()&&jobGoal!=null&&!orders.exactNavigation(jobGoal))walkLocal(jobGoal); if(retreat && moveForward==0)escapeStep(); if(retreat && moveForward>0 && getFoodStats().getFoodLevel()>6) setSprinting(true); }
@@ -1062,6 +1070,34 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         moveForward=Math.abs(MathHelper.wrapDegrees(desired-rotationYaw))<40?1:0;moveStrafing=0;setSprinting(getFoodStats().getFoodLevel()>6);
         navigation="Automata directional evasion";return true;
     }
+    private int nextConsumable,consumableUntil;
+    private boolean emergencyConsumable(){
+        boolean unsafe=dangerousHere()||target!=null&&target.isEntityAlive()&&getDistanceSq(target)<64;
+        if(consumableUntil>0){
+            if(unsafe||age>=consumableUntil){if(isHandActive())resetActiveHand();consumableUntil=0;return false;}
+            if(!isHandActive()){consumableUntil=0;return false;}
+            moveForward=0;moveStrafing=0;setSprinting(false);return true;
+        }
+        if(unsafe||age<nextConsumable||stressed)return false;
+        nextConsumable=age+40;
+        boolean heal=getHealth()<getMaxHealth()*.65f&&!isPotionActive(net.minecraft.init.MobEffects.REGENERATION);
+        boolean cure=false;for(var effect:getActivePotionEffects())if(effect.getPotion().isBadEffect()&&effect.getDuration()>60){cure=true;break;}
+        if(!heal&&!cure)return false;
+        for(int i=0;i<36;i++){
+            ItemStack s=inventory.getStackInSlot(i);
+            if(s.isEmpty()||!com.x4yi.automata.ai.EquipmentSelector.isHealingOrCureConsumable(s,heal,cure))continue;
+            boolean valid=s.getItem()==Items.MILK_BUCKET&&cure;
+            if(heal&&s.getItem()==Items.POTIONITEM){
+                var effects=net.minecraft.potion.PotionUtils.getEffectsFromStack(s);
+                valid=effects.stream().anyMatch(e->e.getPotion()==net.minecraft.init.MobEffects.INSTANT_HEALTH||e.getPotion()==net.minecraft.init.MobEffects.REGENERATION)&&effects.stream().noneMatch(e->e.getPotion().isBadEffect());
+            }
+            if(!valid)continue;
+            if(isHandActive())resetActiveHand();invalidateRoute();SurvivorWeapons.cancelReload(this);
+            equipInventorySlot(i);setActiveHand(EnumHand.MAIN_HAND);consumableUntil=age+getHeldItemMainhand().getMaxItemUseDuration()+5;
+            moveForward=0;moveStrafing=0;setSprinting(false);navigation="healing or curing";return true;
+        }
+        return false;
+    }
     private boolean safeFootstep(double dx,double dz){
         BlockPos p=new BlockPos(posX+dx,posY,posZ+dz);
         return SurvivorTerrain.safeStep(world,posX,posY,posZ,dx,dz);
@@ -1080,6 +1116,15 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         double d=getDistanceSq(enemy);
         if(age>=nextStrafe||age-lastDamageTick==1){strafeSide=rand.nextBoolean()?1:-1;nextStrafe=age+6+rand.nextInt(9);}
         double yaw=Math.toRadians(rotationYaw),fx=-Math.sin(yaw),fz=Math.cos(yaw),sx=Math.cos(yaw)*strafeSide,sz=Math.sin(yaw)*strafeSide;
+        if(!ranged){
+            var box=enemy.getEntityBoundingBox();
+            double hitbox=com.x4yi.automata.ai.jobs.CombatJobSupport.computeDistanceSqToHitbox(posX,posY+getEyeHeight(),posZ,box.minX,box.minY,box.minZ,box.maxX,box.maxY,box.maxZ);
+            boolean ready=getCooledAttackStrength(0)>=.9f;
+            float[] input=com.x4yi.automata.ai.jobs.CombatJobSupport.computeMeleeSpacingInput(hitbox,ready,enemy.hurtResistantTime>enemy.maxHurtResistantTime/2,age<sTapUntil,false,strafeSide);
+            double forward=input[0],side=input[1];
+            if(safeFootstep(fx*forward*.9+Math.cos(yaw)*side*.9,fz*forward*.9+Math.sin(yaw)*side*.9)){moveForward=input[0];moveStrafing=input[1];return;}
+            if(safeFootstep(fx*forward*.9,fz*forward*.9))moveForward=input[0];
+        }
         if((ranged&&d<64)||(!ranged&&age-lastDamageTick<5)){
             if(safeFootstep(-fx*.9,-fz*.9))moveForward=-.7f;
         }
@@ -1237,8 +1282,8 @@ public final class SurvivorPlayer extends EntityPlayerMP {
             var event=net.minecraftforge.common.ForgeHooks.onLeftClickBlock(this,p,hit.sideHit,hit.hitVec);
             if(event.isCanceled()||event.getUseBlock()==net.minecraftforge.fml.common.eventhandler.Event.Result.DENY||event.getUseItem()==net.minecraftforge.fml.common.eventhandler.Event.Result.DENY){resetRouteDig();return false;}
         }
-        int best=-1;float speed=1;
-        for(int i=0;i<36;i++){ItemStack stack=inventory.getStackInSlot(i);if(!stack.isEmpty()&&stack.getDestroySpeed(state)>speed){best=i;speed=stack.getDestroySpeed(state);}}
+        int best=-1;float speed=com.x4yi.automata.ai.EquipmentSelector.scoreToolForBlock(ItemStack.EMPTY,(WorldServer)world,p,state);
+        for(int i=0;i<36;i++){ItemStack stack=inventory.getStackInSlot(i);if(stack.isEmpty()||!com.x4yi.automata.ai.EquipmentSelector.hasSafeDurability(stack))continue;float value=com.x4yi.automata.ai.EquipmentSelector.scoreToolForBlock(stack,(WorldServer)world,p,state);if(value>speed){best=i;speed=value;}}
         if(best>=0)equipInventorySlot(best);
         if(!block.canHarvestBlock(world,p,this))return false;
         faceBlock(p);moveForward=0;moveStrafing=0;
