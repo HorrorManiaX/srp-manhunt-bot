@@ -1,0 +1,87 @@
+/*
+ * This file is part of Baritone.
+ *
+ * Baritone is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Lesser General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * Baritone is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public License
+ * along with Baritone.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+package com.x4yi.automata.manhunt;
+
+import java.util.*;
+import java.util.function.BooleanSupplier;
+
+/**
+ * Server-independent adaptation of the Baritone v1.2.19 AStarPathFinder
+ * and GoalXZ search/heuristic. Adapted for the Manhunt server snapshot.
+ * No client singleton, input bindings or Minecraft classes.
+ * Modified for Forge 1.12.2: immutable positions, bounded search, safe partial paths.
+ */
+public final class SurvivorRouteSearch {
+    public record Cell(int x,int y,int z){}
+    public record Edge(Cell to,byte action,double cost){}
+    public record Route(List<Edge> steps,boolean complete,int expanded){}
+    public interface Graph { List<Edge> edges(Cell from); }
+    private record Node(Cell cell,Node parent,Edge edge,double cost,double priority){}
+    private static final double[] COEFFICIENTS={1.5,2,2.5,3,4,5,10};
+    private SurvivorRouteSearch(){}
+    // Adapted from Baritone GoalXZ.calculate, normalized to cardinal move cost = 1.
+    public static double horizontal(double xDiff,double zDiff){
+        double x=Math.abs(xDiff),z=Math.abs(zDiff);
+        double straight,diagonal;
+        if(x<z){straight=z-x;diagonal=x;}else{straight=x-z;diagonal=z;}
+        return diagonal*Math.sqrt(2)+straight;
+    }
+    private static double heuristic(Cell a,Cell b){return Math.max(horizontal(a.x-b.x,a.z-b.z),Math.abs(a.y-b.y));}
+    public static Route find(Graph graph,Cell start,Cell goal,int limit,long nanos,BooleanSupplier cancelled){
+        long began=System.nanoTime();
+        PriorityQueue<Node> open=new PriorityQueue<>(Comparator.comparingDouble(Node::priority));
+        Map<Cell,Double> bestCost=new HashMap<>();
+        double initial=heuristic(start,goal);
+        Node root=new Node(start,null,null,0,initial),closest=root;
+        Node[] partial=new Node[COEFFICIENTS.length];double[] partialScores=new double[partial.length];
+        Arrays.fill(partial,root);Arrays.fill(partialScores,initial);
+        open.add(root);bestCost.put(start,0d);
+        int expanded=0;
+        while(!open.isEmpty()&&expanded<limit){
+            if(cancelled.getAsBoolean())return new Route(List.of(),false,expanded);
+            if(expanded>0&&System.nanoTime()-began>=nanos)break;
+            Node current=open.poll();
+            if(current.cost>bestCost.getOrDefault(current.cell,Double.POSITIVE_INFINITY))continue;
+            expanded++;
+            if(current.cell.equals(goal))return route(current,true,expanded);
+            double h=heuristic(current.cell,goal);
+            if(h<heuristic(closest.cell,goal))closest=current;
+            for(int i=0;i<partial.length;i++){
+                double score=h+current.cost/COEFFICIENTS[i];
+                if(score<partialScores[i]){partialScores[i]=score;partial[i]=current;}
+            }
+            for(Edge edge:graph.edges(current.cell)){
+                if(edge==null||edge.cost<=0||!Double.isFinite(edge.cost))continue;
+                double cost=current.cost+edge.cost;
+                if(cost>=bestCost.getOrDefault(edge.to,Double.POSITIVE_INFINITY))continue;
+                bestCost.put(edge.to,cost);
+                open.add(new Node(edge.to,current,edge,cost,cost+heuristic(edge.to,goal)));
+            }
+        }
+        if(cancelled.getAsBoolean())return new Route(List.of(),false,expanded);
+        // As in Baritone, try several cost/heuristic coefficients for useful partial routes.
+        for(int i=partial.length-1;i>=0;i--)if(partial[i]!=root&&heuristic(partial[i].cell,goal)<initial-1)return route(partial[i],false,expanded);
+        return closest!=root&&heuristic(closest.cell,goal)<initial-1?route(closest,false,expanded):new Route(List.of(),false,expanded);
+    }
+    private static Route route(Node end,boolean complete,int expanded){
+        ArrayList<Edge> edges=new ArrayList<>();
+        for(Node n=end;n.parent!=null;n=n.parent)edges.add(n.edge);
+        Collections.reverse(edges);
+        return new Route(List.copyOf(edges),complete,expanded);
+    }
+}
