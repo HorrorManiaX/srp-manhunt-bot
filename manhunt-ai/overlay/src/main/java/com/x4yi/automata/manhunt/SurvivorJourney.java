@@ -8,6 +8,8 @@ import net.minecraft.world.WorldServer;
 /** Per-agent portal discovery and travel intent. Never creates chunks or portal blocks. */
 final class SurvivorJourney {
     private final SurvivorPlayer bot;
+    private final SurvivorPortalConstruction construction;
+    private boolean constructPortal;
     private int desired=Integer.MIN_VALUE, cursor,nextSearch,requested=Integer.MIN_VALUE,exitCursor,contactAge=-1;
     private BlockPos exitOrigin,overworldHome;
     private BlockPos origin,portal,netherWaypoint;
@@ -15,8 +17,9 @@ final class SurvivorJourney {
     private int skulls(){int n=0;for(int i=0;i<36;i++){ItemStack s=bot.inventory.getStackInSlot(i);if(!s.isEmpty()&&s.getItem()==Items.SKULL&&s.getMetadata()==1)n+=s.getCount();}return n;}
     private int soulSand(){return count(net.minecraft.item.Item.getItemFromBlock(Blocks.SOUL_SAND));}
     private String status="idle";
-    SurvivorJourney(SurvivorPlayer bot){this.bot=bot;}
-    String status(){return status;}
+    SurvivorJourney(SurvivorPlayer bot){this.bot=bot;construction=new SurvivorPortalConstruction(bot);}
+    ItemStack supplyNeed(){return constructPortal&&desired==-1?construction.need():ItemStack.EMPTY;}
+    String status(){return status+(constructPortal?" | "+construction.status():"");}
     int desired(){return desired;}
     void restore(int dim){desired=dim;}
     void save(net.minecraft.nbt.NBTTagCompound n){n.setInteger("journey",desired);if(overworldHome!=null)n.setLong("journeyHome",overworldHome.toLong());}
@@ -26,7 +29,7 @@ final class SurvivorJourney {
         if(dim!=0&&dim!=-1&&dim!=1)return false;
         if(dim==bot.world.provider.getDimension())return false;
         if(bot.world.provider.getDimension()==0)overworldHome=bot.homePosition();
-        desired=dim;cursor=0;origin=null;portal=null;requested=Integer.MIN_VALUE;contactAge=-1;exitOrigin=null;return true;
+        desired=dim;cursor=0;origin=null;portal=null;constructPortal=false;requested=Integer.MIN_VALUE;contactAge=-1;exitOrigin=null;return true;
     }
     private boolean portalAt(BlockPos p){
         if(p==null||!bot.world.isBlockLoaded(p))return false;
@@ -51,6 +54,7 @@ final class SurvivorJourney {
             if(bot.getDistanceSqToCenter(portal)<2.5){status="entering portal";return portal;}
             status="portal found "+portal;return portal;
         }
+        if(constructPortal&&desired==-1&&bot.world.provider.getDimension()==0){BlockPos built=construction.tick(age);if(portalAt(built)){portal=built;constructPortal=false;}return built;}
         if(age<nextSearch)return null;
         nextSearch=age+10;
         if(origin==null||origin.distanceSq(bot.getPosition())>64){origin=bot.getPosition();cursor=0;}
@@ -61,6 +65,7 @@ final class SurvivorJourney {
             BlockPos p=origin.add(k%33-16,(k/1089)%17-8,(k/33)%33-16);
             if(portalAt(p)&&SurvivorTerrain.stand(bot.world,p)&&bot.getDistanceSqToCenter(p)<40*40){portal=p;status="portal found";return p;}
         }
+        if(cursor>=size&&desired==-1&&bot.world.provider.getDimension()==0){constructPortal=true;status="constructing Nether portal";return construction.tick(age);}
         status="seeking existing portal to "+desired+" ("+(cursor%size)+"/"+size+")";
         return null;
     }
