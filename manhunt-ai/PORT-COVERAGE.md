@@ -22,3 +22,5 @@ Portal generation may create a vanilla-style counterpart only in a permitted emp
 Explicit server goto/follow and counted chest take/store tasks are implemented with persistent orders, ordinary permission checks and no item creation. They are not a complete implementation of the original public process APIs.
 
 Revision after build319: bounded descending mining steps, expedition priority over infrastructure, actual crafted-result metadata verification, and recursive acquisition across smelting, gathering and crafting. These are server adaptations; game validation is still required.
+
+Additional AltoClef resource tasks adapted from public CollectWoolTask, ShearSheepTask, CollectMilkTask and CollectEggsTask: color-specific wool from real shearing or crafting, milk using a bucket and natural egg collection while waiting near chickens. Rabbit and magma-cube drop objectives use real combat/loot. Inaccessible remembered workbenches no longer block field workbench placement.

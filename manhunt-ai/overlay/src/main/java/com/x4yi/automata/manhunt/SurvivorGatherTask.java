@@ -22,19 +22,27 @@ import com.x4yi.automata.compat.ManhuntCompat;
 final class SurvivorGatherTask {
     private final SurvivorPlayer bot;
     private Item wanted;
-    private int meta,deadline,nextScan,cursor,nextAttack;
+    private int meta,deadline,nextScan,cursor,nextAttack,waitingSince;
+    private static final Item WOOL=Item.getItemFromBlock(Blocks.WOOL);
+    private boolean peaceful(){return wanted==Items.MILK_BUCKET||wanted==Items.EGG||wanted==WOOL;}
+    private int slot(Item item){for(int i=0;i<36;i++)if(!bot.inventory.getStackInSlot(i).isEmpty()&&bot.inventory.getStackInSlot(i).getItem()==item)return i;return -1;}
     private BlockPos origin,liquid,destination;
     private EntityLivingBase quarry;
     SurvivorGatherTask(SurvivorPlayer bot){this.bot=bot;}
     BlockPos destination(){return destination;}
-    boolean targets(EntityLivingBase e){return e!=null&&e==quarry&&e.isEntityAlive();}
-    void clear(){wanted=null;quarry=null;liquid=null;origin=null;destination=null;cursor=0;}
+    boolean targets(EntityLivingBase e){return !peaceful()&&e!=null&&e==quarry&&e.isEntityAlive();}
+    void clear(){wanted=null;quarry=null;liquid=null;origin=null;destination=null;cursor=0;waitingSince=0;}
     static boolean supported(ItemStack stack){
         if(stack.isEmpty())return false;
         Item i=stack.getItem();
-        return i==Items.WATER_BUCKET||i==Items.LAVA_BUCKET||i==Items.ENDER_PEARL||i==Items.BLAZE_ROD||i==Items.BONE||i==Items.STRING||i==Items.SPIDER_EYE||i==Items.GUNPOWDER||i==Items.ROTTEN_FLESH||i==Items.SLIME_BALL||i==Items.LEATHER||i==Items.FEATHER||i==Items.BEEF||i==Items.PORKCHOP||i==Items.CHICKEN||i==Items.MUTTON||i==Items.SKULL&&stack.getMetadata()==1;
+        return i==WOOL||i==Items.MILK_BUCKET||i==Items.EGG||i==Items.MAGMA_CREAM||i==Items.RABBIT_HIDE||i==Items.RABBIT||i==Items.WATER_BUCKET||i==Items.LAVA_BUCKET||i==Items.ENDER_PEARL||i==Items.BLAZE_ROD||i==Items.BONE||i==Items.STRING||i==Items.SPIDER_EYE||i==Items.GUNPOWDER||i==Items.ROTTEN_FLESH||i==Items.SLIME_BALL||i==Items.LEATHER||i==Items.FEATHER||i==Items.BEEF||i==Items.PORKCHOP||i==Items.CHICKEN||i==Items.MUTTON||i==Items.SKULL&&stack.getMetadata()==1;
     }
     private boolean matches(EntityLivingBase e){
+        if(wanted==WOOL)return e instanceof EntitySheep sheep&&!sheep.getSheared()&&(meta==32767||sheep.getFleeceColor().getMetadata()==meta);
+        if(wanted==Items.MILK_BUCKET)return e.getClass()==EntityCow.class;
+        if(wanted==Items.EGG)return e.getClass()==EntityChicken.class;
+        if(wanted==Items.MAGMA_CREAM)return e instanceof EntityMagmaCube;
+        if(wanted==Items.RABBIT_HIDE||wanted==Items.RABBIT)return e.getClass()==EntityRabbit.class;
         if(wanted==Items.ENDER_PEARL)return e instanceof EntityEnderman;
         if(wanted==Items.BLAZE_ROD)return e instanceof EntityBlaze;
         if(wanted==Items.BONE)return e instanceof AbstractSkeleton;
@@ -84,7 +92,7 @@ final class SurvivorGatherTask {
         if(!supported(need)){clear();return false;}
         if(wanted!=need.getItem()||meta!=need.getMetadata()){clear();wanted=need.getItem();meta=need.getMetadata();deadline=age+600;nextScan=0;}
         if(bot.getHealth()<bot.getMaxHealth()*.65f||bot.getFoodStats().getFoodLevel()<10){destination=null;return false;}
-        if(age>=deadline){quarry=null;liquid=null;destination=null;origin=null;cursor=0;deadline=age+600;}
+        if(age>=deadline&&!(wanted==Items.EGG&&allowed(quarry)&&age-waitingSince<16000)){quarry=null;liquid=null;destination=null;origin=null;cursor=0;deadline=age+600;}
         if(wanted==Items.WATER_BUCKET||wanted==Items.LAVA_BUCKET){
             if(bucket()<0){clear();return false;}
             if(liquidAt(liquid)&&destination!=null)return true;
@@ -100,8 +108,10 @@ final class SurvivorGatherTask {
             }
             return false;
         }
-        if(bot.bestMelee()<0&&!bot.hasLoadedGun()){clear();return false;}
-        if(allowed(quarry)&&bot.getDistanceSq(quarry)<24*24){destination=quarry.getPosition();return true;}
+        if(peaceful()){
+            if(wanted==WOOL&&slot(Items.SHEARS)<0||wanted==Items.MILK_BUCKET&&bucket()<0){clear();return false;}
+        }else if(bot.bestMelee()<0&&!bot.hasLoadedGun()){clear();return false;}
+        if(allowed(quarry)&&bot.getDistanceSq(quarry)<24*24){destination=wanted==Items.EGG&&bot.getDistanceSq(quarry)<16?bot.getPosition():quarry.getPosition();return true;}
         quarry=null;destination=null;
         if(age<nextScan)return false;nextScan=age+20;
         double score=24*24;
@@ -110,7 +120,7 @@ final class SurvivorGatherTask {
             double d=bot.getDistanceSq(e);if(d<score){score=d;quarry=e;}
         }
         if(quarry==null)return false;
-        destination=quarry.getPosition();return true;
+        destination=quarry.getPosition();waitingSince=age;return true;
     }
     boolean act(int age){
         if(liquidAt(liquid)&&bot.getDistanceSqToCenter(liquid)<=16){
@@ -121,6 +131,16 @@ final class SurvivorGatherTask {
             if(hit==null||!liquid.equals(hit.getBlockPos()))return true;
             if(!SurvivorPermissions.allowed(bot,liquid,false)||!SurvivorPermissions.interact(bot,liquid)){clear();return false;}
             if(bot.interactionManager.processRightClick(bot,bot.world,bot.getHeldItemMainhand(),EnumHand.MAIN_HAND)==EnumActionResult.SUCCESS)clear();
+            return true;
+        }
+        if(peaceful()){
+            if(!allowed(quarry)){clear();return false;}
+            if(wanted==Items.EGG&&bot.getDistanceSq(quarry)<16){bot.moveForward=0;bot.moveStrafing=0;return true;}
+            if(bot.getDistanceSq(quarry)>6.25||!bot.canEntityBeSeen(quarry))return false;
+            int slot=slot(wanted==WOOL?Items.SHEARS:Items.BUCKET);
+            if(slot<0){clear();return false;}
+            bot.equipInventorySlot(slot);bot.faceEntityForFood(quarry);bot.moveForward=0;bot.moveStrafing=0;
+            if(age>=nextAttack){nextAttack=age+20;if(bot.interactOn(quarry,EnumHand.MAIN_HAND)==EnumActionResult.SUCCESS){bot.swingArm(EnumHand.MAIN_HAND);clear();}}
             return true;
         }
         if(!allowed(quarry)||ManhuntCompat.isHostile(quarry)||!(quarry instanceof EntityAnimal)||bot.getDistanceSq(quarry)>6.25||!bot.canEntityBeSeen(quarry))return false;

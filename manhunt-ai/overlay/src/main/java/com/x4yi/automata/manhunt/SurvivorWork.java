@@ -246,9 +246,9 @@ final class SurvivorWork {
     }
     private boolean ensureBench(){
         if(SurvivorCrafting.nearbyBench(bot)){destination=null;return true;}
-        if(bench!=null && bench.distanceSq(bot.getPosition())<40*40&&world().isBlockLoaded(bench)&&world().getBlockState(bench).getBlock()==Blocks.CRAFTING_TABLE){destination=adjacent(bench);return false;}
+        if(bench!=null && bench.distanceSq(bot.getPosition())<40*40&&world().isBlockLoaded(bench)&&world().getBlockState(bench).getBlock()==Blocks.CRAFTING_TABLE){destination=adjacent(bench);if(destination!=null)return false;bench=null;}
         BlockPos old=memory().recall(bot.getUniqueID(),"bench",world().getTotalWorldTime(),Long.MAX_VALUE);
-        if(old!=null&&old.distanceSq(bot.getPosition())<40*40&&world().isBlockLoaded(old)&&world().getBlockState(old).getBlock()==Blocks.CRAFTING_TABLE){bench=old;destination=adjacent(bench);return false;}
+        if(old!=null&&old.distanceSq(bot.getPosition())<40*40&&world().isBlockLoaded(old)&&world().getBlockState(old).getBlock()==Blocks.CRAFTING_TABLE){destination=adjacent(old);if(destination!=null){bench=old;return false;}}
         if(!has(Item.getItemFromBlock(Blocks.CRAFTING_TABLE))){craft(Item.getItemFromBlock(Blocks.CRAFTING_TABLE),false);return false;}
         for(EnumFacing f:EnumFacing.HORIZONTALS){
             BlockPos p=bot.getPosition().offset(f,2);
@@ -324,7 +324,12 @@ final class SurvivorWork {
             return findResource();
         }
         if(item==Items.COAL){if(!stock().pickaxe())return false;return mineOre(Blocks.COAL_ORE);}
-        if(item==Items.WATER_BUCKET||item==Items.LAVA_BUCKET){
+        if(item==Item.getItemFromBlock(Blocks.WOOL)){
+            if(SurvivorCrafting.craftOutput(bot,item,need.getMetadata()==32767?-1:need.getMetadata(),false))return true;
+            if(!has(Items.SHEARS)){if(count(Items.IRON_INGOT)<2)return industrialStep(true);return craft(Items.SHEARS,false);}
+            return gather.plan(need,age);
+        }
+        if(item==Items.WATER_BUCKET||item==Items.LAVA_BUCKET||item==Items.MILK_BUCKET){
             if(!has(Items.BUCKET)){
                 if(count(Items.IRON_INGOT)<3)return industrialStep(true);
                 if(!stock().bench()&&stock().planks()<4)return false;
