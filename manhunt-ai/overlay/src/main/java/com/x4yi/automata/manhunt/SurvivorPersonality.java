@@ -15,6 +15,17 @@ public final class SurvivorPersonality {
             default -> style(fallback);
         };
     }
+    public record Tactics(double courage,double coverPreference,int reactionTicks,int pursuitRange,int retreatRange,int strafeTicks){}
+    public static Tactics tactics(Style style){
+        return switch(style){
+            case PRACTICAL -> new Tactics(1.20,1.0,3,100,28,9);
+            case CAUTIOUS -> new Tactics(1.55,1.6,2,100,36,7);
+            case FRIENDLY -> new Tactics(1.28,1.2,3,100,30,10);
+            case RESERVED -> new Tactics(1.40,1.4,4,100,32,12);
+            case OPTIMISTIC -> new Tactics(1.10,.9,3,100,26,8);
+            case ANALYTICAL -> new Tactics(1.32,1.3,2,100,34,6);
+        };
+    }
     public static String description(Style style){
         return switch(style){
             case PRACTICAL -> "практичный, короткие ответы";

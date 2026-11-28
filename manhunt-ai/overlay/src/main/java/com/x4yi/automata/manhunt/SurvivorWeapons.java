@@ -188,16 +188,21 @@ final class SurvivorWeapons {
         }catch(ReflectiveOperationException|RuntimeException|LinkageError ex){Api.reloadHandler=null;AutomataMod.LOGGER.warn("Manhunt AI basic reload disabled",ex);}
         return 0;
     }
+    static double effectiveRange(ItemStack stack){
+        if(!Api.available||stack.isEmpty()||!Api.gun.isInstance(stack.getItem()))return 0;
+        try{double n=((Number)Api.range.get(Api.type.get(stack.getItem()))).doubleValue();return Double.isFinite(n)?Math.max(0,Math.min(100,n)):0;}
+        catch(ReflectiveOperationException|RuntimeException|LinkageError ex){return 0;}
+    }
     static int fire(SurvivorPlayer bot, EntityLivingBase target) {
         if (!Api.available || !ManhuntCompat.isHostile(target) || !bot.canEntityBeSeen(target)) return 20;
         try {
             ItemStack s = bot.getHeldItemMainhand();
             if (!Api.gun.isInstance(s.getItem()) || !Boolean.TRUE.equals(Api.hasShot.invoke(null, s)) || (Api.isReloading!=null&&Boolean.TRUE.equals(Api.isReloading.invoke(null,bot)))) return 20;
             Object t = Api.type.get(s.getItem());
-            if (bot.getDistanceSq(target) > Math.pow(Math.min(24, ((Number)Api.range.get(t)).doubleValue()), 2)) return 10;
-            Vec3d start = bot.getPositionEyes(1F), end = start.add(bot.getLookVec().scale(Math.min(24, ((Number)Api.range.get(t)).doubleValue())));
+            if (bot.getDistanceSq(target) > Math.pow(effectiveRange(s), 2)) return 10;
+            Vec3d start = bot.getPositionEyes(1F), end = start.add(bot.getLookVec().scale(effectiveRange(s)));
             if (target.getEntityBoundingBox().grow(.15).calculateIntercept(start, end) == null) return 3;
-            for (EntityPlayer ally : bot.world.getEntitiesWithinAABB(EntityPlayer.class, bot.getEntityBoundingBox().grow(25))) {
+            for (EntityPlayer ally : bot.world.getEntitiesWithinAABB(EntityPlayer.class, new net.minecraft.util.math.AxisAlignedBB(start.x,start.y,start.z,end.x,end.y,end.z).grow(1))) {
                 if (ally != bot && !ManhuntCompat.isHostile(ally) && ally.getEntityBoundingBox().grow(.8).calculateIntercept(start, end) != null) return 10;
             }
             Object m = Api.mode.invoke(null, s);

@@ -745,6 +745,7 @@ public final class SurvivorService extends CommandBase {
             bot.cancelPlanning();throw new CommandException("Agent UUID already exists in a loaded world");
         }
         if(!SurvivorFaction.human(bot,allowChoice)){bot.cancelPlanning();throw new CommandException("Cotesia HUMAN selection failed; AI not activated");}
+        SurvivorSkins.apply(server,bot.getGameProfile());
         broadcast(server, new SPacketPlayerListItem(SPacketPlayerListItem.Action.ADD_PLAYER, bot));
         try {
             if (!world.spawnEntity(bot)) throw new CommandException("AI spawn rejected");
@@ -995,6 +996,7 @@ public final class SurvivorService extends CommandBase {
         }
         MinecraftServer server=net.minecraftforge.fml.common.FMLCommonHandler.instance().getMinecraftServerInstance();
         if(server!=null&&ticks%20==0)try{population.tick(server,this,stressed||(System.nanoTime()-start)>4_000_000L);}catch(RuntimeException | LinkageError ex){population.failure(ex);}
+        if(server!=null&&ticks%200==0&&!stressed){SurvivorSkins.prewarm(server);for(SurvivorPlayer bot:bots.values())if(bot.isEntityAlive()&&SurvivorSkins.apply(server,bot.getGameProfile())){broadcast(server,new SPacketPlayerListItem(SPacketPlayerListItem.Action.REMOVE_PLAYER,bot));broadcast(server,new SPacketPlayerListItem(SPacketPlayerListItem.Action.ADD_PLAYER,bot));}}
         if(server!=null&&ticks%20==0){updateAgentStatus(server);try{SurvivorChunkLoader.tick(bots.values(),stressed||(System.nanoTime()-start)>4_000_000L);}catch(RuntimeException|LinkageError ex){AutomataMod.LOGGER.warn("AI chunk window unavailable",ex);SurvivorChunkLoader.clear();}}
         if(!stressed&&ticks%40==0&&(System.nanoTime()-start)<3_000_000L)try{assistance.tick(new ArrayList<>(bots.values()),ticks);}catch(RuntimeException|LinkageError ex){assistance.clear();for(SurvivorPlayer bot:bots.values())bot.clearHelp();AutomataMod.LOGGER.warn("AI help coordinator reset",ex);}
         if(!stressed&&ticks%200==0&&(System.nanoTime()-start)<2_000_000L)SurvivorSeason.pool(new ArrayList<>(bots.values()));

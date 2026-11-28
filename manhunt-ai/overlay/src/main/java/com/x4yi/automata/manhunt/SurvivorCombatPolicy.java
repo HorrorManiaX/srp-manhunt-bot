@@ -7,6 +7,11 @@ public final class SurvivorCombatPolicy {
         if(!Float.isFinite(health)||health<=0)return 0;
         return Math.min(40,health)*(1+Math.max(0,Math.min(20,armor))*.035)*(ranged?1.45:armed?1:.25);
     }
+    public static Order againstVagrant(float health,float maxHealth,double own,double allied,double enemy,int nearby,boolean armed,boolean hazard,SurvivorPersonality.Style style){
+        if(hazard||maxHealth<=0||health<maxHealth*.55||!armed||own<=0)return Order.WITHDRAW;
+        double hostile=Math.max(1,enemy)*(1+.22*Math.max(0,nearby-1))*1.25;
+        return (own+Math.max(0,allied)*.65)/hostile>=SurvivorPersonality.tactics(style).courage()?Order.ENGAGE:Order.WITHDRAW;
+    }
     public static Order decide(float health,float maxHealth,double own,double allied,double enemy,int nearby,boolean ranged,boolean hazard,boolean vagrant){
         if(hazard||maxHealth<=0||health<maxHealth*.4||own<=0)return Order.WITHDRAW;
         double friendly=own+Math.max(0,allied)*.65;

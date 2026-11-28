@@ -24,23 +24,23 @@ public final class ManhuntCompat {
         }
     }
     public static boolean isParasite(EntityPlayer player) {
-        if (player.isCreative() || player.isSpectator() || Cotesia.GET == null || Cotesia.IS_PARASITE == null) return false;
+        if (player.isSpectator() || Cotesia.GET == null) return false;
         try {
             Object cap = Cotesia.GET.invoke(null, player);
-            return cap != null && Boolean.TRUE.equals(Cotesia.IS_PARASITE.invoke(cap));
+            return cap != null && Boolean.TRUE.equals(cap.getClass().getMethod("isParasite").invoke(cap));
         } catch (ReflectiveOperationException | LinkageError | RuntimeException e) { return false; }
     }
     public static boolean confirmedHuman(EntityPlayer player){
         if(player.isCreative()||player.isSpectator())return false;
         if(!net.minecraftforge.fml.common.Loader.isModLoaded("srpcotesia"))return true;
-        if(Cotesia.GET==null||Cotesia.IS_PARASITE==null||Cotesia.DECIDED==null)return false;
+        if(Cotesia.GET==null)return false;
         try{
             Object cap=Cotesia.GET.invoke(null,player);
-            return cap!=null&&Boolean.TRUE.equals(Cotesia.DECIDED.invoke(cap))&&Boolean.FALSE.equals(Cotesia.IS_PARASITE.invoke(cap));
+            return cap!=null&&Boolean.TRUE.equals(cap.getClass().getMethod("hasMadeDecision").invoke(cap))&&Boolean.FALSE.equals(cap.getClass().getMethod("isParasite").invoke(cap));
         }catch(ReflectiveOperationException|LinkageError|RuntimeException e){return false;}
     }
     public static boolean isHostile(EntityLivingBase entity) {
-        if (entity instanceof EntityPlayer player) return isParasite(player);
+        if (entity instanceof EntityPlayer player) return !player.isCreative()&&!player.isSpectator()&&isParasite(player);
         if (entity instanceof EntityAutomaton) return false;
         ResourceLocation key = EntityList.getKey(entity);
         return entity instanceof IMob || (key != null && "srparasites".equals(key.getNamespace()));
