@@ -26,7 +26,7 @@ final class SurvivorStrongholdSearch {
     String status(){return status;}
     private int count(net.minecraft.item.Item item){int n=0;for(int i=0;i<36;i++){var s=bot.inventory.getStackInSlot(i);if(!s.isEmpty()&&s.getItem()==item)n+=s.getCount();}return n;}
     private int eyeSlot(){for(int i=0;i<36;i++)if(!bot.inventory.getStackInSlot(i).isEmpty()&&bot.inventory.getStackInSlot(i).getItem()==Items.ENDER_EYE)return i;return -1;}
-    boolean needsEyes(){return count(Items.ENDER_EYE)<(frame==null?14:1);}
+    boolean needsEyes(){return count(Items.ENDER_EYE)<(frame!=null?1:first==null?14:13);}
     private boolean validFrame(BlockPos p){return p!=null&&bot.world.isBlockLoaded(p)&&bot.world.getBlockState(p).getBlock()==Blocks.END_PORTAL_FRAME;}
     private BlockPos approach(BlockPos p){
         BlockPos best=null;double score=Double.MAX_VALUE;
