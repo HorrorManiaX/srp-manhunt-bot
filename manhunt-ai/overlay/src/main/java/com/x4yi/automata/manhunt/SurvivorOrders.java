@@ -1,0 +1,153 @@
+package com.x4yi.automata.manhunt;
+
+import net.minecraft.entity.Entity;
+import net.minecraft.entity.EntityLivingBase;
+import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.inventory.IInventory;
+import net.minecraft.item.ItemStack;
+import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.tileentity.TileEntityChest;
+import net.minecraft.util.EnumFacing;
+import net.minecraft.util.EnumHand;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Vec3d;
+import net.minecraft.world.WorldServer;
+import com.x4yi.automata.compat.ManhuntCompat;
+import java.util.UUID;
+
+/** Server adaptations of Automatone FollowProcess/GetToBlockProcess and AltoClef
+ * StoreInContainerTask/PickupFromContainerTask. Explicit operator orders only.
+ * Never teleport, modify other inventories outside the requested chest, or invent items.
+ */
+final class SurvivorOrders {
+    private final SurvivorPlayer bot;
+    private String mode="idle",status="idle";
+    private BlockPos goal;
+    private UUID follow;
+    private ItemStack transfer=ItemStack.EMPTY;
+    private int remaining,dim,next,failures;
+    SurvivorOrders(SurvivorPlayer bot){this.bot=bot;}
+    String status(){return status;}
+    boolean active(){return !"idle".equals(mode);}
+    void clear(){mode="idle";status="idle";goal=null;follow=null;transfer=ItemStack.EMPTY;remaining=0;failures=0;}
+    void go(BlockPos pos){clear();mode="goto";goal=pos;dim=bot.world.provider.getDimension();status="moving to "+pos;}
+    boolean follow(EntityLivingBase entity){
+        if(entity==null||entity==bot||entity.world!=bot.world||!entity.isEntityAlive()||ManhuntCompat.isHostile(entity))return false;
+        clear();mode="follow";follow=entity.getUniqueID();dim=bot.world.provider.getDimension();status="following "+entity.getName();return true;
+    }
+    void chest(BlockPos pos,ItemStack item,boolean take,int count){
+        clear();mode=take?"take":"store";goal=pos;dim=bot.world.provider.getDimension();transfer=item.copy();transfer.setCount(1);remaining=count;status=mode+" "+count+" "+item.getItem().getRegistryName();
+    }
+    private boolean match(ItemStack item){
+        return !item.isEmpty()&&!transfer.isEmpty()&&item.getItem()==transfer.getItem()&&(transfer.getMetadata()==32767||item.getMetadata()==transfer.getMetadata());
+    }
+    private BlockPos near(BlockPos p,int range,boolean visible){
+        BlockPos best=null;double score=Double.POSITIVE_INFINITY;
+        for(int dx=-range;dx<=range;dx++)for(int dz=-range;dz<=range;dz++)for(int dy:new int[]{0,1,-1}){
+            if(dx*dx+dz*dz>range*range||visible&&dx==0&&dz==0)continue;
+            BlockPos q=p.add(dx,dy,dz);if(!SurvivorTerrain.stand(bot.world,q))continue;
+            if(visible){
+                Vec3d eyes=new Vec3d(q).add(.5,bot.getEyeHeight(),.5),center=new Vec3d(p).add(.5,.5,.5);
+                if(eyes.squareDistanceTo(center)>16)continue;
+                var hit=bot.world.rayTraceBlocks(eyes,center,false,true,false);
+                if(hit==null||!p.equals(hit.getBlockPos()))continue;
+            }
+            double d=bot.getDistanceSqToCenter(q);if(d<score){score=d;best=q;}
+        }
+        return best;
+    }
+    private BlockPos toward(BlockPos p){
+        if(bot.getDistanceSqToCenter(p)<40*40)return near(p,3,false);
+        double angle=Math.atan2(p.getZ()+.5-bot.posZ,p.getX()+.5-bot.posX);
+        BlockPos best=null;double score=bot.getPosition().distanceSq(p);
+        for(double turn:new double[]{0,.35,-.35,.7,-.7,1.2,-1.2})for(int r:new int[]{24,16,8}){
+            BlockPos col=bot.getPosition().add(Math.round(Math.cos(angle+turn)*r),0,Math.round(Math.sin(angle+turn)*r));
+            for(int dy:new int[]{0,1,-1,3,-3,6,-6,12,-12}){
+                BlockPos q=col.up(dy);if(!SurvivorTerrain.stand(bot.world,q))continue;
+                double d=q.distanceSq(p);if(d<score){score=d;best=q;}
+            }
+        }
+        return best;
+    }
+    private BlockPos lastDestination;
+    BlockPos plan(int age){
+        if(!active())return null;
+        if(dim!=bot.world.provider.getDimension()){status="waiting in assigned dimension "+dim;return null;}
+        if(age<next)return lastDestination;
+        next=age+10;lastDestination=null;
+        if("follow".equals(mode)){
+            Entity e=((WorldServer)bot.world).getEntityFromUuid(follow);
+            if(!(e instanceof EntityLivingBase living)||!living.isEntityAlive()||ManhuntCompat.isHostile(living)){status="follow target unavailable";return null;}
+            if(bot.getDistanceSq(e)<=16){status="following within range";return null;}
+            goal=e.getPosition();status="following "+e.getName();
+            return lastDestination=toward(goal);
+        }
+        if(goal==null){clear();return null;}
+        if("goto".equals(mode)){
+            if(bot.getDistanceSqToCenter(goal)<4){clear();status="destination reached";return null;}
+            status="moving to "+goal;return lastDestination=toward(goal);
+        }
+        if(bot.getDistanceSqToCenter(goal)>40*40)return lastDestination=toward(goal);
+        if(!bot.world.isBlockLoaded(goal)||!(bot.world.getTileEntity(goal) instanceof TileEntityChest chest)||chest.isLocked()||!SurvivorPermissions.interact(bot,goal)){
+            status="chest unavailable or protected";return null;
+        }
+        if(bot.getDistanceSqToCenter(goal)<=16&&bot.canEntityBeSeenChest(goal)){
+            if(!chest.isUsableByPlayer(bot)){status="chest out of reach";return null;}
+            bot.faceBlock(goal);bot.moveForward=0;bot.moveStrafing=0;
+            // Forge right-click event must allow access before server inventory operations.
+            var hit=bot.world.rayTraceBlocks(bot.getPositionEyes(1F),new Vec3d(goal).add(.5,.5,.5),false,true,false);
+            if(hit==null||!goal.equals(hit.getBlockPos()))return null;
+            var event=net.minecraftforge.common.ForgeHooks.onRightClickBlock(bot,EnumHand.MAIN_HAND,goal,hit.sideHit,hit.hitVec);
+            if(event.isCanceled()||event.getUseBlock()==net.minecraftforge.fml.common.eventhandler.Event.Result.DENY){status="chest interaction denied";return null;}
+            // Never unpack natural loot on explicit inventory transfer.
+            if(chest.writeToNBT(new NBTTagCompound()).hasKey("LootTable",8)){status="unopened loot chest; use normal exploration";return null;}
+            int moved="take".equals(mode)?take(chest):store(chest);
+            if(moved>0){remaining-=moved;chest.markDirty();bot.inventory.markDirty();failures=0;}
+            else failures++;
+            if(remaining<=0){clear();status="transfer complete";return null;}
+            status=mode+" remaining "+remaining+(moved==0?" (no space or matching items)":"");
+            return null;
+        }
+        return lastDestination=near(goal,3,true);
+    }
+    private int take(IInventory chest){
+        for(int i=0;i<chest.getSizeInventory();i++){
+            ItemStack src=chest.getStackInSlot(i);if(!match(src))continue;
+            ItemStack offer=src.copy();int n=Math.min(remaining,src.getCount());offer.setCount(n);
+            bot.inventory.addItemStackToInventory(offer);
+            int moved=n-offer.getCount();if(moved>0){chest.decrStackSize(i,moved);return moved;}
+        }
+        return 0;
+    }
+    private int store(IInventory chest){
+        for(int i=0;i<36;i++){
+            ItemStack src=bot.inventory.getStackInSlot(i);if(!match(src))continue;
+            for(int j=0;j<chest.getSizeInventory();j++){
+                ItemStack old=chest.getStackInSlot(j);if(!chest.isItemValidForSlot(j,src))continue;
+                if(!old.isEmpty()&&(!ItemStack.areItemsEqual(old,src)||!ItemStack.areItemStackTagsEqual(old,src)))continue;
+                int n=Math.min(Math.min(src.getCount(),remaining),Math.max(0,Math.min(chest.getInventoryStackLimit(),src.getMaxStackSize())-old.getCount()));
+                if(n<=0)continue;
+                ItemStack copy=old.isEmpty()?src.copy():old.copy();copy.setCount(old.getCount()+n);chest.setInventorySlotContents(j,copy);
+                bot.inventory.decrStackSize(i,n);return n;
+            }
+        }
+        return 0;
+    }
+    void save(NBTTagCompound n){
+        if(!active())return;
+        n.setString("orderMode",mode);n.setInteger("orderDimension",dim);
+        if(goal!=null)n.setLong("orderGoal",goal.toLong());
+        if(follow!=null)n.setString("orderFollow",follow.toString());
+        if(!transfer.isEmpty())n.setTag("orderStack",transfer.writeToNBT(new NBTTagCompound()));
+        n.setInteger("orderRemaining",remaining);
+    }
+    void load(NBTTagCompound n){
+        if(!n.hasKey("orderMode"))return;
+        mode=n.getString("orderMode");if(!java.util.Set.of("goto","follow","take","store").contains(mode)){clear();return;}
+        dim=n.getInteger("orderDimension");if(n.hasKey("orderGoal"))goal=BlockPos.fromLong(n.getLong("orderGoal"));
+        if(n.hasKey("orderFollow"))try{follow=UUID.fromString(n.getString("orderFollow"));}catch(IllegalArgumentException e){clear();return;}
+        if(n.hasKey("orderStack"))transfer=new ItemStack(n.getCompoundTag("orderStack"));
+        remaining=Math.max(0,Math.min(64,n.getInteger("orderRemaining")));if("follow".equals(mode)&&follow==null){clear();return;}
+        if(("take".equals(mode)||"store".equals(mode))&&(transfer.isEmpty()||remaining==0)){clear();return;}status="restored "+mode;
+    }
+}

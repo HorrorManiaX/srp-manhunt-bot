@@ -263,7 +263,7 @@ public final class SurvivorService extends CommandBase {
         for(SurvivorPlayer bot:bots.values()) if(bot.world==event.getWorld() && bot.getDistanceSqToCenter(pos)<=144) bot.explosionAlert(pos);
     }
     @Override public String getName() { return "manhuntai"; }
-    @Override public String getUsage(ICommandSender sender) { return "/manhuntai spawn <name> | reinforce | population <on|off|0..6> | list | progress <name> | population status | park <name> | resume <name> [x y z] | parked | pause | remove <name> | clear | furnace <name> | smelt <name> <item-id> | vehicle <name> <recipe-id> | preparearena <name> <x> <y> <z> | arena <x> <y> <z> | goal <name> <item-id|clear> | collect <name> <item-id> <meta|32767> <count> | collect <name> clear | schematic <name> <file.schematic> <x> <y> <z> | schematic <name> <pause|resume|clear> | journey <name> <-1|0|1> | industry <name> <on|off> | auto <name> <on|off> | fortify <name> | squadbuild <name> | lava <name> <x> <y> <z> | defense <name> <x> <y> <z> <ammo-id> <side> | defense <name> clear | supply <name> | craft <name> <recipe-id> | place <name> <x> <y> <z> [item-id]"; }
+    @Override public String getUsage(ICommandSender sender) { return "/manhuntai spawn <name> | reinforce | population <on|off|0..6> | list | progress <name> | population status | park <name> | resume <name> [x y z] | parked | pause | remove <name> | clear | furnace <name> | smelt <name> <item-id> | vehicle <name> <recipe-id> | preparearena <name> <x> <y> <z> | arena <x> <y> <z> | goal <name> <item-id|clear> | goto <name> <x> <y> <z> | follow <name> <player> | orderclear <name> | chest <name> <take|store> <x> <y> <z> <item-id> <meta> <count> | collect <name> <item-id> <meta|32767> <count> | collect <name> clear | schematic <name> <file.schematic> <x> <y> <z> | schematic <name> <pause|resume|clear> | journey <name> <-1|0|1> | industry <name> <on|off> | auto <name> <on|off> | fortify <name> | squadbuild <name> | lava <name> <x> <y> <z> | defense <name> <x> <y> <z> <ammo-id> <side> | defense <name> clear | supply <name> | craft <name> <recipe-id> | place <name> <x> <y> <z> [item-id]"; }
     @Override public int getRequiredPermissionLevel() { return 2; }
     @Override public void execute(MinecraftServer server, ICommandSender sender, String[] args) throws CommandException {
         if(args.length==1&&args[0].equals("rosterjson")){
@@ -385,6 +385,21 @@ public final class SurvivorService extends CommandBase {
         if(args.length==4&&args[0].equals("arena")){
             BlockPos p=parseBlockPos(sender,args,1,false);
             sender.sendMessage(new TextComponentString("OverLast arena: "+SurvivorFinalBattle.validate(sender.getEntityWorld(),p)));return;
+        }
+        if((args.length==5&&args[0].equals("goto"))||(args.length==3&&args[0].equals("follow"))||(args.length==2&&args[0].equals("orderclear"))||(args.length==9&&args[0].equals("chest"))){
+            SurvivorPlayer bot=bots.get(key(args[1]));if(bot==null)throw new CommandException("AI survivor not found");
+            switch(args[0]){
+                case "goto" -> bot.orders().go(new BlockPos(parseInt(args[2],-29999984,29999984),parseInt(args[3],1,254),parseInt(args[4],-29999984,29999984)));
+                case "follow" -> {EntityPlayerMP target=server.getPlayerList().getPlayerByUsername(args[2]);if(target==null)target=bots.get(key(args[2]));if(!bot.orders().follow(target))throw new CommandException("Follow requires a living friendly player in the same dimension");}
+                case "orderclear" -> bot.orders().clear();
+                case "chest" -> {
+                    if(!args[2].equals("take")&&!args[2].equals("store"))throw new CommandException(getUsage(sender));
+                    var item=net.minecraftforge.fml.common.registry.ForgeRegistries.ITEMS.getValue(new ResourceLocation(args[6]));
+                    if(item==null||item==net.minecraft.init.Items.AIR)throw new CommandException("Unknown item");
+                    bot.orders().chest(new BlockPos(parseInt(args[3],-29999984,29999984),parseInt(args[4],1,254),parseInt(args[5],-29999984,29999984)),new ItemStack(item,1,parseInt(args[7],0,32767)),args[2].equals("take"),parseInt(args[8],1,64));
+                }
+            }
+            bot.cancelPlanning();sender.sendMessage(new TextComponentString(bot.orders().status()));return;
         }
         if((args.length==3||args.length==5)&&args[0].equals("collect")){
             SurvivorPlayer bot=bots.get(key(args[1]));if(bot==null)throw new CommandException("AI survivor not found");
