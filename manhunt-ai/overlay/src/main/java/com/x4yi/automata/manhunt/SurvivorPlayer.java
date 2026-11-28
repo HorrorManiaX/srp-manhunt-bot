@@ -100,6 +100,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         if(!dangerousHere()&&visible&&closeEnemies<=1&&getHealth()>=getMaxHealth()*.8f&&findMelee()>=0
             &&(target.getClass()==net.minecraft.entity.monster.EntityZombie.class||target.getClass()==net.minecraft.entity.monster.EntitySpider.class)
             &&target.getHealth()<=getMaxHealth()&&getFoodStats().getFoodLevel()>=8)next=SurvivorCombatPolicy.Order.ENGAGE;
+        if(visible&&!dangerousHere()&&work.huntTarget(target)&&closeEnemies<=1&&getHealth()>=getMaxHealth()*.85f&&getFoodStats().getFoodLevel()>=12&&(hasLoadedGun()||findMelee()>=0&&target.getHealth()<=getMaxHealth()&&getTotalArmorValue()>=8))next=SurvivorCombatPolicy.Order.ENGAGE;
         if(visible&&!dangerousHere()&&target instanceof net.minecraft.entity.monster.EntityEnderman&&world.provider.getDimension()==0&&journey.desired()==1&&getHealth()>=getMaxHealth()*.85f&&getTotalArmorValue()>=12&&findMelee()>=0)next=SurvivorCombatPolicy.Order.ENGAGE;
         if(visible&&!dangerousHere()&&getHealth()>=getMaxHealth()*.75f&&getFoodStats().getFoodLevel()>=12&&getTotalArmorValue()>=12&&hasLoadedGun()&&(target instanceof net.minecraft.entity.boss.EntityWither||target instanceof net.minecraft.entity.boss.EntityDragon||world.provider.getDimension()==-1&&(target instanceof net.minecraft.entity.monster.EntityBlaze||target instanceof net.minecraft.entity.monster.EntityWitherSkeleton)))next=SurvivorCombatPolicy.Order.ENGAGE;
         if(next==SurvivorCombatPolicy.Order.WITHDRAW&&combatOrder!=next)withdrawUntil=age+40;
@@ -375,6 +376,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
             if(getDistanceSq(e)<=100)closeEnemies++;
             double value=getDistanceSq(e)*SrpTacticalClassifier.classify(e).threatWeightMultiplier();
             if(e==target) value*=.75;
+            if(work.huntTarget(e))value*=.65;
             if(e instanceof net.minecraft.entity.player.EntityPlayer)value*=.6;
             if(e==squadTarget&&age<squadUntil)value*=.45;
             if(value<score) {best=e;score=value;}
