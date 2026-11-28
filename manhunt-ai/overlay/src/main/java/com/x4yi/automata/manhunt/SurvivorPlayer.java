@@ -38,6 +38,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
     private final SurvivorLavaTrap lavaTrap;
     private final SurvivorDefenseStation defenseStation;
     private final SurvivorFood foodRecovery;
+    private final SurvivorJourney journey;
     private int reloadUntil, nextReload;
     private AtomicBoolean cancelled = new AtomicBoolean();
     private CompletableFuture<PathResult> pending;
@@ -153,7 +154,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         this.furnace=new SurvivorFurnace(this);
         season=new SurvivorSeason(this);autoTurret=new SurvivorTurret(this);vehicles=new SurvivorVehicles(this);arena=new SurvivorArena(this);
         this.lavaTrap=new SurvivorLavaTrap(this);this.defenseStation=new SurvivorDefenseStation(this);
-        this.foodRecovery=new SurvivorFood(this);
+        this.foodRecovery=new SurvivorFood(this);this.journey=new SurvivorJourney(this);
         // Forge mod packets bypass NetHandlerPlayServer.sendPacket and inspect channel().
         // An isolated channel without a Forge dispatcher makes those sends no-ops.
         this.connection = new NetHandlerPlayServer(server, new NetworkManager(EnumPacketDirection.SERVERBOUND) {
@@ -213,6 +214,12 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         return new net.minecraft.util.text.TextComponentString(getName());
     }
     BlockPos homePosition(){return home;}
+    SurvivorJourney journey(){return journey;}
+    int ageTicks(){return age;}
+    @Override public net.minecraft.entity.Entity changeDimension(int dim,net.minecraftforge.common.util.ITeleporter teleporter){
+        if(teleporter.isVanilla()&&journey!=null&&journey.contact(dim))return this;
+        return this; // No authenticated player transfer or client respawn handshake.
+    }
     boolean seasonNeedsIron(){return season.needsIron();}
     ItemStack seasonMissingResource(){return season.missingResource();}
     boolean seasonWork(int age){return season.plan(age)||arena.plan(age);}
@@ -243,7 +250,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
             items.append(i).append(":").append(s.getItem().getRegistryName()).append("@").append(s.getMetadata()).append(" x").append(s.getCount());
         }
         return getName()+" | HP="+getHealth()+"/"+getMaxHealth()+" hunger="+getFoodStats().getFoodLevel()+" | position="+getPosition()+" home="+home+" dimension="+world.provider.getDimension()+"\n"
-            +activity()+" | auto="+autonomousEnabled()+" | industry="+industryEnabled()+" | search="+work.searchStatus()+" | navigation="+navigation+" empty="+emptyRoutes+" resets="+routeResets+" timeouts="+routeTimeouts+" bridges="+routeBuilt+" pendingTicks="+(pending==null?0:age-submittedAt)+" step="+step+"/"+path.length()+" goal="+plannedGoal+" | "+infrastructureStatus()+"\n"
+            +activity()+" | auto="+autonomousEnabled()+" | industry="+industryEnabled()+" | journey="+journey.status()+" | search="+work.searchStatus()+" | navigation="+navigation+" empty="+emptyRoutes+" resets="+routeResets+" timeouts="+routeTimeouts+" bridges="+routeBuilt+" pendingTicks="+(pending==null?0:age-submittedAt)+" step="+step+"/"+path.length()+" goal="+plannedGoal+" | "+infrastructureStatus()+"\n"
             +"Historical tracked counters: "+SurvivorMemory.get((WorldServer)world).progress(getUniqueID())+"\nInventory: "+(items.length()==0?"empty":items.toString());
     }
     void recordVictory(){
@@ -648,6 +655,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         BlockPos assistance=helpDestination();
         if(assistance==null)assistance=humanHelpDestination();
         if(assistance==null&&autonomousEnabled()&&target==null)assistance=SurvivorFinalBattle.rendezvous(this);
+        if(assistance==null&&autonomousEnabled()&&target==null&&action==SurvivorBrain.Action.PATROL&&!stressed)assistance=journey.plan(age);
         if(action==SurvivorBrain.Action.PATROL&&assistance==null&&buildGoal==null&&!stressed&&autonomousEnabled()){
             boolean handled=vehicleWork(age);
             if(!handled&&vehicles.destination()==null&&buildGoal==null&&(role()==SurvivorProgression.Role.ENGINEER||role()==SurvivorProgression.Role.GUARD))turretWork(age);
