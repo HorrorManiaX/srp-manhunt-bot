@@ -507,7 +507,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
             if(stack.isEmpty()||stack.getItem().getRegistryName()==null)continue;
             int total=0;
             for(int j=0;j<36;j++){ItemStack other=inventory.getStackInSlot(j);if(!other.isEmpty()&&ItemStack.areItemsEqual(stack,other))total+=other.getCount();}
-            boolean protectedStack=work.wantsIngredient(stack)||SurvivorSeason.useful(stack)||SurvivorWeapons.isGun(stack)||SurvivorWeapons.isAmmo(stack)
+            boolean protectedStack=work.wantsIngredient(stack)||orders.protectsCargo(stack)||SurvivorSeason.useful(stack)||SurvivorWeapons.isGun(stack)||SurvivorWeapons.isAmmo(stack)
                 ||buildItem!=null&&buildItem.equals(stack.getItem().getRegistryName());
             int value=SurvivorInventoryPolicy.discardScore(stack.getItem().getRegistryName().toString(),stack.getCount(),total,protectedStack,stack.hasTagCompound());
             if(value>score){score=value;chosen=i;}
@@ -1270,12 +1270,18 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         routeDig=null;routeDigState=null;routeDigProgress=0;routeDigTicks=0;
     }
     private boolean routeMine(BlockPos p){return routeMine(p,false);}
-    private boolean routeMine(BlockPos p,boolean refill){
+    private boolean routeMine(BlockPos p,boolean refill){return routeMine(p,refill,false);}
+    boolean excavateBlock(BlockPos p){return routeMine(p,false,true);}
+    static boolean excavationAllowed(net.minecraft.block.state.IBlockState s,net.minecraft.world.World w,BlockPos p){
+        var b=s.getBlock();
+        return b!=net.minecraft.init.Blocks.AIR&&!s.getMaterial().isLiquid()&&!b.hasTileEntity(s)&&s.getBlockHardness(w,p)>=0&&b.getRegistryName()!=null&&"minecraft".equals(b.getRegistryName().getNamespace())&&b!=net.minecraft.init.Blocks.PORTAL&&b!=net.minecraft.init.Blocks.END_PORTAL&&b!=net.minecraft.init.Blocks.END_PORTAL_FRAME&&b!=net.minecraft.init.Blocks.MOB_SPAWNER&&b!=net.minecraft.init.Blocks.BEDROCK;
+    }
+    private boolean routeMine(BlockPos p,boolean refill,boolean excavation){
         if(!castCleanup&&journey.castProtects(p))return false;
         if(!world.isBlockLoaded(p)||getDistanceSqToCenter(p)>16||!SurvivorPermissions.allowed(this,p,false))return false;
         var state=world.getBlockState(p);var block=state.getBlock();
         // No containers, machinery, claims, ritual blocks, portals or structural supports.
-        if(block.hasTileEntity(state)||!java.util.Set.of(net.minecraft.init.Blocks.STONE,net.minecraft.init.Blocks.COBBLESTONE,net.minecraft.init.Blocks.DIRT,net.minecraft.init.Blocks.GRASS,net.minecraft.init.Blocks.PLANKS,net.minecraft.init.Blocks.LOG,net.minecraft.init.Blocks.LOG2,net.minecraft.init.Blocks.LEAVES,net.minecraft.init.Blocks.LEAVES2,net.minecraft.init.Blocks.BRICK_BLOCK,net.minecraft.init.Blocks.STONEBRICK,net.minecraft.init.Blocks.END_STONE,net.minecraft.init.Blocks.NETHERRACK).contains(block))return false;
+        if(excavation?!excavationAllowed(state,world,p):block.hasTileEntity(state)||!java.util.Set.of(net.minecraft.init.Blocks.STONE,net.minecraft.init.Blocks.COBBLESTONE,net.minecraft.init.Blocks.DIRT,net.minecraft.init.Blocks.GRASS,net.minecraft.init.Blocks.PLANKS,net.minecraft.init.Blocks.LOG,net.minecraft.init.Blocks.LOG2,net.minecraft.init.Blocks.LEAVES,net.minecraft.init.Blocks.LEAVES2,net.minecraft.init.Blocks.BRICK_BLOCK,net.minecraft.init.Blocks.STONEBRICK,net.minecraft.init.Blocks.END_STONE,net.minecraft.init.Blocks.NETHERRACK).contains(block))return false;
         var hit=world.rayTraceBlocks(getPositionEyes(1F),new net.minecraft.util.math.Vec3d(p).add(.5,.5,.5),false,true,false);
         if(hit==null||!p.equals(hit.getBlockPos()))return false;
         if(!p.equals(routeDig)||!state.equals(routeDigState)){resetRouteDig();routeDig=p.toImmutable();routeDigState=state;
