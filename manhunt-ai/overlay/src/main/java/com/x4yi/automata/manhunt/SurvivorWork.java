@@ -252,6 +252,8 @@ final class SurvivorWork {
         if(target!=null && (age>=deadline||!matches(target,task))){if(age>=deadline)reject(target);clear();}
         if(target!=null)return;
         if(age<nextPlan)return;nextPlan=age+(scanOrigin!=null?3:10);
+        ItemStack schematicNeed=bot.schematic().need();
+        if(!schematicNeed.isEmpty()&&acquire(schematicNeed))return;
         ItemStack journeyNeed=bot.journey().supplyNeed();
         if(!journeyNeed.isEmpty()&&acquire(journeyNeed))return;
         if(expedition!=null&&findResource())return;

@@ -40,6 +40,9 @@ public final class SurvivorPlayer extends EntityPlayerMP {
     private final SurvivorFood foodRecovery;
     private final SurvivorJourney journey;
     private final SurvivorBossQuest bosses;
+    private final SurvivorSchematic schematic;
+    private int buildMeta=-1;
+    private boolean fieldBuild;
     private int reloadUntil, nextReload;
     private AtomicBoolean cancelled = new AtomicBoolean();
     private CompletableFuture<PathResult> pending;
@@ -157,7 +160,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         this.furnace=new SurvivorFurnace(this);
         season=new SurvivorSeason(this);autoTurret=new SurvivorTurret(this);vehicles=new SurvivorVehicles(this);arena=new SurvivorArena(this);
         this.lavaTrap=new SurvivorLavaTrap(this);this.defenseStation=new SurvivorDefenseStation(this);
-        this.foodRecovery=new SurvivorFood(this);this.journey=new SurvivorJourney(this);this.bosses=new SurvivorBossQuest(this);
+        this.foodRecovery=new SurvivorFood(this);this.journey=new SurvivorJourney(this);this.bosses=new SurvivorBossQuest(this);this.schematic=new SurvivorSchematic(this);
         // Forge mod packets bypass NetHandlerPlayServer.sendPacket and inspect channel().
         // An isolated channel without a Forge dispatcher makes those sends no-ops.
         this.connection = new NetHandlerPlayServer(server, new NetworkManager(EnumPacketDirection.SERVERBOUND) {
@@ -219,6 +222,13 @@ public final class SurvivorPlayer extends EntityPlayerMP {
     BlockPos homePosition(){return home;}
     SurvivorJourney journey(){return journey;}
     SurvivorBossQuest bosses(){return bosses;}
+    SurvivorSchematic schematic(){return schematic;}
+    boolean hasBuildRequest(){return buildGoal!=null;}
+    boolean requestSchematicBlock(BlockPos p,ItemStack stack){
+        if(stack.isEmpty()||!(stack.getItem() instanceof ItemBlock))return false;
+        if(!requestBuild(p,stack.getItem().getRegistryName(),true))return false;
+        buildMeta=stack.getMetadata();return true;
+    }
     @Override protected void updateFallState(double y,boolean ground,net.minecraft.block.state.IBlockState state,BlockPos pos){handleFalling(y,ground);}
     boolean hasBowForBoss(){return findBow()>=0;}
     boolean mineEggSupport(BlockPos p){return routeMine(p);}
@@ -277,7 +287,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
             items.append(i).append(":").append(s.getItem().getRegistryName()).append("@").append(s.getMetadata()).append(" x").append(s.getCount());
         }
         return getName()+" | HP="+getHealth()+"/"+getMaxHealth()+" hunger="+getFoodStats().getFoodLevel()+" | position="+getPosition()+" home="+home+" dimension="+world.provider.getDimension()+"\n"
-            +activity()+" | auto="+autonomousEnabled()+" | industry="+industryEnabled()+" | boss="+bosses.status()+" | journey="+journey.status()+" | search="+work.searchStatus()+" | navigation="+navigation+" empty="+emptyRoutes+" resets="+routeResets+" timeouts="+routeTimeouts+" bridges="+routeBuilt+" pendingTicks="+(pending==null?0:age-submittedAt)+" step="+step+"/"+path.length()+" goal="+plannedGoal+" | "+infrastructureStatus()+"\n"
+            +activity()+" | auto="+autonomousEnabled()+" | industry="+industryEnabled()+" | schematic="+schematic.status()+" | boss="+bosses.status()+" | journey="+journey.status()+" | search="+work.searchStatus()+" | navigation="+navigation+" empty="+emptyRoutes+" resets="+routeResets+" timeouts="+routeTimeouts+" bridges="+routeBuilt+" pendingTicks="+(pending==null?0:age-submittedAt)+" step="+step+"/"+path.length()+" goal="+plannedGoal+" | "+infrastructureStatus()+"\n"
             +"Historical tracked counters: "+SurvivorMemory.get((WorldServer)world).progress(getUniqueID())+"\nInventory: "+(items.length()==0?"empty":items.toString());
     }
     void recordVictory(){
@@ -447,7 +457,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
     private boolean requestBuild(BlockPos pos, net.minecraft.util.ResourceLocation item,boolean fieldBench) {
         if (!world.isBlockLoaded(pos) || (fieldBench?(pos.distanceSq(home)>128*128||pos.distanceSq(getPosition())>36):pos.distanceSq(home)>12*12) || !world.isAirBlock(pos) || !SurvivorPermissions.allowed(this,pos,true)) return false;
         if(buildGoal!=null)return buildGoal.equals(pos)&&java.util.Objects.equals(buildItem,item);
-        buildGoal = pos; buildItem = item; buildDeadline = age + 400; buildApproach=null;nextBuildApproach=0;invalidateRoute();return true;
+        buildGoal = pos; buildItem = item; buildMeta=-1;fieldBuild=fieldBench;buildDeadline = age + 400; buildApproach=null;nextBuildApproach=0;invalidateRoute();return true;
     }
     public void fortify() { queueShelter(home,0,1,1); }
     void queueShelter(BlockPos center,int worker,int workers,int levels){
@@ -462,7 +472,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         for(int x=-2;x<=2;x++)for(int z=-2;z<=2;z++)for(int dy=-4;dy<=0;dy++){
             if(x==0&&z==0)continue;
             BlockPos p=buildGoal.add(x,dy,z);
-            if(!standable(p)||p.distanceSq(home)>(buildItem!=null&&(buildItem.toString().equals("minecraft:crafting_table")||buildItem.toString().equals("minecraft:furnace")||buildItem.toString().equals("minecraft:iron_block")||buildItem.toString().equals("overlast:final_specimen")||buildItem.toString().equals("minecraft:beacon")||buildItem.toString().equals("minecraft:obsidian")||buildItem.toString().equals("minecraft:soul_sand")||buildItem.toString().equals("minecraft:torch"))?128*128:144))continue;
+            if(!standable(p)||!fieldBuild&&p.distanceSq(home)>(buildItem!=null&&(buildItem.toString().equals("minecraft:crafting_table")||buildItem.toString().equals("minecraft:furnace")||buildItem.toString().equals("minecraft:iron_block")||buildItem.toString().equals("overlast:final_specimen")||buildItem.toString().equals("minecraft:beacon")||buildItem.toString().equals("minecraft:obsidian")||buildItem.toString().equals("minecraft:soul_sand")||buildItem.toString().equals("minecraft:torch"))?128*128:144))continue;
             double d=getDistanceSqToCenter(p)+.25*p.distanceSq(buildGoal);
             if(d<best){best=d;buildApproach=p;}
         }
@@ -640,7 +650,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         nextBuild = age + 20;
         if (!world.isBlockLoaded(buildGoal) || !world.isAirBlock(buildGoal) || !SurvivorPermissions.allowed(this,buildGoal,true)) { buildGoal = null; return; }
         int slot = -1;
-        for (int i=0; i<36; i++) if (inventory.getStackInSlot(i).getItem() instanceof ItemBlock block && !inventory.getStackInSlot(i).isEmpty() && (buildItem != null ? buildItem.equals(block.getRegistryName()) : safeBuildingBlock(block))) { slot=i; break; }
+        for (int i=0; i<36; i++) if (inventory.getStackInSlot(i).getItem() instanceof ItemBlock block && !inventory.getStackInSlot(i).isEmpty() && (buildItem != null ? buildItem.equals(block.getRegistryName())&&(buildMeta<0||inventory.getStackInSlot(i).getMetadata()==buildMeta) : safeBuildingBlock(block))) { slot=i; break; }
         if (slot < 0) { skippedBlocks+=1+fortification.size();buildGoal=null;buildApproach=null;fortification.clear();invalidateRoute();return; }
         for (EnumFacing side : EnumFacing.values()) {
             if(buildItem!=null&&buildItem.toString().equals("minecraft:ladder")&&side!=EnumFacing.WEST)continue;
@@ -719,7 +729,8 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         BlockPos assistance=helpDestination();
         if(assistance==null)assistance=humanHelpDestination();
         if(assistance==null&&autonomousEnabled()&&target==null)assistance=SurvivorFinalBattle.rendezvous(this);
-        if(assistance==null&&autonomousEnabled()&&target==null&&action==SurvivorBrain.Action.PATROL&&!stressed)assistance=journey.plan(age);
+        if(assistance==null&&autonomousEnabled()&&target==null&&action==SurvivorBrain.Action.PATROL&&!stressed&&schematic.active())assistance=schematic.plan(age);
+        if(assistance==null&&!schematic.active()&&autonomousEnabled()&&target==null&&action==SurvivorBrain.Action.PATROL&&!stressed)assistance=journey.plan(age);
         if(action==SurvivorBrain.Action.PATROL&&assistance==null&&buildGoal==null&&!stressed&&autonomousEnabled()){
             boolean handled=vehicleWork(age);
             if(!handled&&vehicles.destination()==null&&buildGoal==null&&(role()==SurvivorProgression.Role.ENGINEER||role()==SurvivorProgression.Role.GUARD))turretWork(age);
