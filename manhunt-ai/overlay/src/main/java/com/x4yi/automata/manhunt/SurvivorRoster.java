@@ -62,6 +62,7 @@ public final class SurvivorRoster extends WorldSavedData {
         n.setBoolean("autonomous",bot.autonomousEnabled());
         n.setBoolean("industry",bot.industryEnabled());
         n.setString("goal",bot.technologyGoalId());
+        if(!bot.collectGoal().isEmpty())n.setTag("collect",bot.collectGoal().writeToNBT(new NBTTagCompound()));
         parked.setTag(key,n);markDirty();return true;
     }
     NBTTagCompound snapshot(String key){return contains(key)?parked.getCompoundTag(key).copy():null;}
@@ -92,7 +93,7 @@ public final class SurvivorRoster extends WorldSavedData {
         bot.industry(n.getBoolean("industry"));
         String goal=n.getString("goal");
         if(!goal.isEmpty())bot.techGoal(new net.minecraft.util.ResourceLocation(goal));
-        bot.journey().load(n);bot.bosses().load(n);bot.arena().load(n);bot.schematic().load(n);bot.inventory.markDirty();
+        bot.journey().load(n);bot.bosses().load(n);bot.arena().load(n);bot.schematic().load(n);if(n.hasKey("collect",10))bot.restoreCollect(new net.minecraft.item.ItemStack(n.getCompoundTag("collect")));bot.inventory.markDirty();
     }
     @Override public void readFromNBT(NBTTagCompound n){parked=n.getCompoundTag("parked");recruited=n.getCompoundTag("recruited");imported=n.getCompoundTag("imported");}
     @Override public NBTTagCompound writeToNBT(NBTTagCompound n){n.setTag("parked",parked);n.setTag("recruited",recruited);n.setTag("imported",imported);return n;}

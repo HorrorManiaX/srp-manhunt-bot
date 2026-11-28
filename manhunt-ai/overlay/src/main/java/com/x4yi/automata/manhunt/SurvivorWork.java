@@ -21,7 +21,10 @@ final class SurvivorWork {
     private final SurvivorProgression.Role role;
     private final SurvivorTechnology technology;
     private final SurvivorTaskChain taskChain=new SurvivorTaskChain();
-    private int nextTech,nextDefenseMaterials,nextEquipment,nextSeasonResource;
+    private int nextTech,nextDefenseMaterials,nextEquipment,nextSeasonResource,nextCatalogue;
+    private final SurvivorTechnology catalogueCraft;
+    private ItemStack collectGoal=ItemStack.EMPTY;
+    private int catalogueSource;
     private String acquisition="idle";
     private boolean industry;
     private int defenseDeficit;
@@ -70,16 +73,25 @@ final class SurvivorWork {
     private boolean inRange(BlockPos p){return p.distanceSq(bot.getPosition())<=128*128;}
     boolean wantsIngredient(ItemStack stack){
         if(stack.isEmpty())return false;
-        for(ItemStack need:new ItemStack[]{technology.missingResource(),bot.seasonMissingResource(),bot.journey().supplyNeed()})if(!need.isEmpty()&&need.getItem()==stack.getItem()&&(need.getMetadata()==32767||need.getMetadata()==stack.getMetadata()))return true;
+        for(ItemStack need:new ItemStack[]{technology.missingResource(),bot.seasonMissingResource(),bot.journey().supplyNeed(),collectGoal,bot.schematic().need(),catalogueCraft.missingResource()})if(!need.isEmpty()&&need.getItem()==stack.getItem()&&(need.getMetadata()==32767||need.getMetadata()==stack.getMetadata()))return true;
         return false;
     }
     String searchStatus(){return searchStatus+" | acquisition="+acquisition+" | tasks="+taskChain.status()+" | wood seen="+woodSeen+" denied="+woodDenied+" unreachable="+woodUnreachable+(target==null?"":" target="+target+" progress="+Math.round(progress*100)+"%");}
     private void reject(BlockPos p){if(p==null)return;failedTargets.put(p.toImmutable(),age+2400);while(failedTargets.size()>64)failedTargets.remove(failedTargets.keySet().iterator().next());}
     private boolean rejected(BlockPos p){return failedTargets.getOrDefault(p,0)>age;}
     private SurvivorProgression.Task task=SurvivorProgression.Task.IDLE;
-    SurvivorWork(SurvivorPlayer bot,BlockPos home) {this.bot=bot;this.home=home;role=SurvivorProgression.role(bot.getUniqueID().hashCode());technology=new SurvivorTechnology(bot);}
+    SurvivorWork(SurvivorPlayer bot,BlockPos home) {this.bot=bot;this.home=home;role=SurvivorProgression.role(bot.getUniqueID().hashCode());technology=new SurvivorTechnology(bot);catalogueCraft=new SurvivorTechnology(bot);}
     String status(){return role.name()+"/"+(enabled?task.name():"DISABLED")+"/industry="+industry+(technology.active()?" goal="+technology.status():"");}
     boolean goal(net.minecraft.util.ResourceLocation id){return technology.setGoal(id);}
+    boolean collect(net.minecraft.util.ResourceLocation id,int meta,int count){
+        Item item=net.minecraftforge.fml.common.registry.ForgeRegistries.ITEMS.getValue(id);
+        if(item==null||item==Items.AIR||count<1||count>64||meta<0||meta>32767)return false;
+        collectGoal=new ItemStack(item,count,meta);catalogueSource=0;clear();requestedOre=null;return true;
+    }
+    void clearCollect(){collectGoal=ItemStack.EMPTY;clear();requestedOre=null;}
+    ItemStack collectGoal(){return collectGoal.copy();}
+    void restoreCollect(ItemStack stack){collectGoal=stack.copy();}
+    private int exactCount(ItemStack need){int n=0;for(int i=0;i<36;i++){ItemStack s=bot.inventory.getStackInSlot(i);if(!s.isEmpty()&&s.getItem()==need.getItem()&&(need.getMetadata()==32767||s.getMetadata()==need.getMetadata()))n+=s.getCount();}return n;}
     void clearGoal(){technology.clear();}
     void industry(boolean value){industry=value;requestedOre=null;if(!value)clear();}
     SurvivorProgression.Role role(){return role;}
@@ -252,6 +264,10 @@ final class SurvivorWork {
         if(target!=null && (age>=deadline||!matches(target,task))){if(age>=deadline)reject(target);clear();}
         if(target!=null)return;
         if(age<nextPlan)return;nextPlan=age+(scanOrigin!=null?3:10);
+        if(!collectGoal.isEmpty()){
+            if(exactCount(collectGoal)>=collectGoal.getCount()){collectGoal=ItemStack.EMPTY;acquisition="collection complete";}
+            else if(age>=nextCatalogue){nextCatalogue=age+10;if(acquire(collectGoal))return;}
+        }
         ItemStack schematicNeed=bot.schematic().need();
         if(!schematicNeed.isEmpty()&&acquire(schematicNeed))return;
         ItemStack journeyNeed=bot.journey().supplyNeed();
@@ -336,8 +352,30 @@ final class SurvivorWork {
             if(!fuel)return mineOre(Blocks.COAL_ORE);
             return bot.smelt(input.getItem().getRegistryName());
         }
-        if(item==Item.getItemFromBlock(Blocks.COBBLESTONE))return mineOre(Blocks.STONE);
-        if(item==Item.getItemFromBlock(Blocks.SAND))return mineOre(Blocks.SAND);
+        var sources=SurvivorResourceCatalogue.sources(need,world().provider.getDimension());
+        if(!sources.isEmpty()){
+            var source=sources.get(Math.floorMod(catalogueSource,sources.size()));
+            if(source.tier()>=3&&!has(Items.IRON_PICKAXE,Items.DIAMOND_PICKAXE))return industrialStep();
+            if(source.tier()>=2&&!has(Items.STONE_PICKAXE,Items.IRON_PICKAXE,Items.DIAMOND_PICKAXE))return false;
+            if(source.tier()>=1&&!has(Items.WOODEN_PICKAXE,Items.STONE_PICKAXE,Items.IRON_PICKAXE,Items.DIAMOND_PICKAXE))return false;
+            if(mineOre(source.block()))return true;
+            catalogueSource++;return false;
+        }
+        if(!SurvivorCrafting.recipesFor(item).isEmpty()){
+            if(!SurvivorCrafting.nearbyBench(bot)){ensureBench();return true;}
+            if(catalogueCraft.produceOnce(item.getRegistryName(),need.getMetadata()==32767?-1:need.getMetadata()))return true;
+            ItemStack leaf=catalogueCraft.missingResource();
+            if(!leaf.isEmpty()&&leaf.getItem()!=item){
+                var raw=SurvivorResourceCatalogue.sources(leaf,world().provider.getDimension());
+                if(!raw.isEmpty()){
+                    var source=raw.get(Math.floorMod(catalogueSource,raw.size()));
+                    if(source.tier()>=3&&!has(Items.IRON_PICKAXE,Items.DIAMOND_PICKAXE))return industrialStep();
+                    if(source.tier()>=1&&!stock().pickaxe())return false;
+                    if(source.tier()>=2&&!stock().stonePickaxe())return false;
+                    return mineOre(source.block());
+                }
+            }
+        }
         acquisition+=" (requires other source)";
         return false;
     }

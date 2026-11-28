@@ -306,6 +306,10 @@ public final class SurvivorPlayer extends EntityPlayerMP {
     boolean furnaceStation(){return buildGoal==null&&furnace.queueStation();}
     void autonomous(boolean enable){work.enabled(enable);invalidateRoute();}
     boolean techGoal(net.minecraft.util.ResourceLocation id){return work.goal(id);}
+    boolean collect(net.minecraft.util.ResourceLocation id,int meta,int count){return work.collect(id,meta,count);}
+    void clearCollect(){work.clearCollect();}
+    ItemStack collectGoal(){return work.collectGoal();}
+    void restoreCollect(ItemStack stack){work.restoreCollect(stack);}
     void clearTechGoal(){work.clearGoal();}
     void faceBlock(BlockPos p){lookAt(p.getX()+.5,p.getY()+.5,p.getZ()+.5);}
     int equipInventorySlot(int i){if(i<0||i>=36)return -1;if(i>=9){int h=inventory.currentItem;ItemStack old=inventory.getStackInSlot(h);inventory.setInventorySlotContents(h,inventory.getStackInSlot(i));inventory.setInventorySlotContents(i,old);i=h;inventory.markDirty();}inventory.currentItem=i;return i;}
