@@ -18,13 +18,14 @@ final class SurvivorEquipment {
     }
     // Vanilla ranged fallback makes the season independent of rare firearm loot.
     static ItemStack rangedNeed(SurvivorPlayer bot){
-        if(bot.getTotalArmorValue()<8||SurvivorWeapons.loadedGun(bot)>=0)return ItemStack.EMPTY;
-        if(!has(bot,Items.BOW)){
+        boolean dragonRequired=!bot.bosses().hasEgg()&&!bot.bosses().specimen();
+        if(bot.getTotalArmorValue()<8||!dragonRequired&&SurvivorWeapons.loadedGun(bot)>=0)return ItemStack.EMPTY;
+        if(!usableBow(bot)){
             if(count(bot,Items.STRING)<3)return new ItemStack(Items.STRING,3);
             if(count(bot,Items.STICK)<3)return new ItemStack(Items.STICK,3);
             return new ItemStack(Items.BOW);
         }
-        if(count(bot,Items.ARROW)<16){
+        if(count(bot,Items.ARROW)<(dragonRequired?48:16)){
             if(!has(bot,Items.FLINT))return new ItemStack(Items.FLINT);
             if(!has(bot,Items.FEATHER))return new ItemStack(Items.FEATHER);
             if(!has(bot,Items.STICK))return new ItemStack(Items.STICK);
@@ -32,6 +33,11 @@ final class SurvivorEquipment {
         }
         return ItemStack.EMPTY;
     }
+    static boolean usableBow(SurvivorPlayer bot){
+        for(int i=0;i<36;i++){ItemStack stack=bot.inventory.getStackInSlot(i);if(!stack.isEmpty()&&stack.getItem()==Items.BOW&&stack.getMaxDamage()-stack.getItemDamage()>=12)return true;}
+        return false;
+    }
+    static boolean dragonReady(SurvivorPlayer bot){return usableBow(bot)&&count(bot,Items.ARROW)>=48;}
     static boolean needsIron(SurvivorPlayer bot){
         for(var slot:new EntityEquipmentSlot[]{EntityEquipmentSlot.HEAD,EntityEquipmentSlot.CHEST,EntityEquipmentSlot.LEGS,EntityEquipmentSlot.FEET}){
             ItemStack worn=bot.getItemStackFromSlot(slot);

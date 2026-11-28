@@ -24,7 +24,7 @@ final class SurvivorJourney {
     ItemStack supplyNeed(){
         if(constructPortal&&desired==-1)return construction.need();
         if(desired==1&&stronghold.needsEyes())return new ItemStack(Items.ENDER_EYE);
-        if(bot.world.provider.getDimension()==1)return bot.bosses().endSupply();
+        if(bot.world.provider.getDimension()==1){ItemStack need=bot.bosses().endSupply();if(!need.isEmpty())return need;}
         return ItemStack.EMPTY;
     }
     String status(){return status+(constructPortal?" | "+construction.status():"")+(desired==1?" | "+stronghold.status():"");}
@@ -63,7 +63,7 @@ final class SurvivorJourney {
             else if(needSand()&&!needBlaze()&&!needSkulls()){status="collecting soul sand";return null;}
             else return netherExpedition(age);
         }
-        if(desired==Integer.MIN_VALUE&&bot.world.provider.getDimension()==0&&bot.industryEnabled()&&bot.autonomousEnabled()&&!bot.bosses().hasEgg()&&!bot.bosses().specimen()&&!needBlaze()&&bot.getTotalArmorValue()>=12&&bot.hasLoadedGun())request(1);
+        if(desired==Integer.MIN_VALUE&&bot.world.provider.getDimension()==0&&bot.industryEnabled()&&bot.autonomousEnabled()&&!bot.bosses().hasEgg()&&!bot.bosses().specimen()&&!needBlaze()&&bot.getTotalArmorValue()>=12&&SurvivorEquipment.dragonReady(bot))request(1);
         if(desired==Integer.MIN_VALUE)return null;
         if(bot.world.provider.getDimension()==desired){desired=Integer.MIN_VALUE;return null;}
         if(portalAt(portal)){

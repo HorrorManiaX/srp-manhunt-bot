@@ -22,7 +22,9 @@ import net.minecraft.nbt.NBTTagCompound;
  */
 final class SurvivorBossQuest {
     private final SurvivorPlayer bot;
-    private BlockPos altar,egg,eggSearch;
+    private BlockPos altar,egg,eggSearch,endWaypoint;
+    private int endWaypointUntil,endCursor;
+    private boolean crystalsObserved(){return !bot.world.getEntitiesWithinAABB(EntityEnderCrystal.class,bot.getEntityBoundingBox().grow(80),e->!e.isDead).isEmpty();}
     private int siteIndex,nextSite,nextRitual,started,starsBefore,eggCursor,nextEgg;
     private boolean waitingWither;
     private String status="idle";
@@ -128,7 +130,8 @@ final class SurvivorBossQuest {
         for(var e:bot.world.getEntitiesWithinAABB(EntityEnderCrystal.class,bot.getEntityBoundingBox().grow(48))){
             double d=bot.getDistanceSq(e);if(!e.isDead&&d>64&&d<closest&&bot.canEntityBeSeen(e)){crystal=e;closest=d;}
         }
-        if(crystal!=null&&bot.hasBowForBoss()){status="shooting End crystal";bot.bossBow(crystal);return true;}
+        if(crystal!=null&&bot.hasBowForBoss()&&bot.bossBow(crystal)){status="shooting End crystal";return true;}
+        if(crystalsObserved())return false;
         EntityDragon dragon=null;closest=48*48;
         for(var e:bot.world.getEntitiesWithinAABB(EntityDragon.class,bot.getEntityBoundingBox().grow(48))){double d=bot.getDistanceSq(e);if(e.isEntityAlive()&&d<closest){dragon=e;closest=d;}}
         if(dragon==null)return false;
@@ -137,16 +140,55 @@ final class SurvivorBossQuest {
             status="attacking perched dragon head";bot.bossMelee(head);return true;
         }
         if(bot.hasBowForBoss()&&bot.getDistanceSq(head)>9&&bot.getDistanceSq(head)<=48*48&&bot.canEntityBeSeen(head)){
-            status="shooting dragon";bot.bossBow(head);return true;
+            if(bot.bossBow(head)){status="shooting dragon";return true;}
         }
         return false;
     }
     BlockPos endPlan(int age){
         if(bot.world.provider.getDimension()!=1||hasEgg())return null;
+        if(!bot.hasBowForBoss()&&crystalsObserved()){status="need ranged supplies for End crystals";return null;}
+        if(crystalsObserved()){
+            status="repositioning to visible End crystal";
+            if(endWaypoint!=null&&age<endWaypointUntil&&bot.getDistanceSqToCenter(endWaypoint)>2&&SurvivorTerrain.stand(bot.world,endWaypoint))return endWaypoint;
+            endWaypoint=null;long stop=System.nanoTime()+500_000L;
+            var crystals=bot.world.getEntitiesWithinAABB(EntityEnderCrystal.class,bot.getEntityBoundingBox().grow(80),e->!e.isDead);
+            crystals.sort(java.util.Comparator.comparingDouble(e->bot.getDistanceSq(e)));
+            BlockPos here=bot.getPosition();double best=Double.POSITIVE_INFINITY;
+            for(int i=0;i<24&&System.nanoTime()<stop;i++){
+                int k=Math.floorMod(endCursor++,64);double angle=(k%16)*Math.PI/8;int radius=4+4*(k/16);
+                BlockPos column=here.add(Math.round(Math.cos(angle)*radius),0,Math.round(Math.sin(angle)*radius));
+                for(int dy:new int[]{0,1,-1,3,-3,6,-6}){
+                    BlockPos q=column.up(dy);if(!SurvivorTerrain.stand(bot.world,q))continue;
+                    var eye=new Vec3d(q).add(.5,bot.getEyeHeight(),.5);
+                    for(int j=0;j<Math.min(8,crystals.size());j++){
+                        var crystal=crystals.get(j);var point=new Vec3d(crystal.posX,crystal.posY+crystal.height*.5,crystal.posZ);
+                        double d=eye.squareDistanceTo(point);if(d<64||d>48*48||bot.world.rayTraceBlocks(eye,point,false,true,false)!=null)continue;
+                        double score=bot.getDistanceSqToCenter(q)+d*.1;if(score<best){best=score;endWaypoint=q;}
+                    }
+                }
+            }
+            if(endWaypoint!=null){endWaypointUntil=age+200;return endWaypoint;}
+        }
+        // Vanilla End portal/dragon arena is centered on the main island. Use loaded,
+        // standable waypoints only; never teleport to the fountain or create terrain.
+        if(bot.getPosition().getX()* (long)bot.getPosition().getX()+bot.getPosition().getZ()*(long)bot.getPosition().getZ()>32*32){
+            if(endWaypoint!=null&&age<endWaypointUntil&&bot.getDistanceSqToCenter(endWaypoint)>2&&SurvivorTerrain.stand(bot.world,endWaypoint))return endWaypoint;
+            BlockPos here=bot.getPosition(),best=null;double score=here.getX()*(double)here.getX()+here.getZ()*(double)here.getZ();
+            double heading=Math.atan2(-bot.posZ,-bot.posX);long stop=System.nanoTime()+500_000L;
+            for(double turn:new double[]{0,.4,-.4,.8,-.8,1.2,-1.2})for(int radius:new int[]{8,16,24}){
+                if(System.nanoTime()>stop)break;
+                BlockPos col=here.add(Math.round(Math.cos(heading+turn)*radius),0,Math.round(Math.sin(heading+turn)*radius));
+                for(int dy:new int[]{0,1,-1,3,-3,6,-6,12,-12,16,-16}){
+                    BlockPos p=col.up(dy);if(!SurvivorTerrain.stand(bot.world,p))continue;
+                    double d=p.getX()*(double)p.getX()+p.getZ()*(double)p.getZ();if(d<score){score=d;best=p;}
+                }
+            }
+            if(best!=null){endWaypoint=best;endWaypointUntil=age+200;status="approaching main End island";return best;}
+        }
         for(var dragon:bot.world.getEntitiesWithinAABB(EntityDragon.class,bot.getEntityBoundingBox().grow(64))){
             if(!dragon.isEntityAlive())continue;
             if(dragon.getPhaseManager().getCurrentPhase().getIsStationary()){status="approaching perched dragon";return approach(dragon.dragonPartHead.getPosition());}
-            status="waiting for dragon to perch";return null;
+            status="waiting for dragon to perch";return bot.getPosition();
         }
         if(egg==null||!bot.world.isBlockLoaded(egg)||bot.world.getBlockState(egg).getBlock()!=Blocks.DRAGON_EGG){
             egg=null;

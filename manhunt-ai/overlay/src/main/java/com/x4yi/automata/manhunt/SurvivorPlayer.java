@@ -271,17 +271,18 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         moveForward=0;moveStrafing=0;
         if(age>=nextAttack&&getCooledAttackStrength(0)>=.9f){attackTargetEntityWithCurrentItem(part);swingArm(EnumHand.MAIN_HAND);nextAttack=age+8;}
     }
-    void bossBow(net.minecraft.entity.Entity enemy){
-        int slot=findBow();if(slot<0||enemy.isDead||!canEntityBeSeen(enemy)){cancelActiveUse();return;}
-        double distance=Math.sqrt(getDistanceSq(enemy));if(distance<3||distance>48){cancelActiveUse();return;}
+    boolean bossBow(net.minecraft.entity.Entity enemy){
+        int slot=findBow();if(slot<0||enemy.isDead||!canEntityBeSeen(enemy)){cancelActiveUse();return false;}
+        double distance=Math.sqrt(getDistanceSq(enemy));if(distance<3||distance>48){cancelActiveUse();return false;}
         var from=getPositionEyes(1F);var to=new net.minecraft.util.math.Vec3d(enemy.posX,enemy.posY+enemy.height*.5,enemy.posZ);
         for(EntityLivingBase ally:world.getEntitiesWithinAABB(EntityLivingBase.class,new net.minecraft.util.math.AxisAlignedBB(from.x,from.y,from.z,to.x,to.y,to.z).grow(1))){
-            if(ally==this||ManhuntCompat.isHostile(ally))continue;if(ally.getEntityBoundingBox().grow(.35).calculateIntercept(from,to)!=null){cancelActiveUse();return;}
+            if(ally==this||ManhuntCompat.isHostile(ally))continue;if(ally.getEntityBoundingBox().grow(.35).calculateIntercept(from,to)!=null){cancelActiveUse();return false;}
         }
         bowSlot=equipInventorySlot(slot);moveForward=0;moveStrafing=0;
         double lead=Math.min(15,distance/3);lookAt(enemy.posX+enemy.motionX*lead,enemy.posY+enemy.height*.5+.0028*distance*distance,enemy.posZ+enemy.motionZ*lead);
         if(!isHandActive()&&age>=nextAttack)setActiveHand(EnumHand.MAIN_HAND);
         if(isHandActive()&&getActiveItemStack().getItem()==Items.BOW&&getItemInUseMaxCount()>=20){stopActiveHand();nextAttack=age+15;}
+        return true;
     }
     int ageTicks(){return age;}
     @Override public net.minecraft.entity.Entity changeDimension(int dim,net.minecraftforge.common.util.ITeleporter teleporter){
@@ -402,7 +403,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
     private void scanThreats() {
         closeEnemies=0;
         java.util.List<EntityLivingBase> candidates=world.getEntitiesWithinAABB(EntityLivingBase.class,getEntityBoundingBox().grow(20),
-            e -> e!=this && e.isEntityAlive() && ManhuntCompat.isHostile(e)&&!(world.provider.getDimension()==1&&e instanceof net.minecraft.entity.monster.EntityEnderman enderman&&enderman.getAttackTarget()!=this));
+            e -> e!=this && e.isEntityAlive() && ManhuntCompat.isHostile(e)&&!(world.provider.getDimension()==1&&e instanceof net.minecraft.entity.monster.EntityEnderman enderman&&enderman.getAttackTarget()!=this)&&!(world.provider.getDimension()==1&&autonomousEnabled()&&e instanceof net.minecraft.entity.boss.EntityDragon));
         candidates.sort(java.util.Comparator.comparingDouble(e -> getDistanceSq(e)));
         EntityLivingBase best=null; double score=Double.MAX_VALUE;
         for(int i=0;i<Math.min(8,candidates.size());i++) {
@@ -806,6 +807,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         if (target != null && (target.world != world || !target.isEntityAlive() || !ManhuntCompat.isHostile(target) || getDistanceSq(target) > 24 * 24)) target = null;
         boolean visible=target!=null && canEntityBeSeen(target);
         if(visible && age>=explosionUntil) {lastThreat=target.getPosition();lastThreatTick=age;}
+        if(target!=null&&world.provider.getDimension()==1&&autonomousEnabled()&&target instanceof net.minecraft.entity.boss.EntityDragon){target=null;closeEnemies=0;}
         if(target!=null&&world.provider.getDimension()==1&&target instanceof net.minecraft.entity.monster.EntityEnderman enderman&&enderman.getAttackTarget()!=this){target=null;closeEnemies=0;}
         if(target!=null && !visible && age-lastThreatTick>60){target=null;closeEnemies=0;}
         visible=target!=null&&visible;
@@ -829,7 +831,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
             for(int i=0;i<36;i++){ItemStack apple=inventory.getStackInSlot(i);if(!apple.isEmpty()&&apple.getItem()==Items.GOLDEN_APPLE){foodSlot=i;action=SurvivorBrain.Action.EAT;break;}}
         }
         if(action==SurvivorBrain.Action.APPROACH&&target!=null&&!journey.expeditionActive()&&!work.huntTarget(target)&&getPosition().distanceSq(home)>32*32&&!(target instanceof net.minecraft.entity.boss.EntityWither)&&!(target instanceof net.minecraft.entity.boss.EntityDragon)&&world.provider.getDimension()!=-1)action=SurvivorBrain.Action.RETREAT;
-        if(!dangerousHere()&&autonomousEnabled()&&!stressed&&(target==null||target instanceof net.minecraft.entity.boss.EntityDragon)&&bosses.dragonCombat(age)){activity="boss combat";invalidateRoute();onUpdateEntity();return;}
+        if(action!=SurvivorBrain.Action.EAT&&action!=SurvivorBrain.Action.EVADE&&!dangerousHere()&&autonomousEnabled()&&!stressed&&(target==null||target instanceof net.minecraft.entity.boss.EntityDragon)&&bosses.dragonCombat(age)){activity="boss combat";invalidateRoute();onUpdateEntity();return;}
         if(action==SurvivorBrain.Action.RANGED&&gunSlot<0&&target!=null&&getDistanceSq(target)<9)action=findMelee()>=0&&target.getHealth()<=getMaxHealth()*2?SurvivorBrain.Action.MELEE:SurvivorBrain.Action.RETREAT;
         boolean retreat=action==SurvivorBrain.Action.RETREAT || action==SurvivorBrain.Action.EVADE;
         activity=retreat?"retreat":action==SurvivorBrain.Action.EAT?"eat":target!=null?"combat":action==SurvivorBrain.Action.BUILD?"build":action==SurvivorBrain.Action.SCAVENGE?"scavenge":action==SurvivorBrain.Action.EAT?"eat":"patrol";
