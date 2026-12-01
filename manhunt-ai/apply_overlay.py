@@ -125,6 +125,21 @@ s=gradle.read_text(encoding='utf-8')
 # Upstream GUI unit tests still require X4UI on their compile/runtime classpath.
 # implementation is a Gradle build dependency, not a bundled or mandatory Forge mod dependency.
 # Keep it unchanged for the upstream test suite.
+s += """
+// Bundle private standalone extractor libraries; do not expose them to the mod classloader.
+configurations { manhuntExtract }
+dependencies {
+    manhuntExtract 'io.airlift:aircompressor:0.27'
+    manhuntExtract 'org.apache.commons:commons-compress:1.28.0'
+    compileOnly configurations.manhuntExtract
+}
+tasks.named('jar') {
+    from(configurations.manhuntExtract) { into 'META-INF/manhunt-extract' }
+}
+tasks.register('manhuntExtractClasspath') {
+    doLast { println configurations.manhuntExtract.asPath }
+}
+"""
 gradle.write_text(s,encoding='utf-8')
 
 # Per-survivor server path engine: no client Baritone bootstrap or Fabric mixins.

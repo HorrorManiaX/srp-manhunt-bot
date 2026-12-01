@@ -163,24 +163,71 @@ final class SurvivorOllamaRuntime {
         Path exe=dir.resolve(windows()?"ollama.exe":"bin/ollama");
         return Files.isRegularFile(dir.resolve(".verified"))&&Files.isRegularFile(exe)?exe:null;
     }
+    private static boolean verified(Path file,Asset a)throws Exception{
+        if(!Files.isRegularFile(file)||Files.size(file)!=a.bytes())return false;
+        MessageDigest digest=MessageDigest.getInstance("SHA-256");
+        try(var in=new DigestInputStream(Files.newInputStream(file),digest)){in.transferTo(OutputStream.nullOutputStream());}
+        return HexFormat.of().formatHex(digest.digest()).equals(a.sha());
+    }
+    private static void extractLinux(Path archive,Path staging)throws Exception{
+        Path bundle=Files.createTempDirectory(ROOT,"extractor-");
+        try{
+            Path mod=Path.of(SurvivorOllamaRuntime.class.getProtectionDomain().getCodeSource().getLocation().toURI());
+            if(!Files.isRegularFile(mod))throw new IOException("extractor requires packaged mod JAR");
+            List<String> cp=new ArrayList<>();cp.add(mod.toString());
+            try(var jar=new java.util.jar.JarFile(mod.toFile())){
+                var entries=jar.entries();
+                while(entries.hasMoreElements()){
+                    var e=entries.nextElement();String name=e.getName();
+                    if(!name.startsWith("META-INF/manhunt-extract/")||!name.endsWith(".jar"))continue;
+                    Path dest=bundle.resolve(Path.of(name).getFileName());
+                    try(var in=jar.getInputStream(e)){Files.copy(in,dest);}
+                    cp.add(dest.toString());
+                }
+            }
+            if(cp.size()<3)throw new IOException("bundled extractor dependencies missing");
+            Path java=Path.of(System.getProperty("java.home"),"bin","java");
+            Path log=ROOT.resolve("extractor.log");
+            Process child=new ProcessBuilder(java.toString(),"-Xmx512m","-cp",String.join(File.pathSeparator,cp),
+                "com.x4yi.automata.manhunt.SurvivorOllamaExtract",archive.toString(),staging.toString())
+                .redirectErrorStream(true).redirectOutput(log.toFile()).start();
+            if(!child.waitFor(30,TimeUnit.MINUTES)){child.destroyForcibly();throw new IOException("embedded extractor timeout");}
+            if(child.exitValue()!=0){
+                String detail="";
+                if(Files.size(log)<32768){var lines=Files.readAllLines(log);detail=lines.isEmpty()?"":lines.get(0);}
+                throw new IOException("embedded extractor exit "+child.exitValue()+" "+detail);
+            }
+        }finally{
+            try(var paths=Files.walk(bundle)){for(Path p:paths.sorted(Comparator.reverseOrder()).toList())Files.deleteIfExists(p);}
+        }
+    }
     private static Path install()throws Exception{
         Asset a=asset();
         long disk=DEFAULT_MODEL.endsWith(":7b")?12L:8L;
         if(Files.getFileStore(ROOT).getUsableSpace()<disk*1024*1024*1024)throw new IOException("need at least "+disk+" GiB free disk for portable Ollama and model");
-        Path archive=ROOT.resolve(a.name()+".part");
+        Path archive=ROOT.resolve(a.name()+".verified-download");
         Path staging=Files.createTempDirectory(ROOT,"extract-");
         try{
-            stage("downloading official Ollama "+VERSION+" ("+(a.bytes()/1048576)+" MiB)");
-            HttpClient download=HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(15)).followRedirects(HttpClient.Redirect.NORMAL).build();
-            var response=download.send(HttpRequest.newBuilder(URI.create("https://github.com/ollama/ollama/releases/download/"+VERSION+"/"+a.name()))
-                .timeout(Duration.ofMinutes(60)).GET().build(),HttpResponse.BodyHandlers.ofInputStream());
-            MessageDigest digest=MessageDigest.getInstance("SHA-256");long total=0;
-            try(InputStream in=response.body();OutputStream out=Files.newOutputStream(archive)){
-                if(response.statusCode()!=200)throw new IOException("runtime download HTTP "+response.statusCode());
-                byte[] buf=new byte[65536];int n;
-                while((n=in.read(buf))!=-1){total+=n;if(total>a.bytes())throw new IOException("oversized download");digest.update(buf,0,n);out.write(buf,0,n);}
-            }
-            if(total!=a.bytes()||!HexFormat.of().formatHex(digest.digest()).equals(a.sha()))throw new IOException("runtime SHA-256 or size mismatch");
+            if(!verified(archive,a)){
+                Files.deleteIfExists(archive);
+                Path part=ROOT.resolve(a.name()+".part");
+                try{
+                    stage("downloading official Ollama "+VERSION+" ("+(a.bytes()/1048576)+" MiB)");
+                    HttpClient download=HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(15)).followRedirects(HttpClient.Redirect.NORMAL).build();
+                    var response=download.send(HttpRequest.newBuilder(URI.create("https://github.com/ollama/ollama/releases/download/"+VERSION+"/"+a.name()))
+                        .timeout(Duration.ofMinutes(60)).GET().build(),HttpResponse.BodyHandlers.ofInputStream());
+                    MessageDigest digest=MessageDigest.getInstance("SHA-256");long total=0,last=0;
+                    try(InputStream in=response.body();OutputStream out=Files.newOutputStream(part)){
+                        if(response.statusCode()!=200)throw new IOException("runtime download HTTP "+response.statusCode());
+                        byte[] buf=new byte[65536];int n;
+                        while((n=in.read(buf))!=-1){total+=n;if(total>a.bytes())throw new IOException("oversized download");digest.update(buf,0,n);out.write(buf,0,n);
+                            if(total-last>=32L*1024*1024){last=total;status="downloading Ollama "+(100*total/a.bytes())+"% ("+(total/1048576)+"/"+(a.bytes()/1048576)+" MiB)";}
+                        }
+                    }
+                    if(total!=a.bytes()||!HexFormat.of().formatHex(digest.digest()).equals(a.sha()))throw new IOException("runtime SHA-256 or size mismatch");
+                    Files.move(part,archive,StandardCopyOption.REPLACE_EXISTING);
+                }finally{Files.deleteIfExists(part);}
+            }else stage("reusing verified Ollama archive");
             stage("extracting verified runtime");
             if(windows()){
                 try(ZipInputStream zip=new ZipInputStream(Files.newInputStream(archive))){
@@ -195,10 +242,7 @@ final class SurvivorOllamaRuntime {
                     }
                 }
             }else{
-                Process tar=new ProcessBuilder("tar","--zstd","-xf",archive.toString(),"-C",staging.toString())
-                    .redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.appendTo(ROOT.resolve("ollama.log").toFile())).start();
-                if(!tar.waitFor(15,TimeUnit.MINUTES)){tar.destroyForcibly();throw new IOException("runtime extraction timeout");}
-                if(tar.exitValue()!=0)throw new IOException("tar/zstd extraction failed; see ollama.log");
+                extractLinux(archive,staging);
             }
             Path exe=staging.resolve(windows()?"ollama.exe":"bin/ollama");
             if(!Files.isRegularFile(exe))throw new IOException("runtime executable missing");
@@ -207,9 +251,9 @@ final class SurvivorOllamaRuntime {
             Path target=ROOT.resolve(VERSION);
             if(Files.exists(target))throw new IOException("existing incomplete runtime directory: "+target);
             Files.move(staging,target);
+            Files.deleteIfExists(archive);
             return target.resolve(windows()?"ollama.exe":"bin/ollama");
         }finally{
-            Files.deleteIfExists(archive);
             if(Files.exists(staging))try(var paths=Files.walk(staging)){
                 for(Path p:paths.sorted(Comparator.reverseOrder()).toList())Files.deleteIfExists(p);
             }

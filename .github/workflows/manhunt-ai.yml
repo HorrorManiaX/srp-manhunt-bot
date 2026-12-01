@@ -85,6 +85,21 @@ jobs:
       - name: Build and test
         working-directory: automata-upstream
         run: bash gradlew build --no-daemon
+      - name: Test bundled Linux extractor
+        working-directory: automata-upstream
+        run: |
+          set -eu
+          tmp=$(mktemp -d)
+          mkdir -p "$tmp/input/bin" "$tmp/output" "$tmp/deps"
+          printf '#!/bin/sh\necho extractor-ok\n' > "$tmp/input/bin/ollama"
+          chmod +x "$tmp/input/bin/ollama"
+          ln -s ollama "$tmp/input/bin/ollama-link"
+          tar --zstd -cf "$tmp/test.tar.zst" -C "$tmp/input" .
+          mod=$(find build/libs -maxdepth 1 -name '*.jar' ! -name '*sources*' ! -name '*dev*' | head -n 1)
+          mod=$(realpath "$mod")
+          unzip -j "$mod" 'META-INF/manhunt-extract/*.jar' -d "$tmp/deps"
+          java -Xmx512m -cp "$mod:$tmp/deps/*" com.x4yi.automata.manhunt.SurvivorOllamaExtract "$tmp/test.tar.zst" "$tmp/output"
+          test "$("$tmp/output/bin/ollama-link")" = extractor-ok
       - uses: actions/upload-artifact@v4
         with:
           name: Manhunt-AI-jars
