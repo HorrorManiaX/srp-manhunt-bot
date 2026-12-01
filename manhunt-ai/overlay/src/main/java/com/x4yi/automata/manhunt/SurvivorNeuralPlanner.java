@@ -43,7 +43,7 @@ final class SurvivorNeuralPlanner {
             }catch(InterruptedException ex){Thread.currentThread().interrupt();}
             catch(ExecutionException|CancellationException ex){status="fallback";}
         }
-        if(pending!=null||allowed.size()<2||(nextRequest!=0&&now-nextRequest<0)
+        if(pending!=null||allowed.isEmpty()||(nextRequest!=0&&now-nextRequest<0)
             ||(retryAfter!=0&&now-retryAfter<0))return Goal.DEFAULT;
         // Jitter reduces request bursts when multiple bots first become eligible.
         nextRequest=now+TimeUnit.SECONDS.toNanos(30+ThreadLocalRandom.current().nextInt(11));
@@ -66,7 +66,7 @@ final class SurvivorNeuralPlanner {
                 +"Coordinate complementary jobs with nearby allies. At SRP phase 4 and later favor ranged supplies, defense and survivable technology over redundant mining. Use objective success/failure history to avoid repeating failed strategies. Do not invent resources or commands. DEFAULT preserves ordinary progression. "
                 +"Return only a JSON object with a single goal string, e.g. {\"goal\":\"DEFAULT\"}.");
             data.addProperty("prompt","Allowed goals: "+allowed+"\nServer observation: "+state);
-            JsonObject opts=new JsonObject();opts.addProperty("num_predict",48);opts.addProperty("temperature",0.2);opts.addProperty("num_ctx",4096);data.add("options",opts);
+            JsonObject opts=new JsonObject();opts.addProperty("num_predict",48);opts.addProperty("temperature",0.2);opts.addProperty("num_ctx",2048);opts.addProperty("num_thread",Math.max(1,Math.min(4,Integer.getInteger("manhunt.ai.ollama.threads",1))));data.add("options",opts);
             if(http==null)http=HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2))
                 .followRedirects(HttpClient.Redirect.NEVER).build();
             HttpRequest req=HttpRequest.newBuilder(URI.create("http://127.0.0.1:11434/api/generate"))

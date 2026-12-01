@@ -45,6 +45,18 @@ final class SurvivorEquipment {
         }
         return bot.getHeldItemOffhand().isEmpty()||!has(bot,Items.IRON_SWORD)&&!has(bot,Items.DIAMOND_SWORD);
     }
+    static boolean hasGun(SurvivorPlayer bot){for(int i=0;i<36;i++)if(SurvivorWeapons.isGun(bot.inventory.getStackInSlot(i)))return true;return false;}
+    static ItemStack gunNeed(SurvivorPlayer bot){
+        if(hasGun(bot))return ItemStack.EMPTY;
+        if(gunRecipes==null){
+            gunRecipes=new java.util.ArrayList<>();
+            for(var r:net.minecraftforge.fml.common.registry.ForgeRegistries.RECIPES.getValuesCollection()){
+                ItemStack out=r.getRecipeOutput();if(SurvivorWeapons.isGun(out)&&!r.isDynamic()&&!gunRecipes.contains(out.getItem()))gunRecipes.add(out.getItem());
+            }
+            gunRecipes.sort(java.util.Comparator.comparing(i->i.getRegistryName().toString()));
+        }
+        return gunRecipes.isEmpty()?ItemStack.EMPTY:new ItemStack(gunRecipes.get(Math.floorMod(bot.getUniqueID().hashCode(),gunRecipes.size())),1,32767);
+    }
     static boolean improve(SurvivorPlayer bot){
         if(!SurvivorCrafting.nearbyBench(bot))return false;
         if(bot.needsGate()&&!has(bot,Item.getItemFromBlock(net.minecraft.init.Blocks.OAK_FENCE_GATE))&&SurvivorCrafting.craftOutput(bot,Item.getItemFromBlock(net.minecraft.init.Blocks.OAK_FENCE_GATE),true))return true;

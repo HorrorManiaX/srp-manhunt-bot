@@ -96,6 +96,20 @@ public final class SurvivorMemory extends WorldSavedData {
         try{SurvivorChatPolicy.Topic.valueOf(topic);}catch(IllegalArgumentException ex){return "";}
         return "Ранее уже общались; число реплик: "+turns+"; последняя тема: "+topic+".";
     }
+    record Mission(String kind,String item,int count,int priority,String issuer,String request,String result){}
+    static SurvivorMemory missions(SurvivorPlayer bot){return get(bot.getServer().getWorld(0));}
+    Mission mission(UUID id){
+        var n=agent(id,false).getCompoundTag("adminMission");
+        return new Mission(n.getString("kind"),n.getString("item"),n.getInteger("count"),n.getInteger("priority"),n.getString("issuer"),n.getString("request"),n.getString("result"));
+    }
+    void mission(UUID id,Mission v){
+        var a=agent(id,true);var n=new NBTTagCompound();n.setString("kind",v.kind());n.setString("item",v.item());n.setInteger("count",v.count());n.setInteger("priority",v.priority());n.setString("issuer",v.issuer());n.setString("request",v.request());n.setString("result",v.result());a.setTag("adminMission",n);markDirty();
+    }
+    void missionResult(UUID id,String result){
+        Mission v=mission(id);if(v.kind().isEmpty()||v.result().equals(result))return;
+        mission(id,new Mission(v.kind(),v.item(),v.count(),v.priority(),v.issuer(),v.request(),result));
+    }
+    void clearMission(UUID id){agent(id,false).removeTag("adminMission");markDirty();}
     void rememberNeural(UUID id,String goal,boolean accepted){
         NBTTagCompound a=agent(id,true);
         a.setString("neuralGoal",goal);a.setBoolean("neuralAccepted",accepted);

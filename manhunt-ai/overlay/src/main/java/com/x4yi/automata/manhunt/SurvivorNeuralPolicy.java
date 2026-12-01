@@ -21,6 +21,13 @@ public final class SurvivorNeuralPolicy {
         if(industry&&tech)goals.add(Goal.TECH_RESOURCE);
         return goals;
     }
+    public static EnumSet<Goal> early(SurvivorProgression.Stock s,boolean overworld){
+        EnumSet<Goal> goals=EnumSet.of(Goal.DEFAULT);
+        if(overworld&&s.logs()==0&&s.planks()<4)goals.add(Goal.WOOD);
+        if(overworld&&s.pickaxe()&&!s.stonePickaxe()&&s.stone()<3)goals.add(Goal.STONE);
+        // Even when only DEFAULT is valid, an early diagnostic request is useful.
+        return goals;
+    }
     public static boolean completed(Goal goal,SurvivorProgression.Stock stock,int coal,int iron,int arrows,boolean techDone){
         return switch(goal){
             case WOOD -> stock.logs()>=8||stock.planks()>=24;

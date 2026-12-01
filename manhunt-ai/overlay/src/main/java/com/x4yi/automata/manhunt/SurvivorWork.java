@@ -29,6 +29,10 @@ final class SurvivorWork {
     private static final java.util.WeakHashMap<WorldServer,java.util.Map<java.util.UUID,NeuralClaim>> neuralClaims=new java.util.WeakHashMap<>();
     private record NeuralClaim(SurvivorNeuralPolicy.Goal goal,BlockPos home,long expiry){}
     private int nextTech,nextDefenseMaterials,nextEquipment,nextSeasonResource,nextCatalogue;
+    private String missionKey="";
+    private int nextMissionReport;
+    private boolean missionFortifyIssued;
+    private int missionFortifyBaseline;
     private final SurvivorTechnology catalogueCraft;
     private final SurvivorGatherTask gather;
     private final SurvivorTreeCare tree;
@@ -90,7 +94,7 @@ final class SurvivorWork {
         for(ItemStack need:new ItemStack[]{technology.missingResource(),bot.seasonMissingResource(),bot.journey().supplyNeed(),collectGoal,bot.schematic().need(),catalogueCraft.missingResource(),gather.wanted()})if(!need.isEmpty()&&need.getItem()==stack.getItem()&&(need.getMetadata()==32767||need.getMetadata()==stack.getMetadata()))return true;
         return false;
     }
-    String searchStatus(){return searchStatus+" | neural="+neural.status()+" | acquisition="+acquisition+" | tasks="+taskChain.status()+" | wood seen="+woodSeen+" denied="+woodDenied+" unreachable="+woodUnreachable+(target==null?"":" target="+target+" progress="+Math.round(progress*100)+"%");}
+    String searchStatus(){var mission=SurvivorMemory.missions(bot).mission(bot.getUniqueID());return searchStatus+" | mission="+mission.kind()+":"+mission.result()+" | neural="+neural.status()+" | acquisition="+acquisition+" | tasks="+taskChain.status()+" | wood seen="+woodSeen+" denied="+woodDenied+" unreachable="+woodUnreachable+(target==null?"":" target="+target+" progress="+Math.round(progress*100)+"%");}
     private void reject(BlockPos p){if(p==null)return;failedTargets.put(p.toImmutable(),age+2400);while(failedTargets.size()>64)failedTargets.remove(failedTargets.keySet().iterator().next());}
     private boolean rejected(BlockPos p){return failedTargets.getOrDefault(p,0)>age;}
     private SurvivorProgression.Task task=SurvivorProgression.Task.IDLE;
@@ -319,6 +323,9 @@ final class SurvivorWork {
         if(target!=null && (age>=deadline||!matches(target,task))){if(age>=deadline)reject(target);clear();}
         if(target!=null){gather.clear();return;}
         if(age<nextPlan)return;nextPlan=age+(scanOrigin!=null?3:10);
+        var initial=stock();
+        earlyNeural(initial);
+        if(missionWork(initial))return;
         if(!collectGoal.isEmpty()){
             if(exactCount(collectGoal)>=collectGoal.getCount()){collectGoal=ItemStack.EMPTY;gather.clear();acquisition="collection complete";}
             else if(acquire(collectGoal))return;
@@ -369,6 +376,68 @@ final class SurvivorWork {
             case SHELTER -> {bot.fortify();shelterQueued=true;}
             default -> {destination=null;}
         }
+    }
+    private void earlyNeural(SurvivorProgression.Stock stock){
+        if(stock.stonePickaxe()&&stock.bench()&&stock.sword()&&stock.food()>=2&&stock.sticks()>=2)return;
+        var phase=SurvivorSrpPhase.state(world());
+        var legal=SurvivorNeuralPolicy.early(stock,world().provider.getDimension()==0);
+        var mission=SurvivorMemory.missions(bot).mission(bot.getUniqueID());
+        var suggestion=neural.decide("early progression phase="+phase.phase()+" generation="+phase.generation()+" stock="+stock+" current="+task+" search="+searchStatus+" mission="+mission.kind()+"; basic tools remain mandatory",legal,phase.phase());
+        // Early suggestions are advisory; never skip the prerequisites for basic tools.
+        if(suggestion==SurvivorNeuralPolicy.Goal.WOOD&&stock.logs()==0&&stock.planks()<4&&task!=SurvivorProgression.Task.WOOD){clear();requestedOre=null;task=SurvivorProgression.Task.WOOD;}
+        if(suggestion==SurvivorNeuralPolicy.Goal.STONE&&stock.pickaxe()&&!stock.stonePickaxe()&&stock.stone()<3&&task!=SurvivorProgression.Task.STONE){clear();requestedOre=null;task=SurvivorProgression.Task.STONE;}
+    }
+    private boolean missionWork(SurvivorProgression.Stock stock){
+        var memory=SurvivorMemory.missions(bot);var mission=memory.mission(bot.getUniqueID());
+        if(mission.kind().isEmpty()||mission.result().startsWith("выполнено"))return false;
+        String signature=mission.kind()+":"+mission.item()+":"+mission.count()+":"+mission.request();
+        if(!signature.equals(missionKey)){missionKey=signature;missionFortifyIssued=false;nextMissionReport=0;}
+        if(!stock.stonePickaxe()||!stock.bench()||!stock.sword()){
+            memory.missionResult(bot.getUniqueID(),"готовлю базовые инструменты");return false;
+        }
+        boolean acted=false;String result="в работе";
+        switch(mission.kind()){
+            case "COLLECT","TECH" -> {
+                var item=net.minecraftforge.fml.common.registry.ForgeRegistries.ITEMS.getValue(new net.minecraft.util.ResourceLocation(mission.item()));
+                if(item==null||item==Items.AIR){result="предмет недоступен";break;}
+                int goal=mission.kind().equals("TECH")?1:mission.count();
+                ItemStack need=new ItemStack(item,goal,32767);int have=exactCount(need);
+                if(have>=goal)result="выполнено: "+have+"/"+goal+" "+mission.item();
+                else{result="добываю "+mission.item()+" "+have+"/"+goal;acted=acquire(need);}
+            }
+            case "FORTIFY" -> {
+                if(missionFortifyIssued&&!bot.neuralBuildPending()){
+                    result=bot.neuralBlocksPlaced()>missionFortifyBaseline?"выполнено: поставлено "+bot.neuralBlocksPlaced()+" блоков":"не удалось поставить блоки; повторю";
+                    if(!result.startsWith("выполнено"))missionFortifyIssued=false;
+                }else if(missionFortifyIssued){result="строю укрепление";acted=true;}
+                else if(bot.constructionStock()<24){result="собираю блоки для укрепления";acted=acquire(new ItemStack(Item.getItemFromBlock(Blocks.COBBLESTONE),32,32767));}
+                else{bot.fortify();missionFortifyIssued=true;missionFortifyBaseline=0;result="поставил строительство в очередь";acted=true;}
+            }
+            case "EQUIP","CAMPAIGN" -> {
+                boolean gun=SurvivorEquipment.hasGun(bot);
+                if(bot.getTotalArmorValue()<12){result="добываю броню";acted=SurvivorEquipment.improve(bot)||industrialStep(true);}
+                else if(!gun){
+                    result="ищу рецепт и компоненты огнестрельного оружия";
+                    ItemStack wanted=SurvivorEquipment.gunNeed(bot);
+                    if(!wanted.isEmpty())acted=acquire(wanted);
+                }else if(SurvivorWeapons.loadedGun(bot)<0){result="заряжаю оружие и добываю боеприпасы";acted=SurvivorWeapons.craftAmmo(bot);}
+                else if(mission.kind().equals("EQUIP"))result="выполнено: броня и заряженное оружие";
+                else {
+                    result="готовлю материалы финальной битвы: "+bot.activity();
+                    if(bot.seasonWork(age))acted=true;
+                    else if(acquire(bot.seasonMissingResource()))acted=true;
+                    else if(bot.seasonNeedsIron())acted=industrialStep(true);
+                    // Existing journey/boss/arena logic handles genuine boss fights and placement.
+                }
+            }
+            default -> {return false;}
+        }
+        if(result.length()>400)result=result.substring(0,400);
+        memory.missionResult(bot.getUniqueID(),result);
+        if(result.startsWith("выполнено")||age>=nextMissionReport&&nextMissionReport!=0){
+            SurvivorTelemetry.event("chat",bot,"Поручение: "+result);nextMissionReport=age+12000;
+        }else if(nextMissionReport==0)nextMissionReport=age+12000;
+        return acted;
     }
     private void finishNeural(boolean success){
         if(neuralGoal==SurvivorNeuralPolicy.Goal.DEFAULT)return;

@@ -83,69 +83,95 @@ public final class SurvivorService extends CommandBase {
             queueAmbient(ally,bot,answer);
         }
     }
+    private boolean consoleOnly(ICommandSender sender){return sender.getCommandSenderEntity()==null&&sender.canUseCommand(4,"manhuntai");}
+    private String adminOrder(SurvivorPlayer bot,int level,String name,String msg){
+        if(!SurvivorAdminPolicy.authorized(level))return null;
+        var order=SurvivorAdminPolicy.parse(msg);
+        if(order.kind()==SurvivorAdminPolicy.Kind.NONE)return null;
+        var memory=SurvivorMemory.missions(bot);
+        var old=memory.mission(bot.getUniqueID());
+        if(order.kind()==SurvivorAdminPolicy.Kind.REPORT){
+            var phase=SurvivorSrpPhase.state((WorldServer)bot.world);
+            return "Фаза "+phase.phase()+". "+(old.kind().isEmpty()?"Поручений нет": "Задача: "+old.kind()+"; "+old.result())+". "+bot.activity();
+        }
+        if(!SurvivorAdminPolicy.canReplace(level,old.priority()))return "Сейчас выполняю задачу администратора с более высоким приоритетом.";
+        if(order.kind()==SurvivorAdminPolicy.Kind.CLEAR){
+            memory.clearMission(bot.getUniqueID());bot.clearCollect();bot.clearTechGoal();bot.cancelPlanning();
+            return "Поручение снял. Продолжаю выживать.";
+        }
+        if(order.kind()==SurvivorAdminPolicy.Kind.COLLECT||order.kind()==SurvivorAdminPolicy.Kind.TECH){
+            var id=new ResourceLocation(order.item());
+            var item=net.minecraftforge.fml.common.registry.ForgeRegistries.ITEMS.getValue(id);
+            if(item==null||item==net.minecraft.init.Items.AIR)return "Не нашёл такой предмет в сборке: "+order.item();
+        }
+        String request=msg.substring(0,Math.min(500,msg.length()));
+        memory.mission(bot.getUniqueID(),new SurvivorMemory.Mission(order.kind().name(),order.item(),order.count(),level,name,request,"принято; ожидаю безопасной возможности"));
+        bot.clearCollect();bot.clearTechGoal();bot.autonomous(true);bot.industry(true);bot.cancelPlanning();
+        return switch(order.kind()){
+            case CAMPAIGN -> "Принял. Сначала инструменты и экипировка, затем материалы финальной битвы. Буду отчитываться.";
+            case EQUIP -> "Принял. Буду добывать броню, оружие и боеприпасы.";
+            case FORTIFY -> "Принял. Соберу блоки и укреплю базу.";
+            case COLLECT -> "Принял. Цель: "+order.item()+" ×"+order.count()+".";
+            case TECH -> "Принял. Проверю рецепт "+order.item()+" и добуду компоненты.";
+            default -> "Принял задачу.";
+        };
+    }
     private void telegramChat(MinecraftServer server,ICommandSender sender,String[] args)throws CommandException{
-        // Only trusted console/RCON, never a regular player or command block.
-        if(sender.getCommandSenderEntity()!=null||!sender.canUseCommand(4,"manhuntai"))
-            throw new CommandException("Console/RCON only");
-        if(args.length!=4||!args[1].matches("[1-9][0-9]{0,18}")||!args[2].matches("[A-Za-z0-9_]{3,16}")||args[3].length()>1200)
-            throw new CommandException("Usage: manhuntai tgchat <telegram-id> <minecraft-nick> <base64url-text>");
-        String name=args[2],msg;
-        try{
-            byte[] data=java.util.Base64.getUrlDecoder().decode(args[3]);
-            msg=StandardCharsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(data)).toString();
-        }catch(Exception e){throw new CommandException("Invalid UTF-8/base64 chat");}
-        msg=SurvivorDialogue.sanitize(msg);
-        if(msg.isEmpty())throw new CommandException("Empty chat");
-        if(bots.containsKey(key(name)))throw new CommandException("Reserved AI name");
-        UUID uid=UUID.nameUUIDFromBytes(("telegram:"+args[1]).getBytes(StandardCharsets.UTF_8));
-        if(ticks<telegramCooldown.getOrDefault(uid,0)||ticks<nextTelegramChat)
-            throw new CommandException("Telegram chat rate limited");
-        if(telegramCooldown.size()>=256&&!telegramCooldown.containsKey(uid))telegramCooldown.remove(telegramCooldown.keySet().iterator().next());
-        telegramCooldown.put(uid,ticks+10);nextTelegramChat=ticks+2;
-        // A visible origin marker prevents impersonating an authenticated game session.
-        // No ServerChatEvent or PLAYER_CHAT telemetry: incoming messages must not echo back to Telegram.
-        TextComponentString line=new TextComponentString("[TG] <"+name+"> "+msg);
+        if(!consoleOnly(sender))throw new CommandException("Console/RCON only");
+        if(args.length!=4||!args[1].matches("[1-9][0-9]{0,18}")||!args[2].matches("[A-Za-z0-9_]{1,16}")||args[3].length()>1200)throw new CommandException("Invalid legacy TG chat");
+        String msg;try{msg=SurvivorChatBridge.clean(StandardCharsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(java.util.Base64.getUrlDecoder().decode(args[3]))).toString());}
+        catch(Exception ex){throw new CommandException("Invalid TG text");}
+        if(msg.isEmpty())throw new CommandException("Empty TG chat");
+        forwardTelegram(server,args[1],args[2],0,msg);
+        sender.sendMessage(new TextComponentString("TGCHAT_OK"));
+    }
+    private void forwardTelegram(MinecraftServer server,String uidRaw,String name,int role,String msg){
+        UUID uid=UUID.nameUUIDFromBytes(("telegram:"+uidRaw).getBytes(StandardCharsets.UTF_8));
+        String display=bots.containsKey(key(name))?"TG_"+uidRaw.substring(Math.max(0,uidRaw.length()-8)):name;
+        TextComponentString line=new TextComponentString("[TG] <"+display+"> "+msg);
         for(EntityPlayerMP p:server.getPlayerList().getPlayers())p.sendMessage(line.createCopy());
-        AutomataMod.LOGGER.info("MANHUNT_TG_INGRESS accepted nick={} chars={}",name,msg.length());
-        if(stressed||telegramPending.size()>=2){sender.sendMessage(new TextComponentString("TGCHAT_OK forwarded; AI busy"));return;}
-        for(TelegramTurn pending:telegramPending.values())if(pending.sender().equals(uid)){sender.sendMessage(new TextComponentString("TGCHAT_OK forwarded; previous AI reply pending"));return;}
+        AutomataMod.LOGGER.info("MANHUNT_TG_INGRESS accepted nick={} chars={}",display,msg.length());
         var topic=SurvivorChatPolicy.topic(msg);
         ChatMemory memory=telegramMemory.get(uid);
         if(memory!=null&&ticks-memory.tick()>TELEGRAM_DIALOGUE_TICKS)memory=null;
         SurvivorPlayer selected=null;int best=-1;
         boolean namedAny=false;
         for(SurvivorPlayer bot:bots.values())if(SurvivorChatPolicy.addressed(msg,bot.getName()))namedAny=true;
+        boolean order=SurvivorAdminPolicy.authorized(role)&&SurvivorAdminPolicy.parse(msg).kind()!=SurvivorAdminPolicy.Kind.NONE;
         for(SurvivorPlayer bot:bots.values()){
-            if(!bot.isEntityAlive()||ticks<chatCooldown.getOrDefault(key(bot.getName()),0))continue;
+            if(!bot.isEntityAlive())continue;
             boolean named=SurvivorChatPolicy.addressed(msg,bot.getName());
             boolean continued=memory!=null&&memory.botKey().equals(key(bot.getName()));
             boolean group=SurvivorChatPolicy.group(msg)&&SurvivorChatPolicy.relevant(topic);
-            if(namedAny&&!named||!named&&!continued&&!group)continue;
+            if(namedAny&&!named||!named&&!continued&&!group&&!order)continue;
             int score=named?100:continued?50:10;
             if(score>best){best=score;selected=bot;}
         }
-        if(selected!=null){
-            String k=key(selected.getName());
-            // Telegram nickname alone is not proof of game identity or faction.
-            var faction=SurvivorChatPolicy.Side.UNKNOWN;
-            String fallback=SurvivorChatPolicy.answer(topic,faction,selected.personality(),selected.chatState(),"",selected.getRNG());
-            long id=++dialogueSequence;
-            var turn=new TelegramTurn(k,selected.getEntityId(),uid,name,msg,fallback,ticks+800);
-            chatCooldown.put(k,ticks+80);
-            String context="Ты "+selected.getName()+"; характер "+SurvivorPersonality.description(selected.personality())+"; собеседник "+name+" пишет через Telegram, фракция неизвестна; публичный чат; текущее состояние: "+selected.chatState();
-            String history=memory==null||!memory.botKey().equals(k)?"":"Предыдущее сообщение: "+memory.message()+"; предыдущий ответ: "+memory.reply()+"; ";
-            boolean social=switch(topic){case CHAT,QUESTION,JOKE,GREETING,FAREWELL,THANKS,YES,NO -> true;default -> false;};
-            if(social&&dialogue.offer(k,selected.getEntityId(),uid,id,context,history+"Новое сообщение: "+msg,fallback))telegramPending.put(id,turn);
-            else emitTelegram(turn,fallback);
+        if(selected==null)return;
+        String k=key(selected.getName());
+        var faction=SurvivorAdminPolicy.authorized(role)?SurvivorChatPolicy.Side.HUMAN:SurvivorChatPolicy.Side.UNKNOWN;
+        String fallback=adminOrder(selected,role,display,msg);
+        long id=++dialogueSequence;
+        if(fallback!=null){
+            emitTelegram(new TelegramTurn(k,selected.getEntityId(),uid,display,msg,fallback,ticks+800),fallback);
+            return;
         }
-        sender.sendMessage(new TextComponentString("TGCHAT_OK forwarded; "+(selected==null?"no AI addressed or available":"AI selected: "+selected.getName())));
+        fallback=SurvivorChatPolicy.answer(topic,faction,selected.personality(),selected.chatState(),"",selected.getRNG());
+        var turn=new TelegramTurn(k,selected.getEntityId(),uid,display,msg,fallback,ticks+1400);
+        var phase=SurvivorSrpPhase.state((WorldServer)selected.world);
+        var mission=SurvivorMemory.missions(selected).mission(selected.getUniqueID());
+        String context="Твоё имя "+selected.getName()+"; собеседник "+display+"; роль собеседника "+(role==4?"создатель":role>0?"администратор":"игрок")+"; фракция "+faction+"; фаза SRP "+phase.phase()+", поколение "+phase.generation()+"; состояние "+selected.dialogueContext()+"; поручение "+mission.kind()+": "+mission.result()+"; не путай себя и собеседника";
+        String history=memory==null||!memory.botKey().equals(k)?"":"Предыдущее сообщение: "+memory.message()+"; предыдущий ответ: "+memory.reply()+"; ";
+        // Every addressed topic is eligible for contextual dialogue, except private location/identity.
+        if(topic!=SurvivorChatPolicy.Topic.LOCATION&&topic!=SurvivorChatPolicy.Topic.IDENTITY&&!stressed&&telegramPending.size()<8&&dialogue.offer(k,selected.getEntityId(),uid,id,context,history+"Новое сообщение: "+msg,fallback))telegramPending.put(id,turn);
+        else emitTelegram(turn,fallback);
     }
     private void emitTelegram(TelegramTurn turn,String answer){
         SurvivorPlayer bot=bots.get(turn.botKey());
         if(bot==null||!bot.isEntityAlive()||bot.getEntityId()!=turn.entityId()||ticks>turn.expiry())return;
         answer=SurvivorDialogue.sanitize(answer);
-        if(answer.isEmpty()||answer.matches(".*\\d{2,}.*"))answer=SurvivorDialogue.sanitize(turn.fallback());
-        if(answer.isEmpty()||!speech.accept(answer))return;
+        if(answer.isEmpty())answer=SurvivorDialogue.sanitize(turn.fallback());
+        if(answer.isEmpty())return;
         SurvivorTelemetry.event("chat",bot,answer);
         TextComponentString line=new TextComponentString("<"+bot.getName()+"> "+answer);
         for(EntityPlayerMP p:bot.getServer().getPlayerList().getPlayers())p.sendMessage(line.createCopy());
@@ -383,6 +409,24 @@ public final class SurvivorService extends CommandBase {
     @Override public int getRequiredPermissionLevel() { return 2; }
     @Override public void execute(MinecraftServer server, ICommandSender sender, String[] args) throws CommandException {
         if(args.length>0&&args[0].equals("tgchat")){telegramChat(server,sender,args);return;}
+        if(args.length>0&&args[0].equals("tgpart")){
+            if(!consoleOnly(sender))throw new CommandException("Console/RCON only");
+            var bridge=SurvivorChatBridge.get(server);
+            try{
+                var incoming=bridge.part(args);
+                if(incoming==null){sender.sendMessage(new TextComponentString("TGPART_OK"));return;}
+                if(incoming.text()!=null){forwardTelegram(server,args[1],incoming.name(),incoming.role(),incoming.text());bridge.accepted(incoming.id());}
+                sender.sendMessage(new TextComponentString("TGCHAT_OK"));return;
+            }catch(IllegalArgumentException ex){throw new CommandException(ex.getMessage());}
+        }
+        if(args.length==1&&args[0].equals("tgout")){
+            if(!consoleOnly(sender))throw new CommandException("Console/RCON only");
+            sender.sendMessage(new TextComponentString(SurvivorChatBridge.get(server).next()));return;
+        }
+        if(args.length==2&&args[0].equals("tgack")){
+            if(!consoleOnly(sender))throw new CommandException("Console/RCON only");
+            SurvivorChatBridge.get(server).ack(args[1]);sender.sendMessage(new TextComponentString("TGACK_OK"));return;
+        }
         if(args.length==1&&args[0].equals("rosterjson")){
             com.google.gson.JsonArray result=new com.google.gson.JsonArray();
             for(SurvivorPlayer bot:bots.values()){
@@ -983,12 +1027,20 @@ public final class SurvivorService extends CommandBase {
         data.addProperty("type","chat");data.addProperty("player",player.getName());
         data.addProperty("text",text);data.addProperty("ai",false);
         AutomataMod.LOGGER.info("MANHUNT_PLAYER_CHAT "+data.toString());
+        SurvivorChatBridge.publish(player.getServer(),player.getName(),text);
     }
     private int nextHumanHelp;
     @SubscribeEvent(receiveCanceled=false) public void onChat(ServerChatEvent event) {
         EntityPlayerMP sender=event.getPlayer();
         if(sender instanceof SurvivorPlayer||sender instanceof net.minecraftforge.common.util.FakePlayer||bots.isEmpty())return;
-        String msg=SurvivorDialogue.sanitize(event.getMessage());if(msg.isEmpty()||chatQueue.size()>=12||modelPending.containsKey(sender.getUniqueID()))return;
+        String msg=SurvivorDialogue.sanitize(event.getMessage());if(msg.isEmpty())return;
+        if(sender.canUseCommand(2,"manhuntai")&&SurvivorAdminPolicy.parse(msg).kind()!=SurvivorAdminPolicy.Kind.NONE){
+            for(SurvivorPlayer bot:bots.values())if(bot.isEntityAlive()&&SurvivorChatPolicy.addressed(msg,bot.getName())){
+                String reply=adminOrder(bot,2,sender.getName(),msg);
+                if(reply!=null){SurvivorTelemetry.event("chat",bot,reply);for(EntityPlayerMP player:sender.getServer().getPlayerList().getPlayers())player.sendMessage(new TextComponentString("<"+bot.getName()+"> "+reply));return;}
+            }
+        }
+        if(chatQueue.size()>=12||modelPending.containsKey(sender.getUniqueID()))return;
         for(ChatTurn pending:chatQueue)if(pending.sender().equals(sender.getUniqueID()))return;
         var faction=side(sender);var topic=SurvivorChatPolicy.topic(msg);
         ChatMemory memory=chatMemory.get(sender.getUniqueID());
