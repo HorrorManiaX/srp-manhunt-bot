@@ -40,9 +40,9 @@ public final class SurvivorServerNavigation {
                 add(out,penalties,nx,y+1,nz,PathNodeAction.SWIM,5);
             }else if(stand(w,nx,y,nz)||w.isLadder(nx,y,nz)&&body(w,nx,y,nz)){
                 add(out,penalties,nx,y,nz,PathNodeAction.WALK,1+(w.isClosedDoor(nx,y,nz)?1.5:0));
-            }else if(w.isPassable(x,y+2,z)&&stand(w,nx,y+1,nz)){
+            }else if(w.isPassable(x,y+2,z)&&stand(w,nx,y+1,nz)&&!w.isClosedDoor(nx,y+1,nz)&&!w.isClosedDoor(nx,y+2,nz)){
                 add(out,penalties,nx,y+1,nz,PathNodeAction.JUMP,1.5);
-            }else if(body(w,nx,y,nz)&&stand(w,nx,y-1,nz)){
+            }else if(body(w,nx,y,nz)&&stand(w,nx,y-1,nz)&&!w.isClosedDoor(nx,y-1,nz)&&!w.isClosedDoor(nx,y,nz)){
                 add(out,penalties,nx,y-1,nz,PathNodeAction.FALL,1.5);
             }else if(settings.allowScaffolding()&&settings.availableScaffoldBlocks()>0&&body(w,nx,y,nz)&&w.getCellType(nx,y-1,nz)==BlockCellType.AIR){
                 add(out,penalties,nx,y,nz,PathNodeAction.BRIDGE,7);

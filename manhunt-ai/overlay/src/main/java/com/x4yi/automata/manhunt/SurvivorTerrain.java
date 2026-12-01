@@ -32,13 +32,23 @@ public final class SurvivorTerrain {
     static boolean routeWalk(net.minecraft.entity.Entity entity,double dx,double dz){
         World w=entity.world;
         var body=entity.getEntityBoundingBox().contract(.02,0,.02);
+        double height=Math.max(0,Math.min(.6,entity.stepHeight));
         for(double f:new double[]{.5,1}){
             var box=body.offset(dx*f,0,dz*f);
-            for(BlockPos q:BlockPos.getAllInBox(new BlockPos(box.minX,box.minY-.65,box.minZ),new BlockPos(box.maxX,box.maxY-.01,box.maxZ)))
+            for(BlockPos q:BlockPos.getAllInBox(new BlockPos(box.minX,box.minY-.65,box.minZ),new BlockPos(box.maxX,box.maxY+height-.01,box.maxZ)))
                 if(hazardous(w,q)||w.getBlockState(q).getMaterial()==Material.WATER||!w.getWorldBorder().contains(q))return false;
-            if(!w.getCollisionBoxes(entity,box).isEmpty())return false;
-            var support=new net.minecraft.util.math.AxisAlignedBB(box.minX+.08,box.minY-.65,box.minZ+.08,box.maxX-.08,box.minY+.01,box.maxZ-.08);
-            if(w.getCollisionBoxes(entity,support).isEmpty())return false;
+            // Carpets and lower slabs are valid steps if their real collision surface
+            // is within vanilla step height. Never mistake a wall for a floor.
+            var floor=new net.minecraft.util.math.AxisAlignedBB(box.minX+.08,box.minY-.65,box.minZ+.08,box.maxX-.08,box.minY+height+.001,box.maxZ-.08);
+            double best=Double.NEGATIVE_INFINITY;
+            for(var support:w.getCollisionBoxes(null,floor)){
+                double top=support.maxY;
+                if(top>=box.minY-.65&&top<=box.minY+height+.001)best=Math.max(best,top);
+            }
+            if(!Double.isFinite(best))return false;
+            var atFloor=box.offset(0,Math.max(0,best-box.minY)+.001,0);
+            if(!w.getCollisionBoxes(entity,atFloor).isEmpty())return false;
+            if(best>box.minY+.001&&!w.getCollisionBoxes(entity,body.offset(0,best-box.minY+.001,0)).isEmpty())return false;
         }
         return true;
     }

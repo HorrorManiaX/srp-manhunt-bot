@@ -721,7 +721,7 @@ final class SurvivorWork {
             BlockPos p=target;boolean natural=tree.natural(p,state);resetMining();
             boolean harvested=bot.interactionManager.tryHarvestBlock(p);
             if(harvested){
-                memory().count(bot.getUniqueID(),"mined");tree.harvested(p,state,natural);
+                memory().count(bot.getUniqueID(),"mined");tree.harvested(p,state,natural);bot.resourceHarvested(p);
                 if(requestedOre!=null&&com.x4yi.automata.ai.jobs.ModdedOreCatalog.isOreBlock(world(),p,state)){
                     veinBlock=requestedOre;veinMeta=requestedMeta;
                     for(EnumFacing f:EnumFacing.values()){

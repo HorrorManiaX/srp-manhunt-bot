@@ -43,6 +43,8 @@ patch('navigation/PathfindingSettings.java', [
 patch('navigation/BlockCellType.java', [('    private BlockCellType()', '    public static final byte LADDER = 8;\n\n    private BlockCellType()')])
 patch('navigation/PathNodeAction.java', [('    private PathNodeAction()', '    public static final byte CLIMB = 9;\n    public static final byte SWIM = 10;\n    public static final byte DIG_DESCEND = 11;\n\n    private PathNodeAction()')])
 patch('movement/CellClassifier.java', [
+    ('if (isDoorOrGate(state) && mat != Material.IRON) {', 'if (isDoorOrGate(state)) {\n            if (state.getBlock() instanceof BlockDoor) state = state.getActualState(world, pos);'),
+    ('return BlockCellType.DOOR_CLOSED;', 'return mat == Material.IRON ? BlockCellType.UNBREAKABLE : BlockCellType.DOOR_CLOSED;'),
     ('    public static byte classify(World world, BlockPos pos, IBlockState state) {','    public static byte classify(World world, BlockPos pos, IBlockState state) {\n        if (state.getBlock() instanceof net.minecraft.block.BlockLadder) return BlockCellType.LADDER;'),
     ('return cell == BlockCellType.AIR || cell == BlockCellType.WATER;', 'return cell == BlockCellType.AIR || cell == BlockCellType.WATER || cell == BlockCellType.LADDER;')
 ])
