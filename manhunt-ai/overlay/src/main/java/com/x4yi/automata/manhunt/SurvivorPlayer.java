@@ -325,6 +325,27 @@ public final class SurvivorPlayer extends EntityPlayerMP {
     SurvivorChatPolicy.State chatState(){
         return new SurvivorChatPolicy.State(activity,Math.round(getHealth()),Math.round(getMaxHealth()),getFoodStats().getFoodLevel(),findFood()>=0,SurvivorWeapons.loadedGun(this)>=0,target!=null&&target.isEntityAlive()&&canEntityBeSeen(target),canHelpSafely(true));
     }
+    String spokenStatus(){
+        if(revival.downed())return "Я сейчас ранен и не могу нормально двигаться.";
+        if("retreat".equals(activity)||"srp emergency evasion".equals(activity))return "Отхожу от опасности.";
+        if("combat".equals(activity)||"boss combat".equals(activity))return "Сейчас в бою.";
+        return switch(taskArbiter.current()){
+            case SURVIVAL -> "Выбираюсь из опасного места.";
+            case COMBAT -> "Сейчас занят боем или отступаю.";
+            case EAT -> "Восстанавливаю силы.";
+            case FOOD -> "Ищу еду.";
+            case PICKUP -> "Подбираю найденные припасы.";
+            case SUPPORT -> "Помогаю союзнику.";
+            case SEASON -> "Двигаюсь к цели финальной битвы.";
+            case BUILD,SCHEMATIC -> "Занят строительством.";
+            case ORDER -> "Выполняю игровое поручение.";
+            case JOURNEY -> "В пути, ищу нужные материалы.";
+            case FURNACE -> "Занят переплавкой материалов.";
+            case INFRASTRUCTURE -> "Работаю над оборудованием и обороной.";
+            case RESOURCE -> work.spokenStatus();
+            case IDLE -> "Пока осматриваюсь.";
+        };
+    }
     String dialogueContext(){return activity()+"; характер: "+SurvivorPersonality.description(personality())+"; здоровье "+getHealth()+"/"+getMaxHealth();}
     String technologyGoalId(){return work.goalId();}
     String progressReport(){

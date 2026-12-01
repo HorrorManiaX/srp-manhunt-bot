@@ -46,7 +46,7 @@ final class SurvivorNeuralPlanner {
         if(pending!=null||allowed.isEmpty()||(nextRequest!=0&&now-nextRequest<0)
             ||(retryAfter!=0&&now-retryAfter<0))return Goal.DEFAULT;
         // Jitter reduces request bursts when multiple bots first become eligible.
-        nextRequest=now+TimeUnit.SECONDS.toNanos(30+ThreadLocalRandom.current().nextInt(11));
+        nextRequest=now+TimeUnit.SECONDS.toNanos(60+ThreadLocalRandom.current().nextInt(21));
         submitted=now;requestedPhase=phase;
         String snapshot=observation.substring(0,Math.min(3000,observation.length()));
         Set<Goal> legal=Set.copyOf(allowed);
@@ -58,19 +58,20 @@ final class SurvivorNeuralPlanner {
     private static Goal request(String state,Set<Goal> allowed,long submitted){
         if(System.nanoTime()-submitted>TimeUnit.SECONDS.toNanos(8)
             ||(retryAfter!=0&&System.nanoTime()-retryAfter<0))return Goal.DEFAULT;
+        if(!SurvivorInferenceGate.enter())return Goal.DEFAULT;
         try{
             JsonObject data=new JsonObject();data.addProperty("model",MODEL);data.addProperty("stream",false);
-            data.addProperty("format","json");
+            data.addProperty("format","json");data.addProperty("keep_alive","10m");
             data.addProperty("system","You are the strategic survival planner for a Minecraft SRP Manhunt human faction bot. "
                 +"Choose exactly one goal from the allowed enum. Consider SRP phase, role, real inventory, prior progress and recent plan outcome. "
                 +"Coordinate complementary jobs with nearby allies. At SRP phase 4 and later favor ranged supplies, defense and survivable technology over redundant mining. Use objective success/failure history to avoid repeating failed strategies. Do not invent resources or commands. DEFAULT preserves ordinary progression. "
                 +"Return only a JSON object with a single goal string, e.g. {\"goal\":\"DEFAULT\"}.");
             data.addProperty("prompt","Allowed goals: "+allowed+"\nServer observation: "+state);
-            JsonObject opts=new JsonObject();opts.addProperty("num_predict",48);opts.addProperty("temperature",0.2);opts.addProperty("num_ctx",2048);opts.addProperty("num_thread",Math.max(1,Math.min(4,Integer.getInteger("manhunt.ai.ollama.threads",1))));data.add("options",opts);
+            JsonObject opts=new JsonObject();opts.addProperty("num_predict",24);opts.addProperty("temperature",0.2);opts.addProperty("num_ctx",2048);opts.addProperty("num_thread",Math.max(1,Math.min(4,Integer.getInteger("manhunt.ai.ollama.threads",1))));data.add("options",opts);
             if(http==null)http=HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2))
                 .followRedirects(HttpClient.Redirect.NEVER).build();
             HttpRequest req=HttpRequest.newBuilder(URI.create("http://127.0.0.1:11434/api/generate"))
-                .timeout(Duration.ofSeconds(60)).header("Content-Type","application/json")
+                .timeout(Duration.ofSeconds(25)).header("Content-Type","application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(data.toString())).build();
             HttpResponse<String> reply=http.send(req,HttpResponse.BodyHandlers.ofString());
             if(reply.statusCode()!=200)throw new java.io.IOException("Ollama HTTP "+reply.statusCode()+(reply.statusCode()==404?" (model missing; run ollama pull "+MODEL+")":""));
@@ -92,6 +93,6 @@ final class SurvivorNeuralPlanner {
             failures=Math.min(5,failures+1);
             retryAfter=System.nanoTime()+TimeUnit.SECONDS.toNanos(Math.min(120,5L<<failures));
             return Goal.DEFAULT;
-        }
+        }finally{SurvivorInferenceGate.leave();}
     }
 }

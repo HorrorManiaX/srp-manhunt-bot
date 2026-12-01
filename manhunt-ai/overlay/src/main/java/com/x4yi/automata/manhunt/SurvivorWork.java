@@ -99,6 +99,7 @@ final class SurvivorWork {
     private boolean rejected(BlockPos p){return failedTargets.getOrDefault(p,0)>age;}
     private SurvivorProgression.Task task=SurvivorProgression.Task.IDLE;
     SurvivorWork(SurvivorPlayer bot,BlockPos home) {this.bot=bot;this.home=home;role=SurvivorProgression.role(bot.getUniqueID().hashCode());technology=new SurvivorTechnology(bot);catalogueCraft=new SurvivorTechnology(bot);gather=new SurvivorGatherTask(bot);tree=new SurvivorTreeCare(bot);}
+    String spokenStatus(){return SurvivorFastChat.work(task,enabled,target!=null,expedition!=null,salvage!=null,searchStatus);}
     String status(){return role.name()+"/"+(enabled?task.name():"DISABLED")+"/industry="+industry+(technology.active()?" goal="+technology.status():"");}
     boolean goal(net.minecraft.util.ResourceLocation id){return technology.setGoal(id);}
     boolean collect(net.minecraft.util.ResourceLocation id,int meta,int count){

@@ -134,7 +134,7 @@ final class SurvivorOllamaRuntime {
         pb.environment().put("OLLAMA_MODELS",ROOT.resolve("models").toString());
         pb.environment().put("OLLAMA_NUM_PARALLEL","1");
         pb.environment().put("OLLAMA_MAX_LOADED_MODELS","1");
-        pb.environment().put("OLLAMA_KEEP_ALIVE","2m");
+        pb.environment().put("OLLAMA_KEEP_ALIVE","10m");
         pb.environment().put("OLLAMA_NO_CLOUD","1");
         pb.redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.appendTo(ROOT.resolve("ollama.log").toFile()));
         owned=pb.start();
