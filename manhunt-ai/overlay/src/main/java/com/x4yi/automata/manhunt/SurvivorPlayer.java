@@ -657,7 +657,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
             if(!standable(q))continue;
             double ix=q.getX()+.5-item.posX,iy=q.getY()-item.posY,iz=q.getZ()+.5-item.posZ;
             double d=ix*ix+iy*iy+iz*iz;
-            if(d>1.8)continue;
+            if(d>=1.44)continue;
             var eye=new net.minecraft.util.math.Vec3d(q).add(.5,Math.min(1,getEyeHeight()),.5);
             var hit=world.rayTraceBlocks(eye,new net.minecraft.util.math.Vec3d(item.posX,item.posY+.15,item.posZ),false,true,false);
             if(hit!=null&&hit.typeOfHit==net.minecraft.util.math.RayTraceResult.Type.BLOCK)continue;
@@ -667,6 +667,28 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         return best;
     }
     void resourceHarvested(BlockPos pos){nextLootScan=Math.min(nextLootScan,age+5);}
+    // ItemPhysic Full replaces the vanilla collision pickup with a sneaking
+    // check when customPickup is enabled. Use its normal player actions;
+    // never transfer stacks directly or skip Forge pickup/ownership checks.
+    private String tryLootPickup(net.minecraft.entity.item.EntityItem item){
+        if(item==null||item.isDead||item.world!=world||item.cannotPickup()||item.getOwner()!=null||getDistanceSq(item)>=1.44||!canEntityBeSeen(item)||!canAcceptLoot(item.getItem()))return "ineligible";
+        boolean previous=isSneaking();
+        int before=item.getItem().getCount();
+        try{
+            setSneaking(true);
+            item.onCollideWithPlayer(this);
+        }finally{setSneaking(previous);}
+        if(item.isDead||item.getItem().getCount()<before)return "sneak_collision";
+        // ItemPhysic's transformed processInitialInteract is also used by its
+        // pickup-key packet. EntityPlayer.interactOn preserves Forge interaction
+        // hooks; keep the same close-range/LOS/pickup-delay restrictions.
+        if(net.minecraftforge.fml.common.Loader.isModLoaded("itemphysic")&&!item.isDead&&!item.cannotPickup()&&item.getOwner()==null&&getDistanceSq(item)<1.44&&canEntityBeSeen(item)){
+            interactOn(item,EnumHand.MAIN_HAND);
+            if(item.isDead||item.getItem().getCount()<before){swingArm(EnumHand.MAIN_HAND);return "itemphysic_interact";}
+            return "sneak_and_interact_rejected";
+        }
+        return "sneak_collision_rejected";
+    }
     private void scanLoot() {
         var oldLoot=loot;loot=null; double distance=144; int checked=0;
         for(net.minecraft.entity.item.EntityItem item:world.getEntitiesWithinAABB(net.minecraft.entity.item.EntityItem.class,getEntityBoundingBox().grow(12))) {
@@ -1217,9 +1239,10 @@ public final class SurvivorPlayer extends EntityPlayerMP {
             if (action==SurvivorBrain.Action.BUILD) placeRequestedBlock();
             if(action==SurvivorBrain.Action.SCAVENGE&&loot!=null&&getDistanceSq(loot)<1.44&&canEntityBeSeen(loot)){
                 int before=loot.getItem().getCount();String item=String.valueOf(loot.getItem().getItem().getRegistryName());
-                loot.onCollideWithPlayer(this);
+                moveForward=0;moveStrafing=0;setSprinting(false);
+                String pickupMode=tryLootPickup(loot);
                 boolean picked=loot.isDead||loot.getItem().getCount()<before;
-                SurvivorTrace.event(this,"loot_pickup","item="+item+" before="+before+" remaining="+(loot.isDead?0:loot.getItem().getCount())+" success="+picked);
+                SurvivorTrace.event(this,"loot_pickup","item="+item+" before="+before+" remaining="+(loot.isDead?0:loot.getItem().getCount())+" success="+picked+" mode="+pickupMode);
                 if(picked){SurvivorMemory.get((WorldServer)world).count(getUniqueID(),"loot");loot=null;invalidateRoute();nextLootScan=age+5;}
                 else {failedLoot.put(loot.getEntityId(),age+40);while(failedLoot.size()>32)failedLoot.remove(failedLoot.keySet().iterator().next());loot=null;nextLootScan=age+10;}
             }
