@@ -334,21 +334,23 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         if(finding==null)return;
         var saved=SurvivorMemory.missions(this);
         if(!saved.diagnosticDue(getUniqueID(),finding.code(),now))return;
-        String evidence="[Самодиагностика "+finding.code()+"] "+finding.evidence();
-        String suggestion="Для разработчика: "+finding.suggestion();
-        saved.diagnostic(getUniqueID(),finding.code(),evidence+" "+suggestion,now);
+        int variant=getRNG().nextInt(3);
+        String evidence=SurvivorSelfDiagnosis.chat(finding,variant);
+        String suggestion=SurvivorSelfDiagnosis.request(finding,variant);
+        saved.diagnostic(getUniqueID(),finding.code(),finding.evidence()+" "+finding.suggestion(),now);
+        com.x4yi.automata.AutomataMod.LOGGER.info("ManhuntAI diagnostic {} {}: {} {}",getName(),finding.code(),finding.evidence(),finding.suggestion());
         SurvivorTelemetry.event("chat",this,evidence);
-        if(!finding.code().equals("PROGRESS"))SurvivorTelemetry.event("chat",this,suggestion);
+        if(!suggestion.isEmpty())SurvivorTelemetry.event("chat",this,suggestion);
         for(var player:getServer().getPlayerList().getPlayers()){
             player.sendMessage(new net.minecraft.util.text.TextComponentString("<"+getName()+"> "+evidence));
-            if(!finding.code().equals("PROGRESS"))player.sendMessage(new net.minecraft.util.text.TextComponentString("<"+getName()+"> "+suggestion));
+            if(!suggestion.isEmpty())player.sendMessage(new net.minecraft.util.text.TextComponentString("<"+getName()+"> "+suggestion));
         }
     }
     String developerReport(){
         var finding=diagnosis.latest();
-        if(finding!=null)return finding.code()+": "+finding.evidence()+" "+finding.suggestion();
+        if(finding!=null)return SurvivorSelfDiagnosis.chat(finding,1)+" "+SurvivorSelfDiagnosis.request(finding,1);
         String previous=SurvivorMemory.missions(this).diagnostic(getUniqueID());
-        return previous.isEmpty()?"Пока нет полного двухминутного интервала наблюдения. "+spokenStatus():"Последний сохранённый отчёт: "+previous;
+        return previous.isEmpty()?"Я ещё толком не успел понять, что мешает. "+spokenStatus():"Вот что было в прошлый раз: "+previous;
     }
     String factualQuestion(String raw){
         String q=SurvivorChatPolicy.normalize(raw);

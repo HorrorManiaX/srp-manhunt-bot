@@ -13,6 +13,30 @@ final class SurvivorSelfDiagnosis {
         return delta(a.counters.mined,b.counters.mined)+delta(a.counters.crafted,b.counters.crafted)+delta(a.counters.placed,b.counters.placed)+delta(a.counters.loot,b.counters.loot);
     }
     Finding latest(){return latest;}
+    // Keep diagnostics factual, but speak as a frustrated player rather than a log formatter.
+    static String chat(Finding f,int variant){
+        int v=Math.floorMod(variant,3);
+        String opening=switch(f.code()){
+            case "PROGRESS" -> switch(v){case 0->"Угроза, о, дело пошло.";case 1->"Угроза, наконец-то есть прогресс.";default->"Угроза, потихоньку вывожу.";};
+            case "WOOD" -> switch(v){case 0->"Угроза, бля, с деревом какая-то хуйня.";case 1->"Угроза, я заебался искать дерево.";default->"Угроза, походу поиск дерева надо улучшать.";};
+            case "ROUTE" -> switch(v){case 0->"Угроза, бля, я опять туплю с маршрутами.";case 1->"Угроза, поиск пути какую-то хуйню творит.";default->"Угроза, глянь мой код навигации, я застреваю.";};
+            case "TOOL" -> "Угроза, бля, с выбором инструмента беда.";
+            case "HARVEST" -> "Угроза, не получается сломать блок, игра отклоняет добычу.";
+            case "SURVIVAL" -> "Угроза, бля, меня опять убивают.";
+            case "LOAD" -> "Угроза, походу меня душит нагрузка.";
+            case "NEURAL" -> "Угроза, бля, мой планировщик до сих пор не ответил.";
+            default -> switch(v){case 0->"Угроза, бля, я застрял в развитии.";case 1->"Угроза, что-то у меня всё встало.";default->"Угроза, глянь мой код, я опять топчусь на месте.";};
+        };
+        return opening+" "+f.evidence().replace("игров. сек.","игровых секунд");
+    }
+    static String request(Finding f,int variant){
+        if(f.code().equals("PROGRESS"))return "";
+        return switch(Math.floorMod(variant,3)){
+            case 0 -> "Закинь это в GPT. "+f.suggestion();
+            case 1 -> "Давай поправим код: "+f.suggestion();
+            default -> "Глянь с GPT, где косяк. "+f.suggestion();
+        };
+    }
     Finding observe(Sample b){
         last=b;
         if(!b.enabled){start=null;latest=null;return null;}
