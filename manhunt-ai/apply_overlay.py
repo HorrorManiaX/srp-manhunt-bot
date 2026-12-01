@@ -131,7 +131,8 @@ configurations { manhuntExtract }
 dependencies {
     manhuntExtract 'io.airlift:aircompressor:0.27'
     manhuntExtract 'org.apache.commons:commons-compress:1.28.0'
-    compileOnly configurations.manhuntExtract
+    compileOnly 'io.airlift:aircompressor:0.27'
+    compileOnly 'org.apache.commons:commons-compress:1.28.0'
 }
 tasks.named('jar') {
     from(configurations.manhuntExtract) { into 'META-INF/manhunt-extract' }
