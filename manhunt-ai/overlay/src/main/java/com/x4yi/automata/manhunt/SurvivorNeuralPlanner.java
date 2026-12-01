@@ -22,6 +22,8 @@ final class SurvivorNeuralPlanner {
         new ThreadPoolExecutor.AbortPolicy());
     private static volatile long retryAfter;
     private static volatile int failures;
+    private static volatile String connection="not contacted";
+    static String connectionStatus(){return "model="+MODEL+" | "+(!ENABLED?"disabled or invalid model":connection);}
     private static HttpClient http; // used by the single worker only
     private Future<Goal> pending;
     private long nextRequest,submitted;
@@ -71,7 +73,8 @@ final class SurvivorNeuralPlanner {
                 .timeout(Duration.ofSeconds(15)).header("Content-Type","application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(data.toString())).build();
             HttpResponse<String> reply=http.send(req,HttpResponse.BodyHandlers.ofString());
-            if(reply.statusCode()!=200||reply.body().length()>32768)throw new java.io.IOException("invalid response");
+            if(reply.statusCode()!=200)throw new java.io.IOException("Ollama HTTP "+reply.statusCode()+(reply.statusCode()==404?" (model missing; run ollama pull "+MODEL+")":""));
+            if(reply.body().length()>32768)throw new java.io.IOException("response too large");
             JsonObject envelope=new JsonParser().parse(reply.body()).getAsJsonObject();
             String generated=envelope.get("response").getAsString();
             if(generated.length()>512)throw new java.io.IOException("invalid plan");
@@ -79,9 +82,13 @@ final class SurvivorNeuralPlanner {
             if(plan.entrySet().size()!=1||!plan.has("goal")||!plan.get("goal").isJsonPrimitive()
                 ||!plan.get("goal").getAsJsonPrimitive().isString())throw new java.io.IOException("invalid goal");
             Goal result=SurvivorNeuralPolicy.validate(plan.get("goal").getAsString(),allowed);
-            failures=0;retryAfter=0;return result;
+            failures=0;retryAfter=0;connection="connected";return result;
         }catch(Exception ex){
             if(ex instanceof InterruptedException)Thread.currentThread().interrupt();
+            connection=ex instanceof java.net.ConnectException?"connection refused (start Ollama on Minecraft server host)"
+                :ex instanceof java.net.http.HttpTimeoutException?"request timed out (model cold or overloaded)"
+                :ex instanceof java.io.IOException?ex.getMessage():ex.getClass().getSimpleName();
+            if(failures==0)com.x4yi.automata.AutomataMod.LOGGER.warn("ManhuntAI Ollama strategy: {} (model {})",connection,MODEL);
             failures=Math.min(5,failures+1);
             retryAfter=System.nanoTime()+TimeUnit.SECONDS.toNanos(Math.min(120,5L<<failures));
             return Goal.DEFAULT;

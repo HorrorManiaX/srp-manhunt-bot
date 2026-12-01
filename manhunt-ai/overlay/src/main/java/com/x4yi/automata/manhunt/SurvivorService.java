@@ -550,6 +550,7 @@ public final class SurvivorService extends CommandBase {
         if (args.length == 1 && args[0].equals("list")) {
             sender.sendMessage(new TextComponentString("AI survivors: " + bots.size() + "/" + MAX
                 + " | population="+population.enabled()+"/"+population.target()+" | AI avg " + String.format(java.util.Locale.ROOT,"%.2f",meanAiMs) + " ms | tick interval " + String.format(java.util.Locale.ROOT,"%.1f",meanTickMs) + " ms | degraded=" + stressed));
+            sender.sendMessage(new TextComponentString("Ollama dialogue: "+dialogue.status()+" | strategy: "+SurvivorNeuralPlanner.connectionStatus()));
             for (SurvivorPlayer bot : bots.values()) sender.sendMessage(new TextComponentString(bot.getName() + " " + bot.activity() + " HP=" + bot.getHealth()+" "+bot.infrastructureStatus()));
             return;
         }
@@ -941,7 +942,7 @@ public final class SurvivorService extends CommandBase {
             chatRecent.get(botKey).pollFirst();
         }
         int delay=18+selected.getRNG().nextInt(43);
-        var turn=new ChatTurn(botKey,selected.getEntityId(),sender.getUniqueID(),faction,ticks+delay,ticks+400,msg,reply,topic,++dialogueSequence,false);
+        var turn=new ChatTurn(botKey,selected.getEntityId(),sender.getUniqueID(),faction,ticks+delay,ticks+800,msg,reply,topic,++dialogueSequence,false);
         // Social replies may be generated for every faction. Identity, locations, inventory,
         // combat facts and assistance remain deterministic and grounded in server state.
         boolean social=switch(topic){case CHAT,QUESTION,JOKE,GREETING,FAREWELL,THANKS,YES,NO -> true;default -> false;};
@@ -962,7 +963,7 @@ public final class SurvivorService extends CommandBase {
         if(ticks<chatCooldown.getOrDefault(k,0))return;
         boolean opening=previous.isEmpty();
         String fallback=opening?listener.getName()+", как там, держишься?":SurvivorChatPolicy.answer(SurvivorChatPolicy.Topic.CHAT,SurvivorChatPolicy.Side.HUMAN,speaker.personality(),speaker.chatState(),"",speaker.getRNG());
-        var turn=new ChatTurn(k,speaker.getEntityId(),listener.getUniqueID(),SurvivorChatPolicy.Side.HUMAN,ticks+30,ticks+400,previous,fallback,SurvivorChatPolicy.Topic.CHAT,++dialogueSequence,true);
+        var turn=new ChatTurn(k,speaker.getEntityId(),listener.getUniqueID(),SurvivorChatPolicy.Side.HUMAN,ticks+30,ticks+800,previous,fallback,SurvivorChatPolicy.Topic.CHAT,++dialogueSequence,true);
         chatCooldown.put(k,ticks+160);
         String context="Отряд Купол, союзник "+listener.getName()+"; характер "+SurvivorPersonality.description(speaker.personality())+"; оба сейчас вне боя.";
         String prompt=opening?"Начни короткий естественный разговор с этим союзником, без обещаний или выдуманных событий.":"Ответь союзнику на его настоящую реплику: "+previous;
