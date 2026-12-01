@@ -45,6 +45,7 @@ public final class SurvivorService extends CommandBase {
     private final Map<Long,TelegramTurn> telegramPending=new LinkedHashMap<>();
     private final Map<UUID,ChatMemory> telegramMemory=new LinkedHashMap<>();
     private final Map<UUID,Integer> telegramCooldown=new LinkedHashMap<>();
+    private static final int TELEGRAM_DIALOGUE_TICKS=12000;
     private int nextTelegramChat;
     private int nextPublicChat,nextAmbientChat;
     private long dialogueSequence;
@@ -105,11 +106,12 @@ public final class SurvivorService extends CommandBase {
         // No ServerChatEvent or PLAYER_CHAT telemetry: incoming messages must not echo back to Telegram.
         TextComponentString line=new TextComponentString("[TG] <"+name+"> "+msg);
         for(EntityPlayerMP p:server.getPlayerList().getPlayers())p.sendMessage(line.createCopy());
-        if(stressed||telegramPending.size()>=2){sender.sendMessage(new TextComponentString("TGCHAT_OK"));return;}
-        for(TelegramTurn pending:telegramPending.values())if(pending.sender().equals(uid)){sender.sendMessage(new TextComponentString("TGCHAT_OK"));return;}
+        AutomataMod.LOGGER.info("MANHUNT_TG_INGRESS accepted nick={} chars={}",name,msg.length());
+        if(stressed||telegramPending.size()>=2){sender.sendMessage(new TextComponentString("TGCHAT_OK forwarded; AI busy"));return;}
+        for(TelegramTurn pending:telegramPending.values())if(pending.sender().equals(uid)){sender.sendMessage(new TextComponentString("TGCHAT_OK forwarded; previous AI reply pending"));return;}
         var topic=SurvivorChatPolicy.topic(msg);
         ChatMemory memory=telegramMemory.get(uid);
-        if(memory!=null&&ticks-memory.tick()>1200)memory=null;
+        if(memory!=null&&ticks-memory.tick()>TELEGRAM_DIALOGUE_TICKS)memory=null;
         SurvivorPlayer selected=null;int best=-1;
         boolean namedAny=false;
         for(SurvivorPlayer bot:bots.values())if(SurvivorChatPolicy.addressed(msg,bot.getName()))namedAny=true;
@@ -131,12 +133,12 @@ public final class SurvivorService extends CommandBase {
             var turn=new TelegramTurn(k,selected.getEntityId(),uid,name,msg,fallback,ticks+800);
             chatCooldown.put(k,ticks+80);
             String context="Ты "+selected.getName()+"; характер "+SurvivorPersonality.description(selected.personality())+"; собеседник "+name+" пишет через Telegram, фракция неизвестна; публичный чат; текущее состояние: "+selected.chatState();
-            String history=memory==null?"":"Предыдущее сообщение: "+memory.message()+"; предыдущий ответ: "+memory.reply()+"; ";
+            String history=memory==null||!memory.botKey().equals(k)?"":"Предыдущее сообщение: "+memory.message()+"; предыдущий ответ: "+memory.reply()+"; ";
             boolean social=switch(topic){case CHAT,QUESTION,JOKE,GREETING,FAREWELL,THANKS,YES,NO -> true;default -> false;};
             if(social&&dialogue.offer(k,selected.getEntityId(),uid,id,context,history+"Новое сообщение: "+msg,fallback))telegramPending.put(id,turn);
             else emitTelegram(turn,fallback);
         }
-        sender.sendMessage(new TextComponentString("TGCHAT_OK"));
+        sender.sendMessage(new TextComponentString("TGCHAT_OK forwarded; "+(selected==null?"no AI addressed or available":"AI selected: "+selected.getName())));
     }
     private void emitTelegram(TelegramTurn turn,String answer){
         SurvivorPlayer bot=bots.get(turn.botKey());
@@ -185,7 +187,7 @@ public final class SurvivorService extends CommandBase {
                 if(ticks>=t.expiry()-80){it.remove();if(chatQueue.size()<16)chatQueue.addLast(t);}
             }
             chatMemory.values().removeIf(m->ticks-m.tick()>2400);
-            telegramMemory.values().removeIf(m->ticks-m.tick()>2400);
+            telegramMemory.values().removeIf(m->ticks-m.tick()>TELEGRAM_DIALOGUE_TICKS);
             var telegram=telegramPending.values().iterator();
             while(telegram.hasNext()){
                 TelegramTurn t=telegram.next();
