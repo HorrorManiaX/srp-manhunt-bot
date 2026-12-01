@@ -1730,9 +1730,12 @@ public final class SurvivorPlayer extends EntityPlayerMP {
             BlockPos near=new BlockPos(posX+ux*probe,posY,posZ+uz*probe);
             if(action==PathNodeAction.WALK&&distance<1.5&&(world.getBlockState(p).getBlock()==net.minecraft.init.Blocks.LADDER||world.isBlockLoaded(getPosition())&&world.getBlockState(getPosition()).getBlock()==net.minecraft.init.Blocks.LADDER&&standable(p))){moveForward=.5f;return;}
             if(action==PathNodeAction.WALK&&!onGround&&!isInWater()&&Math.abs(dy)<1.5){moveForward=distance>.35?.35f:0;return;}
-            if(action==PathNodeAction.WALK&&!SurvivorTerrain.routeWalk(this,ux*Math.min(.30,distance),uz*Math.min(.30,distance))){
-                if(openRouteDoor(near)||openRouteDoor(near.up())||openRouteDoor(p)||openRouteDoor(p.up()))return;
-                rejectRouteStep(packed,"unsafe walking step");return;
+            if(action==PathNodeAction.WALK){
+                String failure=SurvivorTerrain.routeWalkFailure(this,ux*Math.min(.30,distance),uz*Math.min(.30,distance));
+                if(failure!=null){
+                    if(openRouteDoor(near)||openRouteDoor(near.up())||openRouteDoor(p)||openRouteDoor(p.up()))return;
+                    rejectRouteStep(packed,"unsafe walking step: "+failure);return;
+                }
             }
             if(action==PathNodeAction.FALL&&(dy< -2.5||!standable(p))||action==PathNodeAction.JUMP&&(!standable(p)||dy>1.6)){
                 rejectRouteStep(packed,action==PathNodeAction.FALL?"unsafe fall landing":"unsafe jump landing");return;

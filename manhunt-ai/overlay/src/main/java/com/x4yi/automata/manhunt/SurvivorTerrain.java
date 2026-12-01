@@ -30,27 +30,41 @@ public final class SurvivorTerrain {
     // Use real collision boxes for a walking microstep rather than requiring a full
     // cubic support under every corner of the player's bounding box.
     static boolean routeWalk(net.minecraft.entity.Entity entity,double dx,double dz){
+        return routeWalkFailure(entity,dx,dz)==null;
+    }
+    static String routeWalkFailure(net.minecraft.entity.Entity entity,double dx,double dz){
         World w=entity.world;
-        var body=entity.getEntityBoundingBox().contract(.02,0,.02);
+        // Use the SAME footprint for support discovery and obstruction tests.
+        // A carpet touching the edge of the body must count as a step even
+        // before the centre of the player reaches that carpet.
+        var body=entity.getEntityBoundingBox().contract(.001,0,.001);
         double height=Math.max(0,Math.min(.6,entity.stepHeight));
+        double lastY=body.minY;
         for(double f:new double[]{.5,1}){
             var box=body.offset(dx*f,0,dz*f);
-            for(BlockPos q:BlockPos.getAllInBox(new BlockPos(box.minX,box.minY-.65,box.minZ),new BlockPos(box.maxX,box.maxY+height-.01,box.maxZ)))
-                if(hazardous(w,q)||w.getBlockState(q).getMaterial()==Material.WATER||!w.getWorldBorder().contains(q))return false;
-            // Carpets and lower slabs are valid steps if their real collision surface
-            // is within vanilla step height. Never mistake a wall for a floor.
-            var floor=new net.minecraft.util.math.AxisAlignedBB(box.minX+.08,box.minY-.65,box.minZ+.08,box.maxX-.08,box.minY+height+.001,box.maxZ-.08);
+            for(BlockPos q:BlockPos.getAllInBox(new BlockPos(box.minX,box.minY-.65,box.minZ),new BlockPos(box.maxX-.00001,box.maxY-.01,box.maxZ-.00001)))
+                if(hazardous(w,q)||w.getBlockState(q).getMaterial()==Material.WATER||!w.getWorldBorder().contains(q))return "hazard/water/border at "+q;
+            var floor=new net.minecraft.util.math.AxisAlignedBB(box.minX,box.minY-.65,box.minZ,box.maxX,box.minY+height+.001,box.maxZ);
             double best=Double.NEGATIVE_INFINITY;
             for(var support:w.getCollisionBoxes(null,floor)){
                 double top=support.maxY;
                 if(top>=box.minY-.65&&top<=box.minY+height+.001)best=Math.max(best,top);
             }
-            if(!Double.isFinite(best))return false;
-            var atFloor=box.offset(0,Math.max(0,best-box.minY)+.001,0);
-            if(!w.getCollisionBoxes(entity,atFloor).isEmpty())return false;
-            if(best>box.minY+.001&&!w.getCollisionBoxes(entity,body.offset(0,best-box.minY+.001,0)).isEmpty())return false;
+            if(!Double.isFinite(best))return "no support at "+f+" stepHeight="+height;
+            double feet=Math.max(lastY,best);
+            var atFloor=box.offset(0,feet-box.minY+.001,0);
+            for(BlockPos q:BlockPos.getAllInBox(new BlockPos(atFloor.minX,atFloor.minY,atFloor.minZ),new BlockPos(atFloor.maxX-.00001,atFloor.maxY-.01,atFloor.maxZ-.00001)))
+                if(hazardous(w,q)||w.getBlockState(q).getMaterial()==Material.WATER||!w.getWorldBorder().contains(q))return "hazard at raised body "+q;
+            var collisions=w.getCollisionBoxes(null,atFloor);
+            if(!collisions.isEmpty())return "body collision at "+f+" feet="+feet+" support="+best+" stepHeight="+height+" box="+collisions.get(0);
+            if(feet>lastY+.001){
+                var previous=body.offset(dx*(f-.5),feet-body.minY+.001,dz*(f-.5));
+                var lift=w.getCollisionBoxes(null,previous);
+                if(!lift.isEmpty())return "step lift blocked at "+f+" feet="+feet+" box="+lift.get(0);
+            }
+            lastY=feet;
         }
-        return true;
+        return null;
     }
     static boolean stand(World w,BlockPos p){
         return p.getY()>0&&p.getY()<255&&w.getWorldBorder().contains(p)&&!hazardous(w,p)&&!hazardous(w,p.up())&&!hazardous(w,p.down())
