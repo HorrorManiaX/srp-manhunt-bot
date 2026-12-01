@@ -935,6 +935,7 @@ public final class SurvivorService extends CommandBase {
         if(server!=null)updateAgentStatus(server);
         publishedPlayers=null;publishedProfiles=java.util.Collections.emptyList();
         if(server!=null)for(WorldServer world:server.worlds)if(world!=null)world.getPerWorldStorage().saveAllData();
+        SurvivorTrace.stop();
     }
     void showParticipants(MinecraftServer server,ICommandSender sender){
         java.util.List<String> humans=new ArrayList<>(),agents=new ArrayList<>();

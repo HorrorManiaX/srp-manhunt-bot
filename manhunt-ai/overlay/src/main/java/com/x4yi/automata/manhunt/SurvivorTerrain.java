@@ -5,13 +5,42 @@ import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
 import com.x4yi.automata.movement.CellClassifier;
 /** Live, loaded terrain safety checks. Never touches unloaded chunks. */
-final class SurvivorTerrain {
+public final class SurvivorTerrain {
     private SurvivorTerrain(){}
     static boolean hazardous(World w,BlockPos p){
         if(!w.isBlockLoaded(p))return true;
-        var s=w.getBlockState(p);var b=s.getBlock();var m=s.getMaterial();
+        return hazardousState(w.getBlockState(p));
+    }
+    private static boolean hazardousState(net.minecraft.block.state.IBlockState s){
+        var b=s.getBlock();var m=s.getMaterial();
         String name=b.getClass().getSimpleName();
         return m==Material.LAVA||m==Material.FIRE||b==Blocks.CACTUS||b==Blocks.MAGMA||b==Blocks.WEB||name.equals("BlockParasiteCactus")||name.equals("BlockParasiteMouth")||name.equals("BlockParasiteFog")||name.equals("BlockInfestedRemain")||name.equals("BlockResidue")||name.equals("BlockWebBase");
+    }
+    // The worker snapshot must use the same hazards and breakability as live execution.
+    public static byte snapshotCell(net.minecraft.block.state.IBlockState s,byte base){
+        if(hazardousState(s))return com.x4yi.automata.navigation.BlockCellType.HAZARD;
+        if(s.getMaterial()==Material.LEAVES)return com.x4yi.automata.navigation.BlockCellType.TALL_OBSTACLE;
+        if(base==com.x4yi.automata.navigation.BlockCellType.SOLID&&!routeBreakable(s))return com.x4yi.automata.navigation.BlockCellType.UNBREAKABLE;
+        return base;
+    }
+    static boolean routeBreakable(net.minecraft.block.state.IBlockState s){
+        var b=s.getBlock();
+        return !b.hasTileEntity(s)&&java.util.Set.of(Blocks.STONE,Blocks.COBBLESTONE,Blocks.DIRT,Blocks.GRASS,Blocks.PLANKS,Blocks.LOG,Blocks.LOG2,Blocks.LEAVES,Blocks.LEAVES2,Blocks.BRICK_BLOCK,Blocks.STONEBRICK,Blocks.END_STONE,Blocks.NETHERRACK).contains(b);
+    }
+    // Use real collision boxes for a walking microstep rather than requiring a full
+    // cubic support under every corner of the player's bounding box.
+    static boolean routeWalk(net.minecraft.entity.Entity entity,double dx,double dz){
+        World w=entity.world;
+        var body=entity.getEntityBoundingBox().contract(.02,0,.02);
+        for(double f:new double[]{.5,1}){
+            var box=body.offset(dx*f,0,dz*f);
+            for(BlockPos q:BlockPos.getAllInBox(new BlockPos(box.minX,box.minY-.65,box.minZ),new BlockPos(box.maxX,box.maxY-.01,box.maxZ)))
+                if(hazardous(w,q)||w.getBlockState(q).getMaterial()==Material.WATER||!w.getWorldBorder().contains(q))return false;
+            if(!w.getCollisionBoxes(entity,box).isEmpty())return false;
+            var support=new net.minecraft.util.math.AxisAlignedBB(box.minX+.08,box.minY-.65,box.minZ+.08,box.maxX-.08,box.minY+.01,box.maxZ-.08);
+            if(w.getCollisionBoxes(entity,support).isEmpty())return false;
+        }
+        return true;
     }
     static boolean stand(World w,BlockPos p){
         return p.getY()>0&&p.getY()<255&&w.getWorldBorder().contains(p)&&!hazardous(w,p)&&!hazardous(w,p.up())&&!hazardous(w,p.down())

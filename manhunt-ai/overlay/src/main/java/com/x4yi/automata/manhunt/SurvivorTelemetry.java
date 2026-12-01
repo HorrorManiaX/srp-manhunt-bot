@@ -7,7 +7,8 @@ final class SurvivorTelemetry {
     private SurvivorTelemetry(){}
     static void event(String type,SurvivorPlayer player,String text){
         String body=text==null?"":text.replaceAll("[\\p{Cntrl}\\p{Zl}\\p{Zp}]", " ").trim();
-        body=body.substring(0,Math.min(240,body.length()));
+        body=body.substring(0,Math.min(480,body.length()));
+        if(!"chat".equals(type))SurvivorTrace.event(player,"event_"+type,body);
         JsonObject data=new JsonObject();
         data.addProperty("type",type);
         data.addProperty("player",player.getName());

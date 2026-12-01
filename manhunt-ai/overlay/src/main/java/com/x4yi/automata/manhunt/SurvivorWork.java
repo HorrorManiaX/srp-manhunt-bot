@@ -257,6 +257,7 @@ final class SurvivorWork {
         if(stand==null||rejected(stand)){if(wood)woodUnreachable++;return false;}
         if(!reserve(p))return false;
         target=p.toImmutable();destination=stand;deadline=age+600;expedition=null;failedScans=0;searchStatus="mining target "+task;
+        SurvivorTrace.event(bot,"resource_target","task="+task+" block="+world().getBlockState(p).getBlock().getRegistryName()+" target="+p+" approach="+stand);
         if(requestedOre==null)memory().note(bot.getUniqueID(),task==SurvivorProgression.Task.WOOD?"wood":"stone",target,world().getTotalWorldTime());
         return true;
     }
@@ -321,7 +322,7 @@ final class SurvivorWork {
     }
     private boolean craft(Item output,boolean table){
         if(SurvivorCrafting.craftOutput(bot,output,table)){
-            memory().count(bot.getUniqueID(),"crafted");return true;
+            SurvivorTrace.event(bot,"craft","item="+output.getRegistryName()+" table="+table);memory().count(bot.getUniqueID(),"crafted");return true;
         }
         return false;
     }
@@ -729,7 +730,7 @@ final class SurvivorWork {
                     }
                 }
             }else reject(p);
-            clear();searchStatus=harvested?"harvested "+p:"harvest denied "+p;nextPlan=age+10;return true;
+            SurvivorTrace.event(bot,"harvest","block="+state.getBlock().getRegistryName()+" target="+p+" success="+harvested);clear();searchStatus=harvested?"harvested "+p:"harvest denied "+p;nextPlan=age+10;return true;
         }
         int nextStage=Math.min(9,(int)(progress*10));
         if(stage!=nextStage){stage=nextStage;world().sendBlockBreakProgress(bot.getEntityId(),target,stage);}

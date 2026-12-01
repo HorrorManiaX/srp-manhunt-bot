@@ -25,6 +25,7 @@ public final class SurvivorServerNavigation {
     }
     private static void add(List<Edge> out,Long2FloatMap penalties,int x,int y,int z,byte action,double cost){
         double penalty=penalties==null?0:Math.max(0,penalties.get(PackedPos.pack(x,y,z)));
+        if(penalty>=160)return;
         out.add(new Edge(new Cell(x,y,z),action,cost+penalty));
     }
     private static boolean breakable(INavigationWorldView w,int x,int y,int z){return w.isPassable(x,y,z)||w.getCellType(x,y,z)==BlockCellType.SOLID;}
@@ -57,7 +58,7 @@ public final class SurvivorServerNavigation {
         }
         // Collision-checked diagonals: both orthogonal corridors must be open.
         for(int dx:new int[]{-1,1})for(int dz:new int[]{-1,1}){
-            if(stand(w,x+dx,y,z+dz)&&body(w,x+dx,y,z)&&body(w,x,y,z+dz)
+            if(stand(w,x+dx,y,z+dz)&&stand(w,x+dx,y,z)&&stand(w,x,y,z+dz)
                 &&!w.isClosedDoor(x+dx,y,z)&&!w.isClosedDoor(x,y,z+dz)&&!w.isClosedDoor(x+dx,y,z+dz))
                 add(out,penalties,x+dx,y,z+dz,PathNodeAction.WALK,Math.sqrt(2));
         }
