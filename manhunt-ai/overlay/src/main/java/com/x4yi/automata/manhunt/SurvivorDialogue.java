@@ -16,7 +16,7 @@ import java.util.concurrent.TimeUnit;
 /** Optional local dialogue only. No game actions are parsed from model output. */
 final class SurvivorDialogue {
     record Answer(String botKey,int entityId,java.util.UUID senderId,long requestId,String text) {}
-    private final String model=System.getenv().getOrDefault("MANHUNT_AI_OLLAMA_MODEL","qwen2.5:3b").trim();
+    private final String model=System.getenv().getOrDefault("MANHUNT_AI_OLLAMA_MODEL",SurvivorOllamaRuntime.defaultModel()).trim();
     private final boolean active=!"false".equalsIgnoreCase(System.getenv("MANHUNT_AI_OLLAMA_ENABLED"));
     private final AtomicLong generation=new AtomicLong();
     private volatile long retryAfter;

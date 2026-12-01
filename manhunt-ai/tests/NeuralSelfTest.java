@@ -16,6 +16,8 @@ public final class NeuralSelfTest {
         check(!available(ready,true,0,0,0,true,true,false).contains(Goal.FORTIFY));
         check(!available(ready,true,16,12,24,true,false,true).contains(Goal.COAL));
         check(validate(null,allowed)==Goal.DEFAULT);
+        check(!completed(Goal.IRON,ready,0,11,0,false));
+        check(completed(Goal.IRON,ready,0,12,0,false));
         System.out.println("Neural goal gating tests passed");
     }
 }

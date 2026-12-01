@@ -14,7 +14,7 @@ import static com.x4yi.automata.manhunt.SurvivorNeuralPolicy.Goal;
 /** Shared bounded loopback worker. Only immutable snapshots leave the server thread. */
 final class SurvivorNeuralPlanner {
     private static final String MODEL=System.getenv().getOrDefault("MANHUNT_AI_NEURAL_MODEL",
-        System.getenv().getOrDefault("MANHUNT_AI_OLLAMA_MODEL","qwen2.5:3b")).trim();
+        System.getenv().getOrDefault("MANHUNT_AI_OLLAMA_MODEL",SurvivorOllamaRuntime.defaultModel())).trim();
     private static final boolean ENABLED=!"false".equalsIgnoreCase(System.getenv("MANHUNT_AI_NEURAL_ENABLED"))
         &&MODEL.matches("[A-Za-z0-9_.:/-]{1,100}");
     private static final ThreadPoolExecutor EXECUTOR=new ThreadPoolExecutor(1,1,30,TimeUnit.SECONDS,
@@ -37,7 +37,7 @@ final class SurvivorNeuralPlanner {
             Future<Goal> completed=pending;pending=null;
             try{
                 Goal result=completed.get();
-                if(now-submitted<TimeUnit.SECONDS.toNanos(25)&&phase==requestedPhase&&allowed.contains(result)){
+                if(now-submitted<TimeUnit.SECONDS.toNanos(45)&&phase==requestedPhase&&allowed.contains(result)){
                     status=result.name();return result;
                 }
             }catch(InterruptedException ex){Thread.currentThread().interrupt();}
@@ -66,11 +66,11 @@ final class SurvivorNeuralPlanner {
                 +"Coordinate complementary jobs with nearby allies. At SRP phase 4 and later favor ranged supplies, defense and survivable technology over redundant mining. Use objective success/failure history to avoid repeating failed strategies. Do not invent resources or commands. DEFAULT preserves ordinary progression. "
                 +"Return only a JSON object with a single goal string, e.g. {\"goal\":\"DEFAULT\"}.");
             data.addProperty("prompt","Allowed goals: "+allowed+"\nServer observation: "+state);
-            JsonObject opts=new JsonObject();opts.addProperty("num_predict",48);opts.addProperty("temperature",0.2);opts.addProperty("num_ctx",2048);data.add("options",opts);
+            JsonObject opts=new JsonObject();opts.addProperty("num_predict",48);opts.addProperty("temperature",0.2);opts.addProperty("num_ctx",4096);data.add("options",opts);
             if(http==null)http=HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2))
                 .followRedirects(HttpClient.Redirect.NEVER).build();
             HttpRequest req=HttpRequest.newBuilder(URI.create("http://127.0.0.1:11434/api/generate"))
-                .timeout(Duration.ofSeconds(15)).header("Content-Type","application/json")
+                .timeout(Duration.ofSeconds(30)).header("Content-Type","application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(data.toString())).build();
             HttpResponse<String> reply=http.send(req,HttpResponse.BodyHandlers.ofString());
             if(reply.statusCode()!=200)throw new java.io.IOException("Ollama HTTP "+reply.statusCode()+(reply.statusCode()==404?" (model missing; run ollama pull "+MODEL+")":""));

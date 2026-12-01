@@ -16,6 +16,18 @@ import java.util.zip.ZipInputStream;
 /** Private, portable Ollama install; no administrator rights, shell scripts or global changes. */
 final class SurvivorOllamaRuntime {
     private static final String VERSION="v0.40.4";
+    private static final String DEFAULT_MODEL=selectModel();
+    private static String selectModel(){
+        // Conservative hardware-aware choice; keep a single model for chat and strategy.
+        try{
+            var os=java.lang.management.ManagementFactory.getOperatingSystemMXBean();
+            if(os instanceof com.sun.management.OperatingSystemMXBean physical
+                &&physical.getTotalMemorySize()>=24L*1024*1024*1024
+                &&physical.getFreeMemorySize()>=12L*1024*1024*1024)return "qwen2.5:7b";
+        }catch(RuntimeException|LinkageError ignored){}
+        return "qwen2.5:3b";
+    }
+    static String defaultModel(){return DEFAULT_MODEL;}
     private static final String BASE="http://127.0.0.1:11434";
     private static final boolean AUTO=!"false".equalsIgnoreCase(System.getenv("MANHUNT_AI_OLLAMA_AUTOINSTALL"));
     private static final Path ROOT=Path.of("config","manhunt-ai-runtime").toAbsolutePath().normalize();
@@ -66,7 +78,7 @@ final class SurvivorOllamaRuntime {
                 }
             }
             Set<String> wanted=new LinkedHashSet<>();
-            String dialog=System.getenv().getOrDefault("MANHUNT_AI_OLLAMA_MODEL","qwen2.5:3b").trim();
+            String dialog=System.getenv().getOrDefault("MANHUNT_AI_OLLAMA_MODEL",defaultModel()).trim();
             if(!"false".equalsIgnoreCase(System.getenv("MANHUNT_AI_OLLAMA_ENABLED")))wanted.add(dialog);
             if(!"false".equalsIgnoreCase(System.getenv("MANHUNT_AI_NEURAL_ENABLED")))
                 wanted.add(System.getenv().getOrDefault("MANHUNT_AI_NEURAL_MODEL",dialog).trim());
@@ -153,7 +165,8 @@ final class SurvivorOllamaRuntime {
     }
     private static Path install()throws Exception{
         Asset a=asset();
-        if(Files.getFileStore(ROOT).getUsableSpace()<8L*1024*1024*1024)throw new IOException("need at least 8 GiB free disk for portable Ollama and model");
+        long disk=DEFAULT_MODEL.endsWith(":7b")?12L:8L;
+        if(Files.getFileStore(ROOT).getUsableSpace()<disk*1024*1024*1024)throw new IOException("need at least "+disk+" GiB free disk for portable Ollama and model");
         Path archive=ROOT.resolve(a.name()+".part");
         Path staging=Files.createTempDirectory(ROOT,"extract-");
         try{

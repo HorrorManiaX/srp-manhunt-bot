@@ -628,6 +628,8 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         fortification.clear();buildGoal=null;buildApproach=null;placedBlocks=0;skippedBlocks=0;invalidateRoute();
         for(var offset:SurvivorBlueprint.perimeter(worker,workers,levels))fortification.add(center.add(offset.x(),offset.y(),offset.z()));
     }
+    boolean neuralBuildPending(){return buildGoal!=null||!fortification.isEmpty();}
+    int neuralBlocksPlaced(){return placedBlocks;}
     String buildStatus(){return "placed="+placedBlocks+", skipped="+skippedBlocks+", queued="+(fortification.size()+(buildGoal==null?0:1));}
     private BlockPos findBuildApproach(){
         if(buildGoal==null)return null;

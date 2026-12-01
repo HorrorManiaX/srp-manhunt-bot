@@ -5,7 +5,7 @@ import java.util.Set;
 
 /** Model suggestions are never commands: only a currently legal resource objective is accepted. */
 public final class SurvivorNeuralPolicy {
-    public enum Goal { DEFAULT, WOOD, STONE, COAL, IRON, ARROWS, FORTIFY, TECH_RESOURCE }
+    public enum Goal { DEFAULT, WOOD, STONE, COAL, IRON, ARROWS, FORTIFY, TECH_RESOURCE, ARMOR, AMMO }
     private SurvivorNeuralPolicy(){}
     public static EnumSet<Goal> available(SurvivorProgression.Stock stock,boolean industry,
                                          int coal,int iron,int arrows,boolean bow,boolean tech,boolean overworld){

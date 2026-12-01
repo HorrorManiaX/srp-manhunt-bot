@@ -997,6 +997,9 @@ public final class SurvivorService extends CommandBase {
         for (SurvivorPlayer bot : new ArrayList<>(bots.values())) {
             MinecraftServer server = bot.getServer();
             if (server == null) continue;
+            if(bot.isEntityAlive()&&SurvivorRoster.get((WorldServer)bot.world).retired(key(bot.getName()))){
+                SurvivorRoster.get((WorldServer)bot.world).forget(key(bot.getName()));population.suppress(bot.getName());remove(server,bot,true);continue;
+            }
             if(!bot.isEntityAlive()){
                 var roster=SurvivorRoster.get((WorldServer)bot.world);String k=key(bot.getName());
                 if(!roster.retired(k)&&!roster.death(k).getBoolean("pending"))roster.recordDeath(k,bot,population.respawnSeconds());
