@@ -550,6 +550,7 @@ public final class SurvivorService extends CommandBase {
         if (args.length == 1 && args[0].equals("list")) {
             sender.sendMessage(new TextComponentString("AI survivors: " + bots.size() + "/" + MAX
                 + " | population="+population.enabled()+"/"+population.target()+" | AI avg " + String.format(java.util.Locale.ROOT,"%.2f",meanAiMs) + " ms | tick interval " + String.format(java.util.Locale.ROOT,"%.1f",meanTickMs) + " ms | degraded=" + stressed));
+            sender.sendMessage(new TextComponentString("Ollama setup: "+SurvivorOllamaRuntime.status()));
             sender.sendMessage(new TextComponentString("Ollama dialogue: "+dialogue.status()+" | strategy: "+SurvivorNeuralPlanner.connectionStatus()));
             for (SurvivorPlayer bot : bots.values()) sender.sendMessage(new TextComponentString(bot.getName() + " " + bot.activity() + " HP=" + bot.getHealth()+" "+bot.infrastructureStatus()));
             return;
@@ -982,7 +983,7 @@ public final class SurvivorService extends CommandBase {
     @SubscribeEvent public void onTick(TickEvent.ServerTickEvent event) {
         if (event.phase != TickEvent.Phase.END) return;
         long start=System.nanoTime();
-        if(ticks%20==0)SurvivorFinalBattle.refresh();
+        if(ticks%20==0){SurvivorFinalBattle.refresh();SurvivorOllamaRuntime.tick();}
         deliverDialogue();
         if(lastTickNanos!=0) meanTickMs=meanTickMs*.95 + Math.min(1000,(start-lastTickNanos)/1_000_000.0)*.05;
         lastTickNanos=start;

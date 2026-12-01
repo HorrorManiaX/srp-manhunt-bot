@@ -31,7 +31,7 @@ final class SurvivorNeuralPlanner {
     private String status="default";
     String status(){return status;}
     Goal decide(String observation,Set<Goal> allowed,int phase){
-        if(!ENABLED)return Goal.DEFAULT;
+        if(!ENABLED||!SurvivorOllamaRuntime.ready())return Goal.DEFAULT;
         long now=System.nanoTime();
         if(pending!=null&&pending.isDone()){
             Future<Goal> completed=pending;pending=null;

@@ -28,7 +28,7 @@ final class SurvivorDialogue {
         new ArrayBlockingQueue<>(2),r->{Thread t=new Thread(r,"Manhunt-AI-dialogue");t.setDaemon(true);return t;},
         new ThreadPoolExecutor.AbortPolicy());
     private HttpClient http;
-    boolean enabled(){return active&&model.matches("[A-Za-z0-9_.:/-]{1,100}")&&(retryAfter==0||System.nanoTime()-retryAfter>=0); }
+    boolean enabled(){return active&&SurvivorOllamaRuntime.ready()&&model.matches("[A-Za-z0-9_.:/-]{1,100}")&&(retryAfter==0||System.nanoTime()-retryAfter>=0); }
     boolean offer(String botKey,int entityId,java.util.UUID senderId,long requestId,String status,String question,String fallback){
         if(!enabled())return false;
         String q=limit(question,1000),state=limit(status,600); long epoch=generation.get(); long submitted=System.nanoTime();
