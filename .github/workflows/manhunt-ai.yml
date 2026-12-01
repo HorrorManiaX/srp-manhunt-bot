@@ -95,7 +95,8 @@ jobs:
           chmod +x "$tmp/input/bin/ollama"
           ln -s ollama "$tmp/input/bin/ollama-link"
           tar --zstd -cf "$tmp/test.tar.zst" -C "$tmp/input" .
-          mod=$(find build/libs -maxdepth 1 -name '*.jar' ! -name '*sources*' ! -name '*dev*' | head -n 1)
+          mod=$(find build/libs -maxdepth 1 -name '*.jar' ! -name '*sources*' ! -name '*dev*' ! -name '*javadoc*' | head -n 1)
+          test -n "$mod"
           mod=$(realpath "$mod")
           unzip -j "$mod" 'META-INF/manhunt-extract/*.jar' -d "$tmp/deps"
           java -Xmx512m -cp "$mod:$tmp/deps/*" com.x4yi.automata.manhunt.SurvivorOllamaExtract "$tmp/test.tar.zst" "$tmp/output"
@@ -103,7 +104,11 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: Manhunt-AI-jars
-          path: automata-upstream/build/libs/*.jar
+          path: |
+            automata-upstream/build/libs/*.jar
+            !automata-upstream/build/libs/*sources*.jar
+            !automata-upstream/build/libs/*javadoc*.jar
+            !automata-upstream/build/libs/*dev*.jar
           if-no-files-found: error
       - name: Package complete source
         if: always()
