@@ -44,6 +44,7 @@ final class SurvivorPopulation {
         if(config.hasChanged())config.save();
     }
     boolean enabled(){init();return enabled;}
+    boolean awaitingRespawn(String key){init();return autoRespawn&&!respawnsPaused&&!suppressed.contains(canonical(key));}
     int target(){init();return target;}
     int respawnSeconds(){init();return respawnSeconds;}
     boolean srpEscape(){init();return srpEscape;}

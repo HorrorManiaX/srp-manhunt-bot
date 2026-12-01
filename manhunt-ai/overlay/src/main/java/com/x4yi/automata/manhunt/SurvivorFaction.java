@@ -7,6 +7,50 @@ import java.lang.reflect.Method;
 /** Use the same server handler as Cotesia's initial choice GUI. Do not change a real player. */
 final class SurvivorFaction {
     private SurvivorFaction(){}
+    // Persist only the native Cotesia capability, not inventory or death effects.
+    @SuppressWarnings({"rawtypes","unchecked"})
+    static net.minecraft.nbt.NBTTagCompound capture(SurvivorPlayer bot){
+        if(!Loader.isModLoaded("srpcotesia")||!human(bot,false))return null;
+        try{
+            Class<?> provider=Class.forName("com.srpcotesia.capability.CapabilityParasitePlayer");
+            Object instance=provider.getMethod("get",EntityPlayer.class).invoke(null,bot);
+            var result=new net.minecraft.nbt.NBTTagCompound();
+            net.minecraft.nbt.NBTBase data=null;
+            if(instance instanceof net.minecraftforge.common.util.INBTSerializable serializable){
+                data=(net.minecraft.nbt.NBTBase)serializable.serializeNBT();
+                if(data!=null)result.setBoolean("serializable",true);
+            }
+            if(data==null){
+                var capability=(net.minecraftforge.common.capabilities.Capability)provider.getField("PARASITE_PLAYER_CAPABILITY").get(null);
+                data=capability.writeNBT(instance,null);
+            }
+            if(data==null)return null;
+            result.setTag("data",data.copy());
+            return result;
+        }catch(ReflectiveOperationException|RuntimeException|LinkageError e){
+            AutomataMod.LOGGER.warn("Could not save AI Cotesia faction for respawn",e);return null;
+        }
+    }
+    @SuppressWarnings({"rawtypes","unchecked"})
+    static boolean restore(SurvivorPlayer bot,net.minecraft.nbt.NBTTagCompound saved){
+        if(!Loader.isModLoaded("srpcotesia"))return true;
+        if(human(bot,false))return true;
+        if(!saved.hasKey("data"))return false;
+        try{
+            Class<?> provider=Class.forName("com.srpcotesia.capability.CapabilityParasitePlayer");
+            Object instance=provider.getMethod("get",EntityPlayer.class).invoke(null,bot);
+            if(instance==null)return false;
+            var data=saved.getTag("data").copy();
+            if(saved.getBoolean("serializable")&&instance instanceof net.minecraftforge.common.util.INBTSerializable serializable)serializable.deserializeNBT(data);
+            else{
+                var capability=(net.minecraftforge.common.capabilities.Capability)provider.getField("PARASITE_PLAYER_CAPABILITY").get(null);
+                capability.readNBT(instance,null,data);
+            }
+            return human(bot,false);
+        }catch(ReflectiveOperationException|RuntimeException|LinkageError e){
+            AutomataMod.LOGGER.warn("Could not restore AI Cotesia faction for respawn",e);return false;
+        }
+    }
     static boolean human(SurvivorPlayer bot){return human(bot,true);}
     static boolean human(SurvivorPlayer bot,boolean allowChoice){
         if(!Loader.isModLoaded("srpcotesia"))return true;

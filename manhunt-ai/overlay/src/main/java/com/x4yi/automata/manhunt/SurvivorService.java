@@ -27,6 +27,46 @@ public final class SurvivorService extends CommandBase {
     public static final SurvivorService INSTANCE = new SurvivorService();
     private static final int MAX = 6;
     private final Map<String, SurvivorPlayer> bots = new LinkedHashMap<>();
+    // Dead entity handles are retained only for vanilla TAB packet metadata,
+    // never ticked or reinserted into the world.
+    private final Map<String, SurvivorPlayer> respawningProfiles=new LinkedHashMap<>();
+    private Map<String,GameProfile> pendingProfiles(MinecraftServer server){
+        Map<String,GameProfile> profiles=new LinkedHashMap<>();
+        WorldServer world=server.getWorld(0);if(world==null)return profiles;
+        var roster=SurvivorRoster.get(world);
+        for(String k:roster.pendingDeaths()){
+            if(!population.awaitingRespawn(k)||bots.containsKey(k))continue;
+            var d=roster.death(k);String name=d.getString("name");
+            if(name.isEmpty()||!name.matches("[A-Za-z0-9_]{1,16}")||server.getPlayerList().getPlayerByUsername(name)!=null)continue;
+            UUID uuid=SurvivorRoster.uuid(d);
+            if(server.getPlayerList().getPlayerByUUID(uuid)!=null)continue;
+            SurvivorPlayer old=respawningProfiles.get(k);
+            profiles.put(k,old==null?new GameProfile(uuid,name):old.getGameProfile());
+        }
+        return profiles;
+    }
+    // Vanilla latency icon bands. The server-side AI has no network RTT;
+    // these bands represent measured tick throughput instead.
+    static int tpsIndicator(double tickMs){
+        double tps=Double.isFinite(tickMs)&&tickMs>0?Math.min(20.0,1000.0/tickMs):0;
+        return tps>=19.5?0:tps>=17?150:tps>=14?300:tps>=10?600:1000;
+    }
+    private void updateTabIndicators(MinecraftServer server){
+        var pending=pendingProfiles(server);
+        var iterator=respawningProfiles.entrySet().iterator();
+        while(iterator.hasNext()){
+            var entry=iterator.next();
+            if(!pending.containsKey(entry.getKey())){
+                if(!bots.containsKey(entry.getKey()))broadcast(server,new SPacketPlayerListItem(SPacketPlayerListItem.Action.REMOVE_PLAYER,entry.getValue()));
+                iterator.remove();
+            }
+        }
+        int signal=tpsIndicator(meanTickMs);
+        java.util.List<EntityPlayerMP> changed=new ArrayList<>();
+        for(SurvivorPlayer bot:bots.values())if(bot.isEntityAlive()&&bot.ping!=signal){bot.ping=signal;changed.add(bot);}
+        for(SurvivorPlayer bot:respawningProfiles.values())if(bot.ping!=signal){bot.ping=signal;changed.add(bot);}
+        if(!changed.isEmpty())broadcast(server,new SPacketPlayerListItem(SPacketPlayerListItem.Action.UPDATE_LATENCY,changed));
+    }
     private SurvivorService() {}
     private final SurvivorPopulation population=new SurvivorPopulation();
     private final SurvivorHelp assistance=new SurvivorHelp();
@@ -256,6 +296,7 @@ public final class SurvivorService extends CommandBase {
         for(EntityPlayerMP p:server.getPlayerList().getPlayers())profiles.put(p.getUniqueID(),p.getGameProfile());
         int humans=profiles.size();
         for(SurvivorPlayer bot:bots.values())if(bot.isEntityAlive())profiles.putIfAbsent(bot.getUniqueID(),bot.getGameProfile());
+        for(GameProfile pending:pendingProfiles(server).values())profiles.putIfAbsent(pending.getId(),pending);
         // If vanilla has already replaced the last augmented response and no agents are active, leave it alone.
         if(profiles.size()==humans&&vanilla!=publishedPlayers){publishedPlayers=null;publishedProfiles=java.util.Collections.emptyList();return;}
         java.util.List<GameProfile> current=new ArrayList<>(profiles.values());
@@ -445,6 +486,12 @@ public final class SurvivorService extends CommandBase {
                 row.addProperty("name",bot.getName());row.addProperty("ai",true);
                 row.addProperty("hp",bot.getHealth());row.addProperty("max_hp",bot.getMaxHealth());
                 result.add(row);
+            }
+            for(var entry:pendingProfiles(server).entrySet()){
+                var row=new com.google.gson.JsonObject();
+                row.addProperty("name",entry.getValue().getName());row.addProperty("ai",true);
+                row.addProperty("hp",0);row.addProperty("max_hp",Math.max(1,SurvivorRoster.get(server.getWorld(0)).death(entry.getKey()).getFloat("maxHp")));
+                row.addProperty("respawning",true);result.add(row);
             }
             sender.sendMessage(new TextComponentString("MANHUNT_AI_ROSTER "+result.toString()));return;
         }
@@ -708,7 +755,7 @@ public final class SurvivorService extends CommandBase {
             if (bot == null){
                 var roster=SurvivorRoster.get(server.getWorld(0));String k=key(args[1]);
                 if(!roster.death(k).getBoolean("pending"))throw new CommandException("AI survivor not found");
-                population.suppress(k);roster.acknowledgeRespawn(k);sender.sendMessage(new TextComponentString("Pending respawn canceled"));return;
+                population.suppress(k);roster.acknowledgeRespawn(k);updateTabIndicators(server);updateAgentStatus(server);sender.sendMessage(new TextComponentString("Pending respawn canceled"));return;
             }
             population.suppress(bot.getName());SurvivorRoster.get((WorldServer)bot.world).forget(key(bot.getName()));remove(server, bot); return;
         }
@@ -799,7 +846,13 @@ public final class SurvivorService extends CommandBase {
             if(escaped)roster.markEscapeAttempt(k,null); // Fall back to ordinary respawn on next pass.
             return false;
         }
-        activate(server,world,bot,true,false);
+        boolean restored=SurvivorFaction.restore(bot,death.getCompoundTag("cotesiaFaction"));
+        if(!restored&&death.hasKey("cotesiaFaction",10)){
+            bot.cancelPlanning();throw new CommandException("Saved Cotesia faction could not be restored; respawn deferred");
+        }
+        // Old death records did not store the capability: migrate once using
+        // the existing HUMAN choice handler. Subsequent deaths restore it.
+        activate(server,world,bot,!restored,false);
         roster.markRecruited(k);roster.acknowledgeRespawn(k);
         SurvivorTelemetry.event("respawn",bot,escaped?"srp_escape":"");
         if(escaped)AutomataMod.LOGGER.info("Manhunt AI {} accepted native SRP escape offer",name);
@@ -909,17 +962,21 @@ public final class SurvivorService extends CommandBase {
         }
         if(!SurvivorFaction.human(bot,allowChoice)){bot.cancelPlanning();throw new CommandException("Cotesia HUMAN selection failed; AI not activated");}
         SurvivorSkins.apply(server,bot.getGameProfile());
+        bot.ping=tpsIndicator(meanTickMs);
         broadcast(server, new SPacketPlayerListItem(SPacketPlayerListItem.Action.ADD_PLAYER, bot));
         try {
             if (!world.spawnEntity(bot)) throw new CommandException("AI spawn rejected");
             bots.put(key(name), bot);
             SurvivorRoster.get(world).park(key(name),bot);
+            respawningProfiles.remove(key(name));
             if(announce){SurvivorTelemetry.event("join",bot,"");announceLifecycle(server,bot,true);}
             updateAgentStatus(server);
         } catch (RuntimeException | CommandException e) {
             bots.remove(key(name));bot.cancelPlanning();
             world.removeEntityDangerously(bot);
-            broadcast(server, new SPacketPlayerListItem(SPacketPlayerListItem.Action.REMOVE_PLAYER, bot));
+            SurvivorPlayer old=respawningProfiles.get(key(name));
+            if(old==null)broadcast(server,new SPacketPlayerListItem(SPacketPlayerListItem.Action.REMOVE_PLAYER,bot));
+            else broadcast(server,new SPacketPlayerListItem(SPacketPlayerListItem.Action.ADD_PLAYER,old));
             throw new CommandException("AI spawn failed: " + e.getMessage());
         }
     }
@@ -955,7 +1012,7 @@ public final class SurvivorService extends CommandBase {
     public void onRconList(net.minecraftforge.event.CommandEvent event){
         if(!"list".equals(event.getCommand().getName())||event.getParameters().length!=0)return;
         MinecraftServer server=event.getSender().getServer();
-        if(server==null||bots.isEmpty())return;
+        if(server==null)return;
         java.util.List<String> names=new ArrayList<>();
         java.util.Set<String> seen=new java.util.HashSet<>();
         for(EntityPlayerMP p:server.getPlayerList().getPlayers()){
@@ -967,6 +1024,9 @@ public final class SurvivorService extends CommandBase {
             String label=plainName(bot.getName());
             if(!seen.add(label.toLowerCase(java.util.Locale.ROOT)))continue;
             names.add(label);
+        }
+        for(GameProfile pending:pendingProfiles(server).values()){
+            String label=plainName(pending.getName());if(seen.add(label.toLowerCase(java.util.Locale.ROOT)))names.add(label);
         }
         if(names.size()==humanCount)return;
         int capacity=Math.max(names.size(),server.getPlayerList().getMaxPlayers());
@@ -984,8 +1044,14 @@ public final class SurvivorService extends CommandBase {
         bots.remove(key(bot.getName()));
         bot.cancelPlanning();
         bot.world.removeEntityDangerously(bot);
-        broadcast(server, new SPacketPlayerListItem(SPacketPlayerListItem.Action.REMOVE_PLAYER, bot));
-        if(announce){SurvivorTelemetry.event("leave",bot,"");announceLifecycle(server,bot,false);}
+        String k=key(bot.getName());
+        boolean pending=!announce&&pendingProfiles(server).containsKey(k);
+        if(pending){respawningProfiles.put(k,bot);}
+        else{
+            respawningProfiles.remove(k);
+            broadcast(server,new SPacketPlayerListItem(SPacketPlayerListItem.Action.REMOVE_PLAYER,bot));
+            if(announce){SurvivorTelemetry.event("leave",bot,"");announceLifecycle(server,bot,false);}
+        }
         updateAgentStatus(server);
     }
     public void clear(MinecraftServer server) {
@@ -994,7 +1060,8 @@ public final class SurvivorService extends CommandBase {
             if (owner != null) remove(owner, bot);
             else bot.cancelPlanning();
         }
-        bots.clear(); assistance.clear(); dialogue.clear(); chatQueue.clear(); chatMemory.clear(); chatCooldown.clear(); chatRecent.clear(); modelPending.clear(); localPending.clear(); speech.clear(); nextPublicChat=0; nextAmbientChat=0; squadMessages.clear(); lastTickNanos=0; meanAiMs=0; meanTickMs=50; ticks=0; stressed=false;
+        if(server!=null)for(SurvivorPlayer old:respawningProfiles.values())broadcast(server,new SPacketPlayerListItem(SPacketPlayerListItem.Action.REMOVE_PLAYER,old));
+        respawningProfiles.clear();bots.clear(); assistance.clear(); dialogue.clear(); chatQueue.clear(); chatMemory.clear(); chatCooldown.clear(); chatRecent.clear(); modelPending.clear(); localPending.clear(); speech.clear(); nextPublicChat=0; nextAmbientChat=0; squadMessages.clear(); lastTickNanos=0; meanAiMs=0; meanTickMs=50; ticks=0; stressed=false;
     }
     /** Vanilla clients resolve SPacketSpawnPlayer through the tab profile map.
      * PlayerLoggedInEvent is too late: world insertion can start entity tracking first. */
@@ -1007,9 +1074,10 @@ public final class SurvivorService extends CommandBase {
                 population.suppress(bot.getName());remove(server,bot);
             }
         }
-        if(!bots.isEmpty()){
+        if(!bots.isEmpty()||!respawningProfiles.isEmpty()){
             java.util.List<EntityPlayerMP> profiles=new ArrayList<>();
             for(SurvivorPlayer bot:bots.values())if(bot.isEntityAlive())profiles.add(bot);
+            for(var entry:respawningProfiles.entrySet())if(!entry.getValue().getUniqueID().equals(player.getUniqueID())&&!entry.getValue().getName().equalsIgnoreCase(player.getName())&&pendingProfiles(server).containsKey(entry.getKey()))profiles.add(entry.getValue());
             if(!profiles.isEmpty())try{
                 player.connection.sendPacket(new SPacketPlayerListItem(SPacketPlayerListItem.Action.ADD_PLAYER, profiles));
             }catch(RuntimeException|LinkageError e){
@@ -1233,7 +1301,7 @@ public final class SurvivorService extends CommandBase {
         MinecraftServer server=net.minecraftforge.fml.common.FMLCommonHandler.instance().getMinecraftServerInstance();
         if(server!=null&&ticks%20==0)try{population.tick(server,this,stressed||(System.nanoTime()-start)>4_000_000L);}catch(RuntimeException | LinkageError ex){population.failure(ex);}
         if(server!=null&&ticks%200==0&&!stressed){SurvivorSkins.prewarm(server);for(SurvivorPlayer bot:bots.values())if(bot.isEntityAlive()&&SurvivorSkins.apply(server,bot.getGameProfile())){broadcast(server,new SPacketPlayerListItem(SPacketPlayerListItem.Action.REMOVE_PLAYER,bot));broadcast(server,new SPacketPlayerListItem(SPacketPlayerListItem.Action.ADD_PLAYER,bot));}}
-        if(server!=null&&ticks%20==0){updateAgentStatus(server);try{SurvivorChunkLoader.tick(bots.values(),stressed||(System.nanoTime()-start)>4_000_000L);}catch(RuntimeException|LinkageError ex){AutomataMod.LOGGER.warn("AI chunk window unavailable",ex);SurvivorChunkLoader.clear();}}
+        if(server!=null&&ticks%20==0){updateTabIndicators(server);updateAgentStatus(server);try{SurvivorChunkLoader.tick(bots.values(),stressed||(System.nanoTime()-start)>4_000_000L);}catch(RuntimeException|LinkageError ex){AutomataMod.LOGGER.warn("AI chunk window unavailable",ex);SurvivorChunkLoader.clear();}}
         if(!stressed&&ticks%40==0&&(System.nanoTime()-start)<3_000_000L)try{assistance.tick(new ArrayList<>(bots.values()),ticks);}catch(RuntimeException|LinkageError ex){assistance.clear();for(SurvivorPlayer bot:bots.values())bot.clearHelp();AutomataMod.LOGGER.warn("AI help coordinator reset",ex);}
         if(!stressed&&ticks%200==0&&(System.nanoTime()-start)<2_000_000L)SurvivorSeason.pool(new ArrayList<>(bots.values()));
         if(!stressed&&ticks%100==0&&(System.nanoTime()-start)<2_000_000L)SurvivorSquad.coordinate(new ArrayList<>(bots.values()),ticks/100);

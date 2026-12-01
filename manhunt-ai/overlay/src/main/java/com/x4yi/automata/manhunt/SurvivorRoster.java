@@ -76,6 +76,8 @@ public final class SurvivorRoster extends WorldSavedData {
         BlockPos bed=bot.getBedLocation(0);if(bed!=null)d.setLong("bed",bed.toLong());else d.removeTag("bed");
         d.setLong("pos",bot.getPosition().toLong());d.setInteger("dim",bot.world.provider.getDimension());d.setBoolean("pending",!retired);
         d.setString("uuid",bot.getUniqueID().toString());
+        d.setFloat("maxHp",bot.getMaxHealth());
+        var faction=SurvivorFaction.capture(bot);if(faction!=null)d.setTag("cotesiaFaction",faction);
         fatalities.setTag(key,d);recruited.setBoolean(key,true);if(retired)parked.removeTag(key);markDirty();
     }
     java.util.Set<String> pendingDeaths(){
