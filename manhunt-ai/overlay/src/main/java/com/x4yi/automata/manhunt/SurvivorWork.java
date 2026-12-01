@@ -680,6 +680,7 @@ final class SurvivorWork {
         if(requestedOre!=ore||requestedMeta!=meta){clear();requestedOre=ore;requestedMeta=meta;}
         task=SurvivorProgression.Task.STONE;return findResource();
     }
+    boolean interacting(){return target!=null&&bot.getDistanceSqToCenter(target)<=16&&visible(target)||salvage!=null&&bot.getDistanceSqToCenter(salvage)<=16&&visible(salvage);}
     boolean act(){
         if(!enabled)return false;
         if(gather.act(age))return true;

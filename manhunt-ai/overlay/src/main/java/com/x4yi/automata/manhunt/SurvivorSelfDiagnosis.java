@@ -29,6 +29,7 @@ final class SurvivorSelfDiagnosis {
         };
         return opening+" "+f.evidence().replace("игров. сек.","игровых секунд");
     }
+    static String routeChat(String msg,int stuck,int idle,int rejected,String last){return msg+" Всего: движение "+stuck+", ожидание "+idle+", шаги "+rejected+". Последнее: "+last+".";}
     static String request(Finding f,int variant){
         if(f.code().equals("PROGRESS"))return "";
         return switch(Math.floorMod(variant,3)){
@@ -49,7 +50,7 @@ final class SurvivorSelfDiagnosis {
         String interval="За "+((b.tick-a.tick)/20)+" игров. сек. ";
         if(deaths>0)latest=new Finding("SURVIVAL",interval+"смертей: "+deaths+".","Проверить SurvivorBrain, SRP-уклонение и условия отхода.");
         else if(b.stressed&&done==0)latest=new Finding("LOAD",interval+"нет добычи, крафта и строительства; AI в degraded.","Проверить бюджет тика, арбитраж задач и нагрузку Ollama.");
-        else if(routes+resets+timeouts>=5&&done==0)latest=new Finding("ROUTE",interval+"нет новых добытых/скрафченных/поставленных предметов; пустых путей "+routes+", сбросов "+resets+", таймаутов "+timeouts+".","Проверить SurvivorRouteSearch, выбор точки подхода и повторные маршруты.");
+        else if(routes+resets+timeouts>=5&&done==0)latest=new Finding("ROUTE",interval+"нет новых добытых/скрафченных/поставленных предметов; пустых путей "+routes+", сбросов "+resets+", таймаутов "+timeouts+".","Проверь SurvivorPlayer.followPath, таймер застревания и выбор точки подхода в SurvivorWork.");
         else if(done==0&&b.search.startsWith("tool cannot harvest"))latest=new Finding("TOOL",interval+"не удалось добыть блок: неподходящий инструмент.","Проверить SurvivorWork и подбор инструмента EquipmentSelector.");
         else if(done==0&&(b.search.startsWith("left-click denied")||b.search.startsWith("harvest denied")))latest=new Finding("HARVEST",interval+"добыча отклонена игровым взаимодействием.","Проверить ForgeHooks и права SurvivorPermissions; защиту не отключать.");
         else if(done==0&&"WOOD".equals(b.task)&&b.wood+b.planks==0){
