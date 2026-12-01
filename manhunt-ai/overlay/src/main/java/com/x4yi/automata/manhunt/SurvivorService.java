@@ -68,7 +68,7 @@ public final class SurvivorService extends CommandBase {
             &&(!turn.ambient()||player instanceof SurvivorPlayer ally&&bot.calmForSupply()&&ally.calmForSupply()&&bot.getDistanceSq(ally)<=256);
     }
     private void emit(ChatTurn turn,SurvivorPlayer bot,String answer){
-        answer=SurvivorDialogue.sanitize(answer);if(answer.isEmpty()||!speech.accept(answer))return;
+        answer=SurvivorDialogue.sanitize(answer);if(SurvivorFastChat.badModelReply(answer))answer=SurvivorDialogue.sanitize(turn.reply());if(answer.isEmpty()||!speech.accept(answer))return;
         SurvivorTelemetry.event("chat",bot,answer);
         // Public chat, same audience as ServerChatEvent. No tactical secrets or coordinates in replies.
         TextComponentString line=new TextComponentString("<"+bot.getName()+"> "+answer);
@@ -147,7 +147,10 @@ public final class SurvivorService extends CommandBase {
         if(selected==null)return;
         String k=key(selected.getName());
         var faction=SurvivorChatPolicy.Side.UNKNOWN; // Staff authority does not prove a gameplay faction.
-        String fallback=adminOrder(selected,role,display,msg);
+        String fallback=null;
+        if(SurvivorAdminPolicy.authorized(role)&&SurvivorStaffChat.parse(msg)==SurvivorStaffChat.Request.LOCATION)fallback="Координаты в общий чат не кидаю. Запроси лично в игре или через manhuntai progress "+selected.getName()+".";
+        else if(SurvivorAdminPolicy.authorized(role)&&SurvivorStaffChat.parse(msg)==SurvivorStaffChat.Request.RESUME){selected.autonomous(true);selected.industry(true);selected.cancelPlanning();fallback="Понял, пересчитываю маршрут и продолжаю работу." ;}
+        else fallback=adminOrder(selected,role,display,msg);
         long id=++dialogueSequence;
         if(fallback!=null){
             emitTelegram(new TelegramTurn(k,selected.getEntityId(),uid,display,msg,fallback,ticks+800),fallback);
@@ -1043,27 +1046,74 @@ public final class SurvivorService extends CommandBase {
         SurvivorChatBridge.publish(player.getServer(),player.getName(),text);
     }
     private int nextHumanHelp;
+    private void rememberStaffChat(EntityPlayerMP sender,SurvivorPlayer bot,String msg,String answer){
+        if(chatMemory.size()>=96&&!chatMemory.containsKey(sender.getUniqueID()))chatMemory.remove(chatMemory.keySet().iterator().next());
+        chatMemory.put(sender.getUniqueID(),new ChatMemory(key(bot.getName()),side(sender),ticks,msg,answer,SurvivorChatPolicy.topic(msg)));
+    }
+    private boolean handleStaffChat(EntityPlayerMP sender,String msg){
+        if(!sender.canUseCommand(2,"manhuntai"))return false;
+        SurvivorPlayer bot=null;
+        for(var b:bots.values())if(b.isEntityAlive()&&SurvivorChatPolicy.addressed(msg,b.getName())){bot=b;break;}
+        var request=SurvivorStaffChat.parse(msg);
+        var order=SurvivorAdminPolicy.parse(msg);
+        if(bot==null){
+            var previous=chatMemory.get(sender.getUniqueID());
+            if(previous!=null&&ticks-previous.tick()<=12000)bot=bots.get(previous.botKey());
+            if(bot==null&&request!=SurvivorStaffChat.Request.NONE&&bots.size()==1)bot=bots.values().iterator().next();
+        }
+        if(bot==null||!bot.isEntityAlive())return false;
+        String reply=null;
+        if(request==SurvivorStaffChat.Request.LOCATION){
+            BlockPos pos=bot.getPosition();
+            sender.sendMessage(new TextComponentString("<"+bot.getName()+"> Только тебе: я на "+pos.getX()+", "+pos.getY()+", "+pos.getZ()+", измерение "+bot.world.provider.getDimension()+"."));
+            rememberStaffChat(sender,bot,msg,"Координаты отправил лично.");
+            SurvivorTrace.event(bot,"staff_location","private reply");return true;
+        }
+        if(request==SurvivorStaffChat.Request.HELP){
+            if(side(sender)==SurvivorChatPolicy.Side.PARASITE)reply="Ты за паразитов. В бой на твоей стороне не полезу.";
+            else if(bot.world!=sender.world)reply="Мы в разных измерениях, сейчас не смогу подойти.";
+            else if(!bot.canHelpSafely(true)||bot.helpPriority()>=75)reply="Бля, сейчас сам в опасности. "+bot.spokenStatus();
+            else if(bot.orders().follow(sender)){
+                bot.autonomous(true);bot.cancelPlanning();
+                reply="Понял, попробую подойти к тебе. Если встряну, скажу.";
+            }else reply="Не могу начать сопровождение, игра не подтверждает безопасную цель.";
+            SurvivorTrace.event(bot,"staff_help","result="+reply);
+        }else if(request==SurvivorStaffChat.Request.RESUME){
+            bot.autonomous(true);bot.industry(true);bot.cancelPlanning();
+            reply="Ладно, меняю маршрут и продолжаю работу. "+bot.spokenStatus();
+            SurvivorTrace.event(bot,"staff_resume","replan requested");
+        }else if(order.kind()!=SurvivorAdminPolicy.Kind.NONE){
+            reply=adminOrder(bot,2,sender.getName(),msg);
+        }else{
+            reply=bot.factualQuestion(msg);
+            if(reply==null){
+                var fast=SurvivorFastChat.classify(msg);
+                if(fast!=SurvivorFastChat.Query.NONE)reply=SurvivorFastChat.answer(fast,bot.spokenStatus(),Math.round(bot.getHealth()),Math.round(bot.getMaxHealth()),SurvivorSrpPhase.state((WorldServer)bot.world).phase());
+            }
+        }
+        if(reply==null)return false;
+        rememberStaffChat(sender,bot,msg,reply);
+        SurvivorTelemetry.event("chat",bot,reply);
+        for(EntityPlayerMP player:sender.getServer().getPlayerList().getPlayers())player.sendMessage(new TextComponentString("<"+bot.getName()+"> "+reply));
+        return true;
+    }
     @SubscribeEvent(receiveCanceled=false) public void onChat(ServerChatEvent event) {
         EntityPlayerMP sender=event.getPlayer();
         if(sender instanceof SurvivorPlayer||sender instanceof net.minecraftforge.common.util.FakePlayer||bots.isEmpty())return;
         String msg=SurvivorDialogue.sanitize(event.getMessage());if(msg.isEmpty())return;
-        if(sender.canUseCommand(2,"manhuntai")&&SurvivorAdminPolicy.parse(msg).kind()!=SurvivorAdminPolicy.Kind.NONE){
-            for(SurvivorPlayer bot:bots.values())if(bot.isEntityAlive()&&SurvivorChatPolicy.addressed(msg,bot.getName())){
-                String reply=adminOrder(bot,2,sender.getName(),msg);
-                if(reply!=null){SurvivorTelemetry.event("chat",bot,reply);for(EntityPlayerMP player:sender.getServer().getPlayerList().getPlayers())player.sendMessage(new TextComponentString("<"+bot.getName()+"> "+reply));return;}
-            }
-        }
+        if(handleStaffChat(sender,msg))return;
         if(chatQueue.size()>=12||modelPending.containsKey(sender.getUniqueID()))return;
         for(ChatTurn pending:chatQueue)if(pending.sender().equals(sender.getUniqueID()))return;
         var faction=side(sender);var topic=SurvivorChatPolicy.topic(msg);
         ChatMemory memory=chatMemory.get(sender.getUniqueID());
-        if(memory!=null&&(ticks-memory.tick()>1200||memory.side()!=faction))memory=null;
+        if(memory!=null&&(ticks-memory.tick()>12000||memory.side()!=faction))memory=null;
         boolean explicit=false;
         for(SurvivorPlayer bot:bots.values())if(SurvivorChatPolicy.addressed(msg,bot.getName())){explicit=true;break;}
         SurvivorPlayer selected=null;boolean direct=false;double best=-Double.MAX_VALUE;
         for(SurvivorPlayer bot:bots.values()){
-            if(!bot.isEntityAlive()||bot.world!=sender.world||ticks<chatCooldown.getOrDefault(key(bot.getName()),0))continue;
+            if(!bot.isEntityAlive()||bot.world!=sender.world)continue;
             boolean named=SurvivorChatPolicy.addressed(msg,bot.getName());
+            if(!named&&ticks<chatCooldown.getOrDefault(key(bot.getName()),0))continue;
             if(explicit&&!named)continue;
             boolean continuation=memory!=null&&memory.botKey().equals(key(bot.getName()));
             boolean group=SurvivorChatPolicy.group(msg);
@@ -1110,10 +1160,10 @@ public final class SurvivorService extends CommandBase {
         // combat facts and assistance remain deterministic and grounded in server state.
         boolean social=switch(topic){case CHAT,QUESTION,JOKE,GREETING,FAREWELL,THANKS,YES,NO -> true;default -> false;};
         if(social&&!stressed&&modelPending.size()<2){
-            String context="Собеседник "+sender.getName()+"; фракция "+faction+"; характер "+SurvivorPersonality.description(selected.personality())+"; сторона людей, отряд Купол";
+            String context="Ты "+selected.getName()+". Собеседник "+sender.getName()+". "+selected.spokenStatus()+" Фаза SRP "+SurvivorSrpPhase.state((WorldServer)selected.world).phase()+". Не цитируй прошлые реплики." ;
             if(selected.world instanceof WorldServer world)context+="; "+SurvivorMemory.get(world).recallConversation(selected.getUniqueID(),sender.getUniqueID(),faction);
-            String history=memory==null||!continued?"":"Предыдущее сообщение: "+memory.message()+"\nПредыдущий ответ: "+memory.reply()+"\n";
-            if(dialogue.offer(botKey,selected.getEntityId(),sender.getUniqueID(),turn.requestId(),context,history+"Новое сообщение: "+msg+"\nНе повторяй ранее сказанное: "+speech.context(),reply)){
+            String history=memory==null||!continued?"":"Ранее спросили: "+memory.message().substring(0,Math.min(160,memory.message().length()))+"\n";
+            if(dialogue.offer(botKey,selected.getEntityId(),sender.getUniqueID(),turn.requestId(),context,history+"Новое сообщение: "+msg,reply)){
                 modelPending.put(sender.getUniqueID(),turn);return;
             }
         }
