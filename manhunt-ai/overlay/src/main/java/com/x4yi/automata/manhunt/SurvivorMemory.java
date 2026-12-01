@@ -7,7 +7,7 @@ import net.minecraft.world.storage.WorldSavedData;
 /** Persistent, bounded knowledge. Stored with the world, not player chat or API services. */
 public final class SurvivorMemory extends WorldSavedData {
     private static final String KEY="manhunt_ai_memory_v1";
-    private NBTTagCompound agents=new NBTTagCompound();
+    private NBTTagCompound agents=new NBTTagCompound(), sharedThreats=new NBTTagCompound();
     public SurvivorMemory() { super(KEY); }
     public SurvivorMemory(String name) { super(name); }
     static SurvivorMemory get(WorldServer world) {
@@ -53,7 +53,17 @@ public final class SurvivorMemory extends WorldSavedData {
         if(fatal){
             NBTTagCompound danger=a.getCompoundTag("srpFatalSite");danger.setLong("pos",pos.toLong());danger.setLong("tick",tick);a.setTag("srpFatalSite",danger);
         }
+        if(sharedThreats.hasKey(kind,10)||sharedThreats.getKeySet().size()<128){
+            var common=sharedThreats.getCompoundTag(kind);
+            common.setFloat("peak",Math.max(common.getFloat("peak"),Math.max(0,Math.min(10000,damage))));
+            if(fatal)common.setInteger("fatal",Math.min(10000,common.getInteger("fatal")+1));
+            common.setLong("tick",tick);sharedThreats.setTag(kind,common);
+        }
         markDirty();
+    }
+    double sharedSrpDamage(String kind){
+        var s=sharedThreats.getCompoundTag(kind);
+        return s.getInteger("fatal")>0?s.getFloat("peak"):s.getFloat("peak")*.8;
     }
     double srpObservedDamage(UUID id,String kind){
         return agent(id,false).getCompoundTag("srpCombat").getCompoundTag(kind).getFloat("peak");
@@ -91,12 +101,23 @@ public final class SurvivorMemory extends WorldSavedData {
         a.setString("neuralGoal",goal);a.setBoolean("neuralAccepted",accepted);
         markDirty();
     }
+    void neuralOutcome(UUID id,String goal,boolean success){
+        if(!goal.matches("[A-Z_]{1,32}"))return;
+        var a=agent(id,true);var stats=a.getCompoundTag("neuralStats");var g=stats.getCompoundTag(goal);
+        String field=success?"success":"failure";g.setInteger(field,Math.min(10000,g.getInteger(field)+1));
+        stats.setTag(goal,g);a.setTag("neuralStats",stats);markDirty();
+    }
     String neuralHistory(UUID id){
         NBTTagCompound a=agent(id,false);
         String goal=a.getString("neuralGoal");
         if(!goal.matches("[A-Z_]{1,32}"))return "none";
-        return goal+(a.getBoolean("neuralAccepted")?": accepted by task planner":": unavailable");
+        var stats=a.getCompoundTag("neuralStats");StringBuilder result=new StringBuilder(goal);
+        for(String key:new java.util.TreeSet<>(stats.getKeySet())){
+            if(!key.matches("[A-Z_]{1,32}")||result.length()>700)continue;
+            var g=stats.getCompoundTag(key);result.append(" ").append(key).append(":success=").append(g.getInteger("success")).append(",failure=").append(g.getInteger("failure"));
+        }
+        return result.toString();
     }
-    @Override public void readFromNBT(NBTTagCompound nbt) {agents=nbt.getCompoundTag("agents");}
-    @Override public NBTTagCompound writeToNBT(NBTTagCompound nbt) {nbt.setTag("agents",agents);return nbt;}
+    @Override public void readFromNBT(NBTTagCompound nbt) {agents=nbt.getCompoundTag("agents");sharedThreats=nbt.getCompoundTag("sharedThreats");}
+    @Override public NBTTagCompound writeToNBT(NBTTagCompound nbt) {nbt.setTag("agents",agents);nbt.setTag("sharedThreats",sharedThreats);return nbt;}
 }

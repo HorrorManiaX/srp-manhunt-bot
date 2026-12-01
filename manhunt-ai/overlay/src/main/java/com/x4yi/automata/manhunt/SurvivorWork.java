@@ -22,7 +22,11 @@ final class SurvivorWork {
     private final SurvivorTechnology technology;
     private final SurvivorTaskChain taskChain=new SurvivorTaskChain();
     private final SurvivorNeuralPlanner neural=new SurvivorNeuralPlanner();
-    private int nextNeural;
+    private int nextNeural,neuralDeadline,neuralPhase=-999,neuralFailures;
+    private SurvivorNeuralPolicy.Goal neuralGoal=SurvivorNeuralPolicy.Goal.DEFAULT;
+    private final java.util.EnumMap<SurvivorNeuralPolicy.Goal,Integer> neuralRetry=new java.util.EnumMap<>(SurvivorNeuralPolicy.Goal.class);
+    private static final java.util.WeakHashMap<WorldServer,java.util.Map<java.util.UUID,NeuralClaim>> neuralClaims=new java.util.WeakHashMap<>();
+    private record NeuralClaim(SurvivorNeuralPolicy.Goal goal,BlockPos home,long expiry){}
     private int nextTech,nextDefenseMaterials,nextEquipment,nextSeasonResource,nextCatalogue;
     private final SurvivorTechnology catalogueCraft;
     private final SurvivorGatherTask gather;
@@ -365,23 +369,52 @@ final class SurvivorWork {
             default -> {destination=null;}
         }
     }
+    private void finishNeural(boolean success){
+        if(neuralGoal==SurvivorNeuralPolicy.Goal.DEFAULT)return;
+        memory().neuralOutcome(bot.getUniqueID(),neuralGoal.name(),success);
+        if(!success)neuralRetry.put(neuralGoal,age+600);
+        var claims=neuralClaims.get(world());if(claims!=null)claims.remove(bot.getUniqueID());
+        neuralGoal=SurvivorNeuralPolicy.Goal.DEFAULT;neuralFailures=0;
+    }
     private boolean neuralWork(){
-        if(age<nextNeural)return false;
-        nextNeural=age+20;
+        if(age<nextNeural)return neuralGoal!=SurvivorNeuralPolicy.Goal.DEFAULT&&gather.destination()!=null;
+        nextNeural=age+10;
         var s=stock();
         int coal=count(Items.COAL),iron=count(Items.IRON_INGOT),arrows=count(Items.ARROW);
         ItemStack tech=bot.seasonMissingResource();
         var phase=SurvivorSrpPhase.state(world());
         var legal=SurvivorNeuralPolicy.available(s,industry,coal,iron,arrows,has(Items.BOW),!tech.isEmpty(),world().provider.getDimension()==0);
-        String observation="role="+role+" phase="+phase.phase()+" generation="+phase.generation()
-            +" health="+bot.getHealth()+"/"+bot.getMaxHealth()+" hunger="+bot.getFoodStats().getFoodLevel()
-            +" stock="+s+" coal="+coal+" iron="+iron+" arrows="+arrows
-            +" techNeed="+(tech.isEmpty()?"none":tech.getItem().getRegistryName())
-            +" previous="+memory().neuralHistory(bot.getUniqueID())
-            +" history="+memory().progress(bot.getUniqueID());
-        var suggestion=neural.decide(observation,legal,phase.phase());
-        if(suggestion==SurvivorNeuralPolicy.Goal.DEFAULT)return false;
-        boolean accepted=switch(suggestion){
+        if(neuralGoal!=SurvivorNeuralPolicy.Goal.DEFAULT){
+            if(neuralPhase!=phase.phase()||age>=neuralDeadline||neuralFailures>=5)finishNeural(false);
+            else if(!legal.contains(neuralGoal)){
+                boolean completed=SurvivorNeuralPolicy.completed(neuralGoal,s,coal,iron,arrows,tech.isEmpty());
+                finishNeural(completed);
+            }
+        }
+        var claims=neuralClaims.computeIfAbsent(world(),w->new java.util.HashMap<>());
+        long now=world().getTotalWorldTime();claims.entrySet().removeIf(e->e.getValue().expiry()<=now);
+        StringBuilder peers=new StringBuilder();
+        for(var e:claims.entrySet()){
+            if(e.getKey().equals(bot.getUniqueID())||e.getValue().home().distanceSq(home)>64*64)continue;
+            peers.append(e.getValue().goal()).append(' ');
+            if(neuralGoal==SurvivorNeuralPolicy.Goal.DEFAULT)legal.remove(e.getValue().goal());
+        }
+        legal.removeIf(g->g!=SurvivorNeuralPolicy.Goal.DEFAULT&&neuralRetry.getOrDefault(g,0)>age);
+        if(neuralGoal==SurvivorNeuralPolicy.Goal.DEFAULT){
+            String observation="role="+role+" phase="+phase.phase()+" generation="+phase.generation()
+                +" health="+bot.getHealth()+"/"+bot.getMaxHealth()+" hunger="+bot.getFoodStats().getFoodLevel()
+                +" stock="+s+" coal="+coal+" iron="+iron+" arrows="+arrows
+                +" techNeed="+(tech.isEmpty()?"none":tech.getItem().getRegistryName())
+                +" nearby allied strategic objectives="+peers
+                +" prior objective outcomes="+memory().neuralHistory(bot.getUniqueID())
+                +" history="+memory().progress(bot.getUniqueID());
+            var suggestion=neural.decide(observation,legal,phase.phase());
+            if(suggestion==SurvivorNeuralPolicy.Goal.DEFAULT)return false;
+            neuralGoal=suggestion;neuralPhase=phase.phase();neuralDeadline=age+1200;neuralFailures=0;
+            memory().rememberNeural(bot.getUniqueID(),suggestion.name(),true);
+        }
+        claims.put(bot.getUniqueID(),new NeuralClaim(neuralGoal,home,now+200));
+        boolean accepted=switch(neuralGoal){
             case WOOD -> acquire(new ItemStack(Item.getItemFromBlock(Blocks.LOG),8,32767));
             case STONE -> mineOre(Blocks.STONE);
             case COAL -> mineOre(Blocks.COAL_ORE);
@@ -391,7 +424,8 @@ final class SurvivorWork {
             case TECH_RESOURCE -> acquire(tech);
             default -> false;
         };
-        memory().rememberNeural(bot.getUniqueID(),suggestion.name(),accepted);
+        if(accepted){neuralFailures=0;if(neuralGoal==SurvivorNeuralPolicy.Goal.FORTIFY)finishNeural(true);}
+        else if(++neuralFailures>=5)finishNeural(false);
         return accepted;
     }
     private boolean acquire(ItemStack need){return acquire(need,0,new java.util.HashSet<>());}

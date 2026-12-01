@@ -400,7 +400,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
     private final java.util.Map<String,Double> srpDamageCache=new java.util.HashMap<>();
     double observedSrpDamage(String id){
         if(id.isEmpty())return 0;
-        return srpDamageCache.computeIfAbsent(id,k->SurvivorMemory.get((WorldServer)world).srpObservedDamage(getUniqueID(),k));
+        return srpDamageCache.computeIfAbsent(id,k->{var m=SurvivorMemory.get((WorldServer)world);return Math.max(m.srpObservedDamage(getUniqueID(),k),m.sharedSrpDamage(k));});
     }
     private boolean lethalSrp(EntityLivingBase e){
         String id=SurvivorParasiteTactics.path(e);if(id.isEmpty())return false;

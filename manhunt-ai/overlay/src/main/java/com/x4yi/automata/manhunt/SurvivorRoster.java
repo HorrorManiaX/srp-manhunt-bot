@@ -42,23 +42,45 @@ public final class SurvivorRoster extends WorldSavedData {
     static int dimension(NBTTagCompound n){return n.getInteger("dimension");}
     boolean recruited(String key){return recruited.getBoolean(key);}
     boolean died(String key){return fatalities.hasKey(key,10);}
+    boolean retired(String key){
+        var d=fatalities.getCompoundTag(key);
+        return d.getBoolean("retired")||SurvivorPopulationPolicy.retire(d.getInteger("count"),d.getInteger("recentCount"));
+    }
+    java.util.Set<String> retiredNames(){
+        var out=new java.util.TreeSet<String>();
+        for(String k:fatalities.getKeySet())if(retired(k))out.add(k);
+        return out;
+    }
     NBTTagCompound death(String key){return fatalities.getCompoundTag(key).copy();}
     void recordDeath(String key,SurvivorPlayer bot,int seconds){recordDeath(key,bot,seconds,false);}
     void recordDeath(String key,SurvivorPlayer bot,int seconds,boolean escapeOffered){
-        var d=death(key);int count=Math.max(0,d.getInteger("count"))+1;
+        if(retired(key))return;
+        var d=death(key);if(d.getBoolean("pending"))return;
+        int count=Math.min(1000000,Math.max(0,d.getInteger("count"))+1);
+        long now=System.currentTimeMillis();
+        var recent=d.getTagList("recentDeaths",10);
+        var kept=new NBTTagList();
+        for(int i=0;i<recent.tagCount();i++){
+            var entry=recent.getCompoundTagAt(i);long t=entry.getLong("time");
+            if(t<=now&&now-t<=SurvivorPopulationPolicy.DEATH_WINDOW_MS)kept.appendTag(entry);
+        }
+        var entry=new NBTTagCompound();entry.setLong("time",now);kept.appendTag(entry);
+        d.setTag("recentDeaths",kept);d.setInteger("recentCount",kept.tagCount());
+        boolean retired=SurvivorPopulationPolicy.retire(count,kept.tagCount());
+        d.setBoolean("retired",retired);
         d.setInteger("count",count);d.setLong("until",System.currentTimeMillis()+1000L*SurvivorPopulationPolicy.respawnSeconds(seconds));
         d.setBoolean("shortRespawn",true);d.setString("name",bot.getName());
         d.setBoolean("srpEscapeOffered",escapeOffered);d.setBoolean("srpEscapeAttempted",false);d.removeTag("srpEscapeDestination");
         d.setLong("home",bot.homePosition().toLong());
         d.setBoolean("autonomous",bot.autonomousEnabled());d.setBoolean("industry",bot.industryEnabled());d.setBoolean("backfill",bot.backfillEnabled());
         BlockPos bed=bot.getBedLocation(0);if(bed!=null)d.setLong("bed",bed.toLong());else d.removeTag("bed");
-        d.setLong("pos",bot.getPosition().toLong());d.setInteger("dim",bot.world.provider.getDimension());d.setBoolean("pending",true);
+        d.setLong("pos",bot.getPosition().toLong());d.setInteger("dim",bot.world.provider.getDimension());d.setBoolean("pending",!retired);
         d.setString("uuid",bot.getUniqueID().toString());
-        fatalities.setTag(key,d);recruited.setBoolean(key,true);markDirty();
+        fatalities.setTag(key,d);recruited.setBoolean(key,true);if(retired)parked.removeTag(key);markDirty();
     }
     java.util.Set<String> pendingDeaths(){
         java.util.Set<String> out=new java.util.TreeSet<>();
-        for(String key:fatalities.getKeySet())if(fatalities.getCompoundTag(key).getBoolean("pending"))out.add(key);
+        for(String key:fatalities.getKeySet())if(!retired(key)&&fatalities.getCompoundTag(key).getBoolean("pending"))out.add(key);
         return out;
     }
     void migrateRespawn(String key,int seconds){
@@ -79,7 +101,7 @@ public final class SurvivorRoster extends WorldSavedData {
     void markRecruited(String key){recruited.setBoolean(key,true);markDirty();}
     boolean contains(String key){return parked.hasKey(key,10);}
     boolean park(String key,SurvivorPlayer bot){
-        if((!contains(key)&&parked.getKeySet().size()>=32)||!bot.isEntityAlive())return false;
+        if(retired(key)||(!contains(key)&&parked.getKeySet().size()>=32)||!bot.isEntityAlive())return false;
         NBTTagCompound n=new NBTTagCompound();
         n.setString("name",bot.getName());
         n.setString("uuid",bot.getUniqueID().toString());

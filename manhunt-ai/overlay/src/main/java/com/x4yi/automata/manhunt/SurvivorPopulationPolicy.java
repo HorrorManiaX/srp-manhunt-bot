@@ -12,5 +12,8 @@ public final class SurvivorPopulationPolicy {
     public static boolean mayRespawn(boolean enabled,boolean paused,boolean suppressed,int active,int max,long now,long due){
         return enabled&&!paused&&!suppressed&&active<max&&now>=due;
     }
+    public static final int MAX_SEASON_DEATHS=12, MAX_RAPID_DEATHS=8;
+    public static final long DEATH_WINDOW_MS=600_000L;
+    public static boolean retire(int total,int recent){return total>=MAX_SEASON_DEATHS||recent>=MAX_RAPID_DEATHS;}
     public static int deathDelay(int deaths){return Math.min(24000,6000*Math.max(1,Math.min(4,deaths)));}
 }

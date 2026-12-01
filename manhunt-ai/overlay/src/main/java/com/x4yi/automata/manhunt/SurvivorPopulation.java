@@ -83,6 +83,7 @@ final class SurvivorPopulation {
             if(suppressed.contains(k)||cooldown.getOrDefault(k,0L)>tick||service.activeName(full)||(server.getPlayerList().getPlayerByUsername(full)!=null||server.getPlayerList().getPlayerByUsername("AI_"+full)!=null))continue;
             try{
                 SurvivorRoster roster=SurvivorRoster.get(world);
+                if(roster.retired(k))continue;
                 if(roster.contains(k)){
                     int dim=SurvivorRoster.dimension(roster.snapshot(k));
                     WorldServer savedWorld=net.minecraftforge.common.DimensionManager.getWorld(dim);
@@ -117,7 +118,7 @@ final class SurvivorPopulation {
             String k=keys.get(Math.floorMod(respawnCursor++,keys.size()));
             roster.migrateRespawn(k,respawnSeconds);
             var d=roster.death(k);
-            if(!SurvivorPopulationPolicy.mayRespawn(autoRespawn,respawnsPaused,suppressed.contains(k),service.activeCount(),6,now,d.getLong("until"))||service.activeName(k)||roster.contains(k))continue;
+            if(!SurvivorPopulationPolicy.mayRespawn(autoRespawn,respawnsPaused,suppressed.contains(k)||roster.retired(k),service.activeCount(),6,now,d.getLong("until"))||service.activeName(k)||roster.contains(k))continue;
             if(stressed&&srpEscape&&d.getBoolean("srpEscapeOffered")&&!d.getBoolean("srpEscapeAttempted"))continue;
             String name=d.getString("name");
             if(name.isEmpty()){

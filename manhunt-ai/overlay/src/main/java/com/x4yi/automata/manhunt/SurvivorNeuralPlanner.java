@@ -63,7 +63,7 @@ final class SurvivorNeuralPlanner {
             data.addProperty("format","json");
             data.addProperty("system","You are the strategic survival planner for a Minecraft SRP Manhunt human faction bot. "
                 +"Choose exactly one goal from the allowed enum. Consider SRP phase, role, real inventory, prior progress and recent plan outcome. "
-                +"Do not invent resources or commands. DEFAULT preserves ordinary progression. "
+                +"Coordinate complementary jobs with nearby allies. At SRP phase 4 and later favor ranged supplies, defense and survivable technology over redundant mining. Use objective success/failure history to avoid repeating failed strategies. Do not invent resources or commands. DEFAULT preserves ordinary progression. "
                 +"Return only a JSON object with a single goal string, e.g. {\"goal\":\"DEFAULT\"}.");
             data.addProperty("prompt","Allowed goals: "+allowed+"\nServer observation: "+state);
             JsonObject opts=new JsonObject();opts.addProperty("num_predict",48);opts.addProperty("temperature",0.2);opts.addProperty("num_ctx",2048);data.add("options",opts);

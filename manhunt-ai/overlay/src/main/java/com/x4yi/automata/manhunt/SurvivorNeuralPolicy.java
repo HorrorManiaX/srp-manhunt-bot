@@ -21,6 +21,18 @@ public final class SurvivorNeuralPolicy {
         if(industry&&tech)goals.add(Goal.TECH_RESOURCE);
         return goals;
     }
+    public static boolean completed(Goal goal,SurvivorProgression.Stock stock,int coal,int iron,int arrows,boolean techDone){
+        return switch(goal){
+            case WOOD -> stock.logs()>=8||stock.planks()>=24;
+            case STONE -> stock.stone()>=32;
+            case COAL -> coal>=16;
+            case IRON -> iron>=12;
+            case ARROWS -> arrows>=24;
+            case FORTIFY -> stock.sheltered();
+            case TECH_RESOURCE -> techDone;
+            default -> false;
+        };
+    }
     public static Goal validate(String raw,Set<Goal> allowed){
         if(raw==null||raw.length()>32)return Goal.DEFAULT;
         try{Goal g=Goal.valueOf(raw);return allowed.contains(g)?g:Goal.DEFAULT;}
