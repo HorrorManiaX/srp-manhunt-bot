@@ -41,6 +41,11 @@ public final class SurvivorService extends CommandBase {
     private final SurvivorSpeechPolicy speech=new SurvivorSpeechPolicy();
     private record LocalTurn(SurvivorPlayer bot,int expiry,double range,String[] fallback,boolean combat){}
     private final Map<Long,LocalTurn> localPending=new LinkedHashMap<>();
+    private record TelegramTurn(String botKey,int entityId,UUID sender,String name,String message,String fallback,int expiry){}
+    private final Map<Long,TelegramTurn> telegramPending=new LinkedHashMap<>();
+    private final Map<UUID,ChatMemory> telegramMemory=new LinkedHashMap<>();
+    private final Map<UUID,Integer> telegramCooldown=new LinkedHashMap<>();
+    private int nextTelegramChat;
     private int nextPublicChat,nextAmbientChat;
     private long dialogueSequence;
     private static SurvivorChatPolicy.Side side(EntityPlayerMP p){
@@ -77,9 +82,82 @@ public final class SurvivorService extends CommandBase {
             queueAmbient(ally,bot,answer);
         }
     }
+    private void telegramChat(MinecraftServer server,ICommandSender sender,String[] args)throws CommandException{
+        // Only trusted console/RCON, never a regular player or command block.
+        if(sender.getCommandSenderEntity()!=null||!sender.canUseCommand(4,"manhuntai"))
+            throw new CommandException("Console/RCON only");
+        if(args.length!=4||!args[1].matches("[1-9][0-9]{0,18}")||!args[2].matches("[A-Za-z0-9_]{3,16}")||args[3].length()>1200)
+            throw new CommandException("Usage: manhuntai tgchat <telegram-id> <minecraft-nick> <base64url-text>");
+        String name=args[2],msg;
+        try{
+            byte[] data=java.util.Base64.getUrlDecoder().decode(args[3]);
+            msg=StandardCharsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(data)).toString();
+        }catch(Exception e){throw new CommandException("Invalid UTF-8/base64 chat");}
+        msg=SurvivorDialogue.sanitize(msg);
+        if(msg.isEmpty())throw new CommandException("Empty chat");
+        if(bots.containsKey(key(name)))throw new CommandException("Reserved AI name");
+        UUID uid=UUID.nameUUIDFromBytes(("telegram:"+args[1]).getBytes(StandardCharsets.UTF_8));
+        if(ticks<telegramCooldown.getOrDefault(uid,0)||ticks<nextTelegramChat)
+            throw new CommandException("Telegram chat rate limited");
+        if(telegramCooldown.size()>=256&&!telegramCooldown.containsKey(uid))telegramCooldown.remove(telegramCooldown.keySet().iterator().next());
+        telegramCooldown.put(uid,ticks+10);nextTelegramChat=ticks+2;
+        // A visible origin marker prevents impersonating an authenticated game session.
+        // No ServerChatEvent or PLAYER_CHAT telemetry: incoming messages must not echo back to Telegram.
+        TextComponentString line=new TextComponentString("[TG] <"+name+"> "+msg);
+        for(EntityPlayerMP p:server.getPlayerList().getPlayers())p.sendMessage(line.createCopy());
+        if(stressed||telegramPending.size()>=2){sender.sendMessage(new TextComponentString("TGCHAT_OK"));return;}
+        for(TelegramTurn pending:telegramPending.values())if(pending.sender().equals(uid)){sender.sendMessage(new TextComponentString("TGCHAT_OK"));return;}
+        var topic=SurvivorChatPolicy.topic(msg);
+        ChatMemory memory=telegramMemory.get(uid);
+        if(memory!=null&&ticks-memory.tick()>1200)memory=null;
+        SurvivorPlayer selected=null;int best=-1;
+        boolean namedAny=false;
+        for(SurvivorPlayer bot:bots.values())if(SurvivorChatPolicy.addressed(msg,bot.getName()))namedAny=true;
+        for(SurvivorPlayer bot:bots.values()){
+            if(!bot.isEntityAlive()||ticks<chatCooldown.getOrDefault(key(bot.getName()),0))continue;
+            boolean named=SurvivorChatPolicy.addressed(msg,bot.getName());
+            boolean continued=memory!=null&&memory.botKey().equals(key(bot.getName()));
+            boolean group=SurvivorChatPolicy.group(msg)&&SurvivorChatPolicy.relevant(topic);
+            if(namedAny&&!named||!named&&!continued&&!group)continue;
+            int score=named?100:continued?50:10;
+            if(score>best){best=score;selected=bot;}
+        }
+        if(selected!=null){
+            String k=key(selected.getName());
+            // Telegram nickname alone is not proof of game identity or faction.
+            var faction=SurvivorChatPolicy.Side.UNKNOWN;
+            String fallback=SurvivorChatPolicy.answer(topic,faction,selected.personality(),selected.chatState(),"",selected.getRNG());
+            long id=++dialogueSequence;
+            var turn=new TelegramTurn(k,selected.getEntityId(),uid,name,msg,fallback,ticks+800);
+            chatCooldown.put(k,ticks+80);
+            String context="Ты "+selected.getName()+"; характер "+SurvivorPersonality.description(selected.personality())+"; собеседник "+name+" пишет через Telegram, фракция неизвестна; публичный чат; текущее состояние: "+selected.chatState();
+            String history=memory==null?"":"Предыдущее сообщение: "+memory.message()+"; предыдущий ответ: "+memory.reply()+"; ";
+            boolean social=switch(topic){case CHAT,QUESTION,JOKE,GREETING,FAREWELL,THANKS,YES,NO -> true;default -> false;};
+            if(social&&dialogue.offer(k,selected.getEntityId(),uid,id,context,history+"Новое сообщение: "+msg,fallback))telegramPending.put(id,turn);
+            else emitTelegram(turn,fallback);
+        }
+        sender.sendMessage(new TextComponentString("TGCHAT_OK"));
+    }
+    private void emitTelegram(TelegramTurn turn,String answer){
+        SurvivorPlayer bot=bots.get(turn.botKey());
+        if(bot==null||!bot.isEntityAlive()||bot.getEntityId()!=turn.entityId()||ticks>turn.expiry())return;
+        answer=SurvivorDialogue.sanitize(answer);
+        if(answer.isEmpty()||answer.matches(".*\\d{2,}.*"))answer=SurvivorDialogue.sanitize(turn.fallback());
+        if(answer.isEmpty()||!speech.accept(answer))return;
+        SurvivorTelemetry.event("chat",bot,answer);
+        TextComponentString line=new TextComponentString("<"+bot.getName()+"> "+answer);
+        for(EntityPlayerMP p:bot.getServer().getPlayerList().getPlayers())p.sendMessage(line.createCopy());
+        if(telegramMemory.size()>=96&&!telegramMemory.containsKey(turn.sender()))telegramMemory.remove(telegramMemory.keySet().iterator().next());
+        telegramMemory.put(turn.sender(),new ChatMemory(turn.botKey(),SurvivorChatPolicy.Side.UNKNOWN,ticks,turn.message(),answer,SurvivorChatPolicy.topic(turn.message())));
+    }
     private void deliverDialogue(){
         for(int i=0;i<2;i++){
             SurvivorDialogue.Answer answer=dialogue.poll();if(answer==null)break;
+            TelegramTurn tg=telegramPending.remove(answer.requestId());
+            if(tg!=null){
+                if(tg.sender().equals(answer.senderId())&&tg.botKey().equals(answer.botKey())&&tg.entityId()==answer.entityId())emitTelegram(tg,answer.text());
+                continue;
+            }
             LocalTurn local=localPending.remove(answer.requestId());
             if(local!=null){
                 if(local.bot().getEntityId()==answer.entityId()&&ticks<=local.expiry()&&(!local.combat()||local.bot().visibleEnemy()!=null)){
@@ -107,6 +185,12 @@ public final class SurvivorService extends CommandBase {
                 if(ticks>=t.expiry()-80){it.remove();if(chatQueue.size()<16)chatQueue.addLast(t);}
             }
             chatMemory.values().removeIf(m->ticks-m.tick()>2400);
+            telegramMemory.values().removeIf(m->ticks-m.tick()>2400);
+            var telegram=telegramPending.values().iterator();
+            while(telegram.hasNext()){
+                TelegramTurn t=telegram.next();
+                if(ticks>=t.expiry()-80){telegram.remove();emitTelegram(t,t.fallback());}
+            }
             var locals=localPending.values().iterator();
             while(locals.hasNext()){
                 LocalTurn t=locals.next();
@@ -296,6 +380,7 @@ public final class SurvivorService extends CommandBase {
     @Override public String getUsage(ICommandSender sender) { return "/manhuntai spawn <name> | reinforce | population <on|off|0..6> | list | progress <name> | population status | park <name> | resume <name> [x y z] | parked | pause | remove <name> | clear | furnace <name> | smelt <name> <item-id> | vehicle <name> <recipe-id> | preparearena <name> <x> <y> <z> | arena <x> <y> <z> | goal <name> <item-id|clear> | goto <name> <x> <y> <z> | follow <name> <player> | nav <name> <block|xz|y|near|adjacent|two|away|direction|axis|any> <args> | farm <name> <radius> <x> <y> <z> [fertilize] | explore <name> <radiusChunks> <x> <z> [filter.json] [invert] | excavate <name> <x1> <y1> <z1> <x2> <y2> <z2> | courier <name> <sx> <sy> <sz> <dx> <dy> <dz> <item-id> <meta> <count> | orderclear <name> | backfill <name> <on|off> | chest <name> <take|store> <x> <y> <z> <item-id> <meta> <count> | collect <name> <item-id> <meta|32767> <count> | collect <name> clear | shape <name> <fill|shell|walls> <block-id> <meta> <x> <y> <z> <width> <height> <length> | schematic <name> <file.schematic|file.schem> <x> <y> <z> | schematic <name> <pause|resume|clear> | journey <name> <-1|0|1> | industry <name> <on|off> | auto <name> <on|off> | fortify <name> | squadbuild <name> | lava <name> <x> <y> <z> | defense <name> <x> <y> <z> <ammo-id> <side> | defense <name> clear | supply <name> | craft <name> <recipe-id> | place <name> <x> <y> <z> [item-id]"; }
     @Override public int getRequiredPermissionLevel() { return 2; }
     @Override public void execute(MinecraftServer server, ICommandSender sender, String[] args) throws CommandException {
+        if(args.length>0&&args[0].equals("tgchat")){telegramChat(server,sender,args);return;}
         if(args.length==1&&args[0].equals("rosterjson")){
             com.google.gson.JsonArray result=new com.google.gson.JsonArray();
             for(SurvivorPlayer bot:bots.values()){
@@ -788,6 +873,7 @@ public final class SurvivorService extends CommandBase {
             catch(RuntimeException ex){AutomataMod.LOGGER.error("AI snapshot failure",ex);}
         }
         clear(server);SurvivorChunkLoader.clear();population.reset();
+        telegramPending.clear();telegramMemory.clear();telegramCooldown.clear();nextTelegramChat=0;
         if(server!=null)updateAgentStatus(server);
         publishedPlayers=null;publishedProfiles=java.util.Collections.emptyList();
         if(server!=null)for(WorldServer world:server.worlds)if(world!=null)world.getPerWorldStorage().saveAllData();
