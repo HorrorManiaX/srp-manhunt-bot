@@ -73,6 +73,19 @@ public final class SurvivorMemory extends WorldSavedData {
         var n=a.getCompoundTag("srpFatalSite");long elapsed=tick-n.getLong("tick");
         return elapsed>=0&&elapsed<12000?BlockPos.fromLong(n.getLong("pos")):null;
     }
+    SurvivorSelfDiagnosis.Counters counters(UUID id){
+        var a=agent(id,false);
+        return new SurvivorSelfDiagnosis.Counters(a.getInteger("mined"),a.getInteger("crafted"),a.getInteger("placed"),a.getInteger("explored"),a.getInteger("loot"),a.getInteger("deaths"));
+    }
+    String diagnostic(UUID id){return agent(id,false).getString("lastDiagnostic");}
+    boolean diagnosticDue(UUID id,String code,long now){
+        var a=agent(id,false);
+        long prev=a.getLong("diagnosticTick");
+        return !a.hasKey("diagnosticTick")||now<prev||now-prev>=12000||!code.equals(a.getString("diagnosticCode"))&&now-prev>=2400;
+    }
+    void diagnostic(UUID id,String code,String report,long now){
+        var a=agent(id,true);a.setString("lastDiagnostic",report);a.setString("diagnosticCode",code);a.setLong("diagnosticTick",now);markDirty();
+    }
     String progress(UUID id){
         NBTTagCompound a=agent(id,false);
         return "mined="+a.getInteger("mined")+" crafted="+a.getInteger("crafted")+" explored="+a.getInteger("explored")+" placed="+a.getInteger("placed")+" kills="+a.getInteger("kills")+" deaths="+a.getInteger("deaths")+" loot_pickups="+a.getInteger("loot")+" tracked_minutes="+(a.getInteger("active_seconds")/60);

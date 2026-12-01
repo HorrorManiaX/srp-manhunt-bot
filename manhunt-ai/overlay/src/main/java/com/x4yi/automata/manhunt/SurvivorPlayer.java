@@ -325,6 +325,40 @@ public final class SurvivorPlayer extends EntityPlayerMP {
     SurvivorChatPolicy.State chatState(){
         return new SurvivorChatPolicy.State(activity,Math.round(getHealth()),Math.round(getMaxHealth()),getFoodStats().getFoodLevel(),findFood()>=0,SurvivorWeapons.loadedGun(this)>=0,target!=null&&target.isEntityAlive()&&canEntityBeSeen(target),canHelpSafely(true));
     }
+    private final SurvivorSelfDiagnosis diagnosis=new SurvivorSelfDiagnosis();
+    void diagnosticTick(){
+        if(age%200!=0||!isEntityAlive())return;
+        var world=(WorldServer)this.world;
+        var mem=SurvivorMemory.get(world);long now=getServer().getWorld(0).getTotalWorldTime();
+        var finding=diagnosis.observe(work.diagnosticSample(now,mem.counters(getUniqueID()),emptyRoutes,routeResets,routeTimeouts,taskArbiter.current().name(),stressed));
+        if(finding==null)return;
+        var saved=SurvivorMemory.missions(this);
+        if(!saved.diagnosticDue(getUniqueID(),finding.code(),now))return;
+        String evidence="[Самодиагностика "+finding.code()+"] "+finding.evidence();
+        String suggestion="Для разработчика: "+finding.suggestion();
+        saved.diagnostic(getUniqueID(),finding.code(),evidence+" "+suggestion,now);
+        SurvivorTelemetry.event("chat",this,evidence);
+        if(!finding.code().equals("PROGRESS"))SurvivorTelemetry.event("chat",this,suggestion);
+        for(var player:getServer().getPlayerList().getPlayers()){
+            player.sendMessage(new net.minecraft.util.text.TextComponentString("<"+getName()+"> "+evidence));
+            if(!finding.code().equals("PROGRESS"))player.sendMessage(new net.minecraft.util.text.TextComponentString("<"+getName()+"> "+suggestion));
+        }
+    }
+    String developerReport(){
+        var finding=diagnosis.latest();
+        if(finding!=null)return finding.code()+": "+finding.evidence()+" "+finding.suggestion();
+        String previous=SurvivorMemory.missions(this).diagnostic(getUniqueID());
+        return previous.isEmpty()?"Пока нет полного двухминутного интервала наблюдения. "+spokenStatus():"Последний сохранённый отчёт: "+previous;
+    }
+    String factualQuestion(String raw){
+        String q=SurvivorChatPolicy.normalize(raw);
+        if(q.matches(".*(?:что (?:нужно|надо) (?:в тебе |в коде )?(?:улучшить|исправить)|как тебя улучшить|промт|промпт|самодиагностик|в чем трудност|какие трудност|что мешает|почему застрял|что не получается|какие проблемы).*"))return developerReport();
+        if(q.matches(".*(?:дерево|древесину|бревна|бревно).*(?:нашел|добыл|есть|достал).*")||q.matches(".*(?:нашел|добыл|есть|достал).*(?:дерево|древесину|бревна|бревно).*"))return work.factualWood();
+        if(q.matches(".*(?:сколько времени|когда).*(?:финал|цели|пройдешь|закончишь).*"))return "Не могу надёжно оценить срок: это зависит от добычи, крафта и выживания. "+work.factualPlan();
+        if(q.matches(".*(?:прогресс|отчет|доложи|отчитайся|что успел|что уже сделал).*"))return work.factualStock()+" "+spokenStatus();
+        if(q.matches(".*(?:план|что будешь делать дальше|что дальше|какие планы|следующ).*"))return work.factualPlan();
+        return null;
+    }
     String spokenStatus(){
         if(revival.downed())return "Я сейчас ранен и не могу нормально двигаться.";
         if("retreat".equals(activity)||"srp emergency evasion".equals(activity))return "Отхожу от опасности.";

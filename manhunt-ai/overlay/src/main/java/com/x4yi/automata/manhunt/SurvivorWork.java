@@ -100,6 +100,29 @@ final class SurvivorWork {
     private SurvivorProgression.Task task=SurvivorProgression.Task.IDLE;
     SurvivorWork(SurvivorPlayer bot,BlockPos home) {this.bot=bot;this.home=home;role=SurvivorProgression.role(bot.getUniqueID().hashCode());technology=new SurvivorTechnology(bot);catalogueCraft=new SurvivorTechnology(bot);gather=new SurvivorGatherTask(bot);tree=new SurvivorTreeCare(bot);}
     String spokenStatus(){return SurvivorFastChat.work(task,enabled,target!=null,expedition!=null,salvage!=null,searchStatus);}
+    SurvivorSelfDiagnosis.Sample diagnosticSample(long tick,SurvivorSelfDiagnosis.Counters c,int routes,int resets,int timeouts,String chain,boolean stressed){
+        var s=stock();
+        return new SurvivorSelfDiagnosis.Sample(tick,c,routes,resets,timeouts,woodSeen,woodDenied,woodUnreachable,s.logs(),s.planks(),s.stonePickaxe()&&s.bench()&&s.sword(),task.name(),chain,searchStatus,SurvivorNeuralPlanner.connectionStatus(),enabled,stressed);
+    }
+    String factualWood(){
+        var s=stock();
+        if(s.logs()+s.planks()>0)return "Древесина есть: брёвен "+s.logs()+", досок "+s.planks()+".";
+        if(task==SurvivorProgression.Task.WOOD&&target!=null)return "Нашёл цель для добычи древесины, но в инвентаре её пока нет.";
+        return "В инвентаре древесины пока нет. "+spokenStatus();
+    }
+    String factualPlan(){
+        var s=stock();
+        if(!s.bench())return "Следующая цель — верстак; нужны доски.";
+        if(!s.stonePickaxe())return "Следующая цель — каменная кирка.";
+        if(!s.sword())return "Следующая цель — оружие ближнего боя.";
+        var mission=SurvivorMemory.missions(bot).mission(bot.getUniqueID());
+        if(!mission.kind().isEmpty())return "Поручение: "+mission.kind()+". "+mission.result();
+        return "Следующий шаг по плану: "+SurvivorFastChat.work(SurvivorProgression.choose(s,role),enabled,false,false,false,"");
+    }
+    String factualStock(){
+        var s=stock();
+        return "Брёвна "+s.logs()+", доски "+s.planks()+", камень "+s.stone()+", еда "+s.food()+". Верстак "+(s.bench()?"есть":"нет")+", каменная кирка "+(s.stonePickaxe()?"есть":"нет")+".";
+    }
     String status(){return role.name()+"/"+(enabled?task.name():"DISABLED")+"/industry="+industry+(technology.active()?" goal="+technology.status():"");}
     boolean goal(net.minecraft.util.ResourceLocation id){return technology.setGoal(id);}
     boolean collect(net.minecraft.util.ResourceLocation id,int meta,int count){

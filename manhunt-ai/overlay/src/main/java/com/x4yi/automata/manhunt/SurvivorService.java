@@ -90,10 +90,7 @@ public final class SurvivorService extends CommandBase {
         if(order.kind()==SurvivorAdminPolicy.Kind.NONE)return null;
         var memory=SurvivorMemory.missions(bot);
         var old=memory.mission(bot.getUniqueID());
-        if(order.kind()==SurvivorAdminPolicy.Kind.REPORT){
-            var phase=SurvivorSrpPhase.state((WorldServer)bot.world);
-            return "Фаза "+phase.phase()+". "+(old.kind().isEmpty()?"Поручений нет": "Задача: "+old.kind()+"; "+old.result())+". "+bot.activity();
-        }
+        if(order.kind()==SurvivorAdminPolicy.Kind.REPORT){return bot.factualQuestion("прогресс");}
         if(!SurvivorAdminPolicy.canReplace(level,old.result().startsWith("выполнено")?0:old.priority()))return "Сейчас выполняю задачу администратора с более высоким приоритетом.";
         if(order.kind()==SurvivorAdminPolicy.Kind.CLEAR){
             memory.clearMission(bot.getUniqueID());bot.clearCollect();bot.clearTechGoal();bot.cancelPlanning();
@@ -157,6 +154,10 @@ public final class SurvivorService extends CommandBase {
             return;
         }
         var phase=SurvivorSrpPhase.state((WorldServer)selected.world);
+        if(SurvivorAdminPolicy.authorized(role)&&topic!=SurvivorChatPolicy.Topic.LOCATION&&topic!=SurvivorChatPolicy.Topic.IDENTITY){
+            String facts=selected.factualQuestion(msg);
+            if(facts!=null){emitTelegram(new TelegramTurn(k,selected.getEntityId(),uid,display,msg,facts,ticks+200),facts);return;}
+        }
         var query=SurvivorFastChat.classify(msg);
         if(query!=SurvivorFastChat.Query.NONE&&topic!=SurvivorChatPolicy.Topic.LOCATION&&topic!=SurvivorChatPolicy.Topic.IDENTITY){
             String answer=SurvivorFastChat.answer(query,selected.spokenStatus(),Math.round(selected.getHealth()),Math.round(selected.getMaxHealth()),phase.phase());
@@ -411,7 +412,7 @@ public final class SurvivorService extends CommandBase {
         for(SurvivorPlayer bot:bots.values()) if(bot.world==event.getWorld() && bot.getDistanceSqToCenter(pos)<=144) bot.explosionAlert(pos);
     }
     @Override public String getName() { return "manhuntai"; }
-    @Override public String getUsage(ICommandSender sender) { return "/manhuntai spawn <name> | reinforce | population <on|off|0..6> | list | progress <name> | population status | park <name> | resume <name> [x y z] | parked | pause | remove <name> | clear | furnace <name> | smelt <name> <item-id> | vehicle <name> <recipe-id> | preparearena <name> <x> <y> <z> | arena <x> <y> <z> | goal <name> <item-id|clear> | goto <name> <x> <y> <z> | follow <name> <player> | nav <name> <block|xz|y|near|adjacent|two|away|direction|axis|any> <args> | farm <name> <radius> <x> <y> <z> [fertilize] | explore <name> <radiusChunks> <x> <z> [filter.json] [invert] | excavate <name> <x1> <y1> <z1> <x2> <y2> <z2> | courier <name> <sx> <sy> <sz> <dx> <dy> <dz> <item-id> <meta> <count> | orderclear <name> | backfill <name> <on|off> | chest <name> <take|store> <x> <y> <z> <item-id> <meta> <count> | collect <name> <item-id> <meta|32767> <count> | collect <name> clear | shape <name> <fill|shell|walls> <block-id> <meta> <x> <y> <z> <width> <height> <length> | schematic <name> <file.schematic|file.schem> <x> <y> <z> | schematic <name> <pause|resume|clear> | journey <name> <-1|0|1> | industry <name> <on|off> | auto <name> <on|off> | fortify <name> | squadbuild <name> | lava <name> <x> <y> <z> | defense <name> <x> <y> <z> <ammo-id> <side> | defense <name> clear | supply <name> | craft <name> <recipe-id> | place <name> <x> <y> <z> [item-id]"; }
+    @Override public String getUsage(ICommandSender sender) { return "/manhuntai spawn <name> | reinforce | population <on|off|0..6> | list | progress <name> | diagnose <name> | population status | park <name> | resume <name> [x y z] | parked | pause | remove <name> | clear | furnace <name> | smelt <name> <item-id> | vehicle <name> <recipe-id> | preparearena <name> <x> <y> <z> | arena <x> <y> <z> | goal <name> <item-id|clear> | goto <name> <x> <y> <z> | follow <name> <player> | nav <name> <block|xz|y|near|adjacent|two|away|direction|axis|any> <args> | farm <name> <radius> <x> <y> <z> [fertilize] | explore <name> <radiusChunks> <x> <z> [filter.json] [invert] | excavate <name> <x1> <y1> <z1> <x2> <y2> <z2> | courier <name> <sx> <sy> <sz> <dx> <dy> <dz> <item-id> <meta> <count> | orderclear <name> | backfill <name> <on|off> | chest <name> <take|store> <x> <y> <z> <item-id> <meta> <count> | collect <name> <item-id> <meta|32767> <count> | collect <name> clear | shape <name> <fill|shell|walls> <block-id> <meta> <x> <y> <z> <width> <height> <length> | schematic <name> <file.schematic|file.schem> <x> <y> <z> | schematic <name> <pause|resume|clear> | journey <name> <-1|0|1> | industry <name> <on|off> | auto <name> <on|off> | fortify <name> | squadbuild <name> | lava <name> <x> <y> <z> | defense <name> <x> <y> <z> <ammo-id> <side> | defense <name> clear | supply <name> | craft <name> <recipe-id> | place <name> <x> <y> <z> [item-id]"; }
     @Override public int getRequiredPermissionLevel() { return 2; }
     @Override public void execute(MinecraftServer server, ICommandSender sender, String[] args) throws CommandException {
         if(args.length>0&&args[0].equals("tgchat")){telegramChat(server,sender,args);return;}
@@ -446,6 +447,11 @@ public final class SurvivorService extends CommandBase {
         }
         if(args.length==1&&args[0].equals("reinforce")){
             population.reinforce();sender.sendMessage(new TextComponentString("AI reinforcement search scheduled for next second, prioritizing loaded safe areas near human BRO. No forced spawn."));return;
+        }
+        if(args.length==2&&args[0].equals("diagnose")){
+            SurvivorPlayer bot=bots.get(key(args[1]));
+            if(bot==null)throw new CommandException("AI survivor not active");
+            sender.sendMessage(new TextComponentString(bot.developerReport()));return;
         }
         if(args.length==2 && args[0].equals("progress")){
             SurvivorPlayer bot=bots.get(key(args[1]));
@@ -1168,7 +1174,7 @@ public final class SurvivorService extends CommandBase {
                 if(com.x4yi.automata.compat.ManhuntCompat.isParasite(bot))SurvivorRoster.get((WorldServer)bot.world).forget(key(bot.getName()));else SurvivorRoster.get((WorldServer)bot.world).park(key(bot.getName()),bot);
                 population.lost(bot.getName(),false);remove(server,bot);continue;
             }
-            try { bot.setStressed(stressed || (System.nanoTime()-start)>4_000_000L); bot.drive(); if(bot.isEntityAlive()&&advanceJourney(bot))continue; if(bot.isEntityAlive()&&Math.floorMod(ticks+Math.floorMod(bot.getUniqueID().hashCode(),1200),1200)==0)SurvivorRoster.get((WorldServer)bot.world).park(key(bot.getName()),bot); } catch (RuntimeException | LinkageError e) {
+            try { bot.setStressed(stressed || (System.nanoTime()-start)>4_000_000L); bot.drive(); bot.diagnosticTick(); if(bot.isEntityAlive()&&advanceJourney(bot))continue; if(bot.isEntityAlive()&&Math.floorMod(ticks+Math.floorMod(bot.getUniqueID().hashCode(),1200),1200)==0)SurvivorRoster.get((WorldServer)bot.world).park(key(bot.getName()),bot); } catch (RuntimeException | LinkageError e) {
                 AutomataMod.LOGGER.error("Manhunt AI disabled after error: " + bot.getName(), e);
                 population.lost(bot.getName(),false);remove(server, bot);
             }
