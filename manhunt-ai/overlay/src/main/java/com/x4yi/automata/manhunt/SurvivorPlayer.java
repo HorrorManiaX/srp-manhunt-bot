@@ -339,28 +339,25 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         if(finding==null)return;
         var saved=SurvivorMemory.missions(this);
         if(!saved.diagnosticDue(getUniqueID(),finding.code(),now))return;
-        int variant=getRNG().nextInt(3);
-        String evidence=SurvivorSelfDiagnosis.chat(finding,variant);
+        String evidence=finding.evidence()+" "+finding.suggestion();
         if(finding.code().equals("ROUTE"))evidence=SurvivorSelfDiagnosis.routeChat(evidence,routeStuck,routeIdle,routeStepRejected,lastRouteFailure);
-        String suggestion=SurvivorSelfDiagnosis.request(finding,variant);
-        saved.diagnostic(getUniqueID(),finding.code(),finding.evidence()+" "+finding.suggestion(),now);
-        com.x4yi.automata.AutomataMod.LOGGER.info("ManhuntAI diagnostic {} {}: {} {}",getName(),finding.code(),finding.evidence(),finding.suggestion());
-        SurvivorTelemetry.event("chat",this,evidence);
-        if(!suggestion.isEmpty())SurvivorTelemetry.event("chat",this,suggestion);
-        for(var player:getServer().getPlayerList().getPlayers()){
-            player.sendMessage(new net.minecraft.util.text.TextComponentString("<"+getName()+"> "+evidence));
-            if(!suggestion.isEmpty())player.sendMessage(new net.minecraft.util.text.TextComponentString("<"+getName()+"> "+suggestion));
-        }
+        saved.diagnostic(getUniqueID(),finding.code(),evidence,now);
+        SurvivorTrace.event(this,"diagnosis",finding.code()+" "+evidence);
+        com.x4yi.automata.AutomataMod.LOGGER.info("ManhuntAI diagnostic {} {}: {}",getName(),finding.code(),evidence);
     }
     String developerReport(){
         var finding=diagnosis.latest();
-        if(finding!=null)return SurvivorSelfDiagnosis.chat(finding,1)+" "+SurvivorSelfDiagnosis.request(finding,1);
+        if(finding!=null){
+            String answer=SurvivorSelfDiagnosis.chat(finding,1);
+            if(finding.code().equals("ROUTE"))answer=SurvivorSelfDiagnosis.routeChat(answer,routeStuck,routeIdle,routeStepRejected,lastRouteFailure);
+            return answer+" "+SurvivorSelfDiagnosis.request(finding,1);
+        }
         String previous=SurvivorMemory.missions(this).diagnostic(getUniqueID());
         return previous.isEmpty()?"Я ещё толком не успел понять, что мешает. "+spokenStatus():"Вот что было в прошлый раз: "+previous;
     }
     String factualQuestion(String raw){
         String q=SurvivorChatPolicy.normalize(raw);
-        if(q.matches(".*(?:что (?:нужно|надо) (?:в тебе |в коде )?(?:улучшить|исправить)|как тебя улучшить|промт|промпт|самодиагностик|в чем трудност|какие трудност|что мешает|почему застрял|что не получается|какие проблемы).*"))return developerReport();
+        if(q.matches(".*(?:что (?:нужно|надо) (?:в тебе |в коде )?(?:улучшить|исправить)|как тебя улучшить|промт|промпт|самодиагностик|в чем трудност|какие трудност|что мешает|на что жалуешься|есть ли проблемы|что не так|что сломалось|почему застрял|что не получается|какие проблемы).*"))return developerReport();
         if(q.matches(".*(?:дерево|древесину|бревна|бревно).*(?:нашел|добыл|есть|достал).*")||q.matches(".*(?:нашел|добыл|есть|достал).*(?:дерево|древесину|бревна|бревно).*"))return work.factualWood();
         if(q.matches(".*(?:сколько времени|когда).*(?:финал|цели|пройдешь|закончишь).*"))return "Не могу надёжно оценить срок: это зависит от добычи, крафта и выживания. "+work.factualPlan();
         if(q.matches(".*(?:прогресс|отчет|доложи|отчитайся|что успел|что уже сделал).*"))return work.factualStock()+" "+spokenStatus();
