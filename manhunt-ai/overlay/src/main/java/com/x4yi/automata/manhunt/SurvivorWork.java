@@ -324,7 +324,6 @@ final class SurvivorWork {
         if(target!=null){gather.clear();return;}
         if(age<nextPlan)return;nextPlan=age+(scanOrigin!=null?3:10);
         var initial=stock();
-        earlyNeural(initial);
         if(missionWork(initial))return;
         if(!collectGoal.isEmpty()){
             if(exactCount(collectGoal)>=collectGoal.getCount()){collectGoal=ItemStack.EMPTY;gather.clear();acquisition="collection complete";}
@@ -377,16 +376,19 @@ final class SurvivorWork {
             default -> {destination=null;}
         }
     }
-    private void earlyNeural(SurvivorProgression.Stock stock){
+    void bootstrapNeural(){
+        if(!enabled)return;
+        var stock=stock();
         if(stock.stonePickaxe()&&stock.bench()&&stock.sword()&&stock.food()>=2&&stock.sticks()>=2)return;
         var phase=SurvivorSrpPhase.state(world());
         var legal=SurvivorNeuralPolicy.early(stock,world().provider.getDimension()==0);
         var mission=SurvivorMemory.missions(bot).mission(bot.getUniqueID());
         var suggestion=neural.decide("early progression phase="+phase.phase()+" generation="+phase.generation()+" stock="+stock+" current="+task+" search="+searchStatus+" mission="+mission.kind()+"; basic tools remain mandatory",legal,phase.phase());
         // Early suggestions are advisory; never skip the prerequisites for basic tools.
-        if(suggestion==SurvivorNeuralPolicy.Goal.WOOD&&stock.logs()==0&&stock.planks()<4&&task!=SurvivorProgression.Task.WOOD){clear();requestedOre=null;task=SurvivorProgression.Task.WOOD;}
-        if(suggestion==SurvivorNeuralPolicy.Goal.STONE&&stock.pickaxe()&&!stock.stonePickaxe()&&stock.stone()<3&&task!=SurvivorProgression.Task.STONE){clear();requestedOre=null;task=SurvivorProgression.Task.STONE;}
+        if(target==null&&salvage==null&&expedition==null&&suggestion==SurvivorNeuralPolicy.Goal.WOOD&&stock.logs()==0&&stock.planks()<4&&task!=SurvivorProgression.Task.WOOD){clear();requestedOre=null;task=SurvivorProgression.Task.WOOD;}
+        if(target==null&&salvage==null&&expedition==null&&suggestion==SurvivorNeuralPolicy.Goal.STONE&&stock.pickaxe()&&!stock.stonePickaxe()&&stock.stone()<3&&task!=SurvivorProgression.Task.STONE){clear();requestedOre=null;task=SurvivorProgression.Task.STONE;}
     }
+    boolean hasAdminMission(){var m=SurvivorMemory.missions(bot).mission(bot.getUniqueID());return !m.kind().isEmpty()&&!m.result().startsWith("выполнено");}
     private boolean missionWork(SurvivorProgression.Stock stock){
         var memory=SurvivorMemory.missions(bot);var mission=memory.mission(bot.getUniqueID());
         if(mission.kind().isEmpty()||mission.result().startsWith("выполнено"))return false;
@@ -400,7 +402,7 @@ final class SurvivorWork {
             case "COLLECT","TECH" -> {
                 var item=net.minecraftforge.fml.common.registry.ForgeRegistries.ITEMS.getValue(new net.minecraft.util.ResourceLocation(mission.item()));
                 if(item==null||item==Items.AIR){result="предмет недоступен";break;}
-                int goal=mission.kind().equals("TECH")?1:mission.count();
+                int goal=Math.max(1,mission.count());
                 ItemStack need=new ItemStack(item,goal,32767);int have=exactCount(need);
                 if(have>=goal)result="выполнено: "+have+"/"+goal+" "+mission.item();
                 else{result="добываю "+mission.item()+" "+have+"/"+goal;acted=acquire(need);}
@@ -418,9 +420,9 @@ final class SurvivorWork {
                 if(bot.getTotalArmorValue()<12){result="добываю броню";acted=SurvivorEquipment.improve(bot)||industrialStep(true);}
                 else if(!gun){
                     result="ищу рецепт и компоненты огнестрельного оружия";
-                    ItemStack wanted=SurvivorEquipment.gunNeed(bot);
+                    ItemStack wanted=SurvivorEquipment.gunNeed(bot,age/1200);
                     if(!wanted.isEmpty())acted=acquire(wanted);
-                }else if(SurvivorWeapons.loadedGun(bot)<0){result="заряжаю оружие и добываю боеприпасы";acted=SurvivorWeapons.craftAmmo(bot);}
+                }else if(SurvivorWeapons.loadedGun(bot)<0){result="заряжаю оружие и добываю боеприпасы";acted=SurvivorWeapons.craftAmmo(bot);if(!acted){ItemStack ammo=SurvivorWeapons.ammoNeed(bot);if(!ammo.isEmpty())acted=acquire(ammo);}}
                 else if(mission.kind().equals("EQUIP"))result="выполнено: броня и заряженное оружие";
                 else {
                     result="готовлю материалы финальной битвы: "+bot.activity();
@@ -490,7 +492,7 @@ final class SurvivorWork {
                 +" stock="+s+" coal="+coal+" iron="+iron+" arrows="+arrows+" armor="+bot.getTotalArmorValue()+" gun="+gun+" gunAmmo="+ammo
                 +" techNeed="+(tech.isEmpty()?"none":tech.getItem().getRegistryName())
                 +" nearby allied strategic objectives="+peers
-                +" prior objective outcomes="+memory().neuralHistory(bot.getUniqueID())
+                +" admin objective="+SurvivorMemory.missions(bot).mission(bot.getUniqueID()).kind()+" prior objective outcomes="+memory().neuralHistory(bot.getUniqueID())
                 +" history="+memory().progress(bot.getUniqueID());
             var suggestion=neural.decide(observation,legal,phase.phase());
             if(suggestion==SurvivorNeuralPolicy.Goal.DEFAULT)return false;

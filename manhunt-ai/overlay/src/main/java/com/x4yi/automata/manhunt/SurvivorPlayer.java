@@ -881,6 +881,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
     public void drive() {
         if (!isEntityAlive()) return;
         age++;
+        if(age%20==1&&!stressed)work.bootstrapNeural();
         scanVagrants();
         if(age>=nextSrpMemory){nextSrpMemory=age+100;srpDamageCache.clear();rememberedFatalSite=SurvivorMemory.get((WorldServer)world).srpFatalSite(getUniqueID(),world.getTotalWorldTime());}
         if(revival.tick()){activity="downed";onUpdateEntity();return;}
@@ -1011,7 +1012,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
                     }else{
                         foodRecovery.plan(age,stressed);
                         if(foodRecovery.destination()!=null){chain=SurvivorTaskArbiter.Chain.FOOD;jobGoal=foodRecovery.destination();}
-                        else if(!field){
+                        else if(!field&&!work.hasAdminMission()){
                             boolean handled=vehicleWork(age);
                             if(!handled&&vehicles.destination()==null&&buildGoal==null&&(role()==SurvivorProgression.Role.ENGINEER||role()==SurvivorProgression.Role.GUARD))turretWork(age);
                             if(buildGoal==null)defenseStation.tick(age);

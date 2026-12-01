@@ -11,7 +11,7 @@ public final class SurvivorChatBridge extends WorldSavedData {
     private final LinkedHashMap<String,String[]> outgoing=new LinkedHashMap<>();
     private final LinkedHashSet<String> seen=new LinkedHashSet<>();
     private final LinkedHashMap<String,Parts> partial=new LinkedHashMap<>();
-    private boolean enabled;
+    private boolean enabled=true;
     private static final class Parts {
         final String name;final int role;final String[] chunks;final long created=System.currentTimeMillis();
         Parts(String n,int r,int count){name=n;role=r;chunks=new String[count];}

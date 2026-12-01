@@ -21,7 +21,8 @@ final class SurvivorAdminPolicy {
         int count=qty.find()?Math.max(1,Math.min(64,Integer.parseInt(qty.group(1)))):16;
         if(id.find()){
             String item=id.group(1).toLowerCase(Locale.ROOT);
-            return new Order(s.matches(".*(?:крафт|скрафти|сделай).*")?Kind.TECH:Kind.COLLECT,item,count);
+            boolean craft=s.matches(".*(?:крафт|скрафти|сделай).*");
+            return new Order(craft?Kind.TECH:Kind.COLLECT,item,craft&&!qty.reset().find()?1:count);
         }
         if(s.matches(".*(?:укреп|построй|строй|защит).*(?:баз|стен|убеж|дом).*")||s.matches(".*(?:баз|стен|убеж|дом).*(?:укреп|построй|строй|защит).*"))return new Order(Kind.FORTIFY,"",0);
         if(s.matches(".*(?:пушк|оруж|ствол|брон|патрон|вооруж|экипир).*"))return new Order(Kind.EQUIP,"",0);

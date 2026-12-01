@@ -14,6 +14,7 @@ final class SurvivorTelemetry {
         data.addProperty("text",body);
         data.addProperty("ai",true);
         if("chat".equals(type))SurvivorChatBridge.publish(player.getServer(),player.getName(),body);
+        if("kill".equals(type))SurvivorChatBridge.publish(player.getServer(),player.getName(),"Уничтожил противника: "+body);
         if("death".equals(type))AutomataMod.LOGGER.debug("MANHUNT_AI_EVENT "+data.toString());
         else AutomataMod.LOGGER.info("MANHUNT_AI_EVENT "+data.toString());
         if(!player.getName().matches("[A-Za-z0-9_]{1,16}"))return;

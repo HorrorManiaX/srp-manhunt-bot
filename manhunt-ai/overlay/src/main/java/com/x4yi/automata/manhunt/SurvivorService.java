@@ -94,7 +94,7 @@ public final class SurvivorService extends CommandBase {
             var phase=SurvivorSrpPhase.state((WorldServer)bot.world);
             return "Фаза "+phase.phase()+". "+(old.kind().isEmpty()?"Поручений нет": "Задача: "+old.kind()+"; "+old.result())+". "+bot.activity();
         }
-        if(!SurvivorAdminPolicy.canReplace(level,old.priority()))return "Сейчас выполняю задачу администратора с более высоким приоритетом.";
+        if(!SurvivorAdminPolicy.canReplace(level,old.result().startsWith("выполнено")?0:old.priority()))return "Сейчас выполняю задачу администратора с более высоким приоритетом.";
         if(order.kind()==SurvivorAdminPolicy.Kind.CLEAR){
             memory.clearMission(bot.getUniqueID());bot.clearCollect();bot.clearTechGoal();bot.cancelPlanning();
             return "Поручение снял. Продолжаю выживать.";
@@ -149,14 +149,14 @@ public final class SurvivorService extends CommandBase {
         }
         if(selected==null)return;
         String k=key(selected.getName());
-        var faction=SurvivorAdminPolicy.authorized(role)?SurvivorChatPolicy.Side.HUMAN:SurvivorChatPolicy.Side.UNKNOWN;
+        var faction=SurvivorChatPolicy.Side.UNKNOWN; // Staff authority does not prove a gameplay faction.
         String fallback=adminOrder(selected,role,display,msg);
         long id=++dialogueSequence;
         if(fallback!=null){
             emitTelegram(new TelegramTurn(k,selected.getEntityId(),uid,display,msg,fallback,ticks+800),fallback);
             return;
         }
-        fallback=SurvivorChatPolicy.answer(topic,faction,selected.personality(),selected.chatState(),"",selected.getRNG());
+        fallback=SurvivorAdminPolicy.authorized(role)&&topic!=SurvivorChatPolicy.Topic.LOCATION&&topic!=SurvivorChatPolicy.Topic.IDENTITY ? "На связи. "+selected.dialogueContext().split(";")[0] : SurvivorChatPolicy.answer(topic,faction,selected.personality(),selected.chatState(),"",selected.getRNG());
         var turn=new TelegramTurn(k,selected.getEntityId(),uid,display,msg,fallback,ticks+1400);
         var phase=SurvivorSrpPhase.state((WorldServer)selected.world);
         var mission=SurvivorMemory.missions(selected).mission(selected.getUniqueID());

@@ -116,6 +116,28 @@ final class SurvivorWeapons {
             return accepts((String[])AmmoApi.acceptedBullets.get(gunType),(String)AmmoApi.name.get(AmmoApi.bulletType.get(item)));
         return false;
     }
+    static ItemStack ammoNeed(SurvivorPlayer bot){
+        if(!Api.available||!AmmoApi.available)return ItemStack.EMPTY;
+        try{
+            ItemStack gun=ItemStack.EMPTY;
+            for(int i=0;i<36;i++){ItemStack st=bot.inventory.getStackInSlot(i);if(isGun(st)){gun=st;break;}}
+            if(gun.isEmpty())return ItemStack.EMPTY;
+            Object type=Api.type.get(gun.getItem());
+            if(ammoItems==null){
+                ammoItems=new java.util.ArrayList<>();
+                for(var item:net.minecraftforge.fml.common.registry.ForgeRegistries.ITEMS.getValuesCollection())
+                    if(AmmoApi.magazine.isInstance(item)||AmmoApi.bullet.isInstance(item))ammoItems.add(item);
+            }
+            int magazines=0,bullets=0;
+            for(int i=0;i<36;i++){
+                ItemStack st=bot.inventory.getStackInSlot(i);
+                if(!st.isEmpty()&&matchesAmmo(st.getItem(),type)){if(AmmoApi.magazine.isInstance(st.getItem()))magazines+=st.getCount();else bullets+=st.getCount();}
+            }
+            for(var item:ammoItems)if(matchesAmmo(item,type)&&!SurvivorCrafting.recipesFor(item).isEmpty()
+                &&(AmmoApi.magazine.isInstance(item)?magazines<2:bullets<32))return new ItemStack(item,1,32767);
+        }catch(ReflectiveOperationException|RuntimeException|LinkageError e){AmmoApi.available=false;AutomataMod.LOGGER.warn("AI ammo resource adapter disabled",e);}
+        return ItemStack.EMPTY;
+    }
     static boolean craftAmmo(SurvivorPlayer bot){
         if(!Api.available||!AmmoApi.available)return false;
         try{

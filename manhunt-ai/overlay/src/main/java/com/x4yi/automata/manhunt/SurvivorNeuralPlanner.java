@@ -37,7 +37,7 @@ final class SurvivorNeuralPlanner {
             Future<Goal> completed=pending;pending=null;
             try{
                 Goal result=completed.get();
-                if(now-submitted<TimeUnit.SECONDS.toNanos(45)&&phase==requestedPhase&&allowed.contains(result)){
+                if(now-submitted<TimeUnit.SECONDS.toNanos(75)&&phase==requestedPhase&&allowed.contains(result)){
                     status=result.name();return result;
                 }
             }catch(InterruptedException ex){Thread.currentThread().interrupt();}
@@ -70,7 +70,7 @@ final class SurvivorNeuralPlanner {
             if(http==null)http=HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2))
                 .followRedirects(HttpClient.Redirect.NEVER).build();
             HttpRequest req=HttpRequest.newBuilder(URI.create("http://127.0.0.1:11434/api/generate"))
-                .timeout(Duration.ofSeconds(30)).header("Content-Type","application/json")
+                .timeout(Duration.ofSeconds(60)).header("Content-Type","application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(data.toString())).build();
             HttpResponse<String> reply=http.send(req,HttpResponse.BodyHandlers.ofString());
             if(reply.statusCode()!=200)throw new java.io.IOException("Ollama HTTP "+reply.statusCode()+(reply.statusCode()==404?" (model missing; run ollama pull "+MODEL+")":""));

@@ -36,7 +36,7 @@ final class SurvivorDialogue {
             executor.execute(()->{
                 String response=fallback;
                 if(epoch!=generation.get())return;
-                if(enabled()&&System.nanoTime()-submitted<12_000_000_000L){
+                if(enabled()&&System.nanoTime()-submitted<45_000_000_000L){
                     try{
                         String generated=generate(state,q);
                         if(generated.isEmpty())throw new java.io.IOException("Empty or invalid model response");
@@ -67,7 +67,7 @@ final class SurvivorDialogue {
         data.addProperty("prompt","Известное состояние: "+status+"\nКонтекст беседы и новое сообщение: "+question);
         JsonObject opts=new JsonObject();opts.addProperty("num_predict",80);opts.addProperty("temperature",0.8);opts.addProperty("num_ctx",4096);opts.addProperty("num_thread",Math.max(1,Math.min(4,Integer.getInteger("manhunt.ai.ollama.threads",1))));data.add("options",opts);
         HttpRequest request=HttpRequest.newBuilder(URI.create("http://127.0.0.1:11434/api/generate"))
-            .timeout(Duration.ofSeconds(25)).header("Content-Type","application/json")
+            .timeout(Duration.ofSeconds(60)).header("Content-Type","application/json")
             .POST(HttpRequest.BodyPublishers.ofString(data.toString())).build();
         // ofString keeps response handling inside the request timeout. Local service only.
         if(http==null)http=HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).followRedirects(HttpClient.Redirect.NEVER).build();
