@@ -21,6 +21,8 @@ final class SurvivorWork {
     private final SurvivorProgression.Role role;
     private final SurvivorTechnology technology;
     private final SurvivorTaskChain taskChain=new SurvivorTaskChain();
+    private final SurvivorNeuralPlanner neural=new SurvivorNeuralPlanner();
+    private int nextNeural;
     private int nextTech,nextDefenseMaterials,nextEquipment,nextSeasonResource,nextCatalogue;
     private final SurvivorTechnology catalogueCraft;
     private final SurvivorGatherTask gather;
@@ -83,7 +85,7 @@ final class SurvivorWork {
         for(ItemStack need:new ItemStack[]{technology.missingResource(),bot.seasonMissingResource(),bot.journey().supplyNeed(),collectGoal,bot.schematic().need(),catalogueCraft.missingResource(),gather.wanted()})if(!need.isEmpty()&&need.getItem()==stack.getItem()&&(need.getMetadata()==32767||need.getMetadata()==stack.getMetadata()))return true;
         return false;
     }
-    String searchStatus(){return searchStatus+" | acquisition="+acquisition+" | tasks="+taskChain.status()+" | wood seen="+woodSeen+" denied="+woodDenied+" unreachable="+woodUnreachable+(target==null?"":" target="+target+" progress="+Math.round(progress*100)+"%");}
+    String searchStatus(){return searchStatus+" | neural="+neural.status()+" | acquisition="+acquisition+" | tasks="+taskChain.status()+" | wood seen="+woodSeen+" denied="+woodDenied+" unreachable="+woodUnreachable+(target==null?"":" target="+target+" progress="+Math.round(progress*100)+"%");}
     private void reject(BlockPos p){if(p==null)return;failedTargets.put(p.toImmutable(),age+2400);while(failedTargets.size()>64)failedTargets.remove(failedTargets.keySet().iterator().next());}
     private boolean rejected(BlockPos p){return failedTargets.getOrDefault(p,0)>age;}
     private SurvivorProgression.Task task=SurvivorProgression.Task.IDLE;
@@ -342,6 +344,7 @@ final class SurvivorWork {
             if(findResource())return;
             defenseDeficit=0;scanCursor=0;
         }
+        if(collectGoal.isEmpty()&&!technology.active()&&!bot.journey().expeditionActive()&&!bot.schematic().active()&&neuralWork())return;
         if(industry&&has(Items.STONE_PICKAXE,Items.IRON_PICKAXE,Items.DIAMOND_PICKAXE)&&has(Items.WOODEN_AXE,Items.STONE_AXE,Items.IRON_AXE,Items.DIAMOND_AXE)){
             if(industrialStep())return;
             if(age>=nextSeasonResource){nextSeasonResource=age+100;if(acquire(bot.seasonMissingResource()))return;}
@@ -361,6 +364,35 @@ final class SurvivorWork {
             case SHELTER -> {bot.fortify();shelterQueued=true;}
             default -> {destination=null;}
         }
+    }
+    private boolean neuralWork(){
+        if(age<nextNeural)return false;
+        nextNeural=age+20;
+        var s=stock();
+        int coal=count(Items.COAL),iron=count(Items.IRON_INGOT),arrows=count(Items.ARROW);
+        ItemStack tech=bot.seasonMissingResource();
+        var phase=SurvivorSrpPhase.state(world());
+        var legal=SurvivorNeuralPolicy.available(s,industry,coal,iron,arrows,has(Items.BOW),!tech.isEmpty(),world().provider.getDimension()==0);
+        String observation="role="+role+" phase="+phase.phase()+" generation="+phase.generation()
+            +" health="+bot.getHealth()+"/"+bot.getMaxHealth()+" hunger="+bot.getFoodStats().getFoodLevel()
+            +" stock="+s+" coal="+coal+" iron="+iron+" arrows="+arrows
+            +" techNeed="+(tech.isEmpty()?"none":tech.getItem().getRegistryName())
+            +" previous="+memory().neuralHistory(bot.getUniqueID())
+            +" history="+memory().progress(bot.getUniqueID());
+        var suggestion=neural.decide(observation,legal,phase.phase());
+        if(suggestion==SurvivorNeuralPolicy.Goal.DEFAULT)return false;
+        boolean accepted=switch(suggestion){
+            case WOOD -> acquire(new ItemStack(Item.getItemFromBlock(Blocks.LOG),8,32767));
+            case STONE -> mineOre(Blocks.STONE);
+            case COAL -> mineOre(Blocks.COAL_ORE);
+            case IRON -> industrialStep(true);
+            case ARROWS -> acquire(new ItemStack(Items.ARROW,24));
+            case FORTIFY -> {bot.fortify();shelterQueued=true;yield true;}
+            case TECH_RESOURCE -> acquire(tech);
+            default -> false;
+        };
+        memory().rememberNeural(bot.getUniqueID(),suggestion.name(),accepted);
+        return accepted;
     }
     private boolean acquire(ItemStack need){return acquire(need,0,new java.util.HashSet<>());}
     private boolean acquire(ItemStack need,int depth,java.util.Set<String> chain){

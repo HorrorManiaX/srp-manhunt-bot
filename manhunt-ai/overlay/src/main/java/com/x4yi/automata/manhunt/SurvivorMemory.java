@@ -86,6 +86,17 @@ public final class SurvivorMemory extends WorldSavedData {
         try{SurvivorChatPolicy.Topic.valueOf(topic);}catch(IllegalArgumentException ex){return "";}
         return "Ранее уже общались; число реплик: "+turns+"; последняя тема: "+topic+".";
     }
+    void rememberNeural(UUID id,String goal,boolean accepted){
+        NBTTagCompound a=agent(id,true);
+        a.setString("neuralGoal",goal);a.setBoolean("neuralAccepted",accepted);
+        markDirty();
+    }
+    String neuralHistory(UUID id){
+        NBTTagCompound a=agent(id,false);
+        String goal=a.getString("neuralGoal");
+        if(!goal.matches("[A-Z_]{1,32}"))return "none";
+        return goal+(a.getBoolean("neuralAccepted")?": accepted by task planner":": unavailable");
+    }
     @Override public void readFromNBT(NBTTagCompound nbt) {agents=nbt.getCompoundTag("agents");}
     @Override public NBTTagCompound writeToNBT(NBTTagCompound nbt) {nbt.setTag("agents",agents);return nbt;}
 }
