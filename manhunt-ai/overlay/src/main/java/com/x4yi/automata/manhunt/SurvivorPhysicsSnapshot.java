@@ -105,7 +105,7 @@ public final class SurvivorPhysicsSnapshot implements INavigationWorldView, Spac
         Pose eyes=new Pose(from.x(),from.y()+1.62,from.z());
         for(int by=y-2;by<=y+2;by++)for(int bx=x-2;bx<=x+2;bx++)for(int bz=z-2;bz<=z+2;bz++){
             Geometry b=geometry(bx,by,bz);if(b.buttonFace<0)continue;
-            EnumFacing face=EnumFacing.byIndex(b.buttonFace);
+            EnumFacing face=EnumFacing.values()[b.buttonFace];
             int sx=bx-face.getXOffset(),sy=by-face.getYOffset(),sz=bz-face.getZOffset();
             if(!poweredNear(x,y,z,bx,by,bz,sx,sy,sz))continue;
             double dx=bx+.5-eyes.x(),dy=by+.5-eyes.y(),dz=bz+.5-eyes.z();
@@ -123,16 +123,26 @@ public final class SurvivorPhysicsSnapshot implements INavigationWorldView, Spac
     }
     /** Simulate only doors that the agent can physically operate at this edge. */
     public Space passage(Pose from,int x,int y,int z,int nx,int ny,int nz){
-        Set<Long> opened=new HashSet<>();
+        Set<Long> opened=null;
         for(int i=0;i<2;i++)for(int h=0;h<3;h++){
             int xx=i==0?x:nx,yy=(i==0?y:ny)+h-1,zz=i==0?z:nz;
             Geometry g=geometry(xx,yy,zz);if(g.opened==null)continue;
             // Do not open the trapdoor that is currently serving as the floor.
             if(yy<Math.min(y,ny)&&i==0)continue;
-            if(i==0||!g.iron||reachableButton(xx,yy,zz,from))opened.add(PackedPos.pack(xx,yy,zz));
+            if(i==0||!g.iron||reachableButton(xx,yy,zz,from)){if(opened==null)opened=new HashSet<>();opened.add(PackedPos.pack(xx,yy,zz));}
         }
-        if(opened.isEmpty())return this;
-        return (xx,yy,zz)->{Geometry g=geometry(xx,yy,zz);return g.opened!=null&&opened.contains(PackedPos.pack(xx,yy,zz))?g.opened:g.closed;};
+        if(opened==null)return this;
+        final Set<Long> selected=opened;
+        return (xx,yy,zz)->{Geometry g=geometry(xx,yy,zz);return g.opened!=null&&selected.contains(PackedPos.pack(xx,yy,zz))?g.opened:g.closed;};
     }
     public boolean ladder(int x,int y,int z){return coarse.isLadder(x,y,z);}
+    public boolean known(int x,int y,int z){return y>=0&&y<256&&sections.containsKey(PackedPos.packSection(x>>4,y>>4,z>>4));}
+    static Space liveSpace(World world){
+        Map<Long,Geometry> local=new HashMap<>();
+        return (x,y,z)->local.computeIfAbsent(PackedPos.pack(x,y,z),k->{
+            BlockPos p=new BlockPos(x,y,z);
+            if(y<0||y>=256||!world.isBlockLoaded(p)||!world.getWorldBorder().contains(p))return SOLID;
+            return captureCell(world,p,world.getBlockState(p));
+        }).closed;
+    }
 }

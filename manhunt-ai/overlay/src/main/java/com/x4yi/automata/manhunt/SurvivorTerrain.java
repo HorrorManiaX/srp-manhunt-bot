@@ -85,15 +85,9 @@ public final class SurvivorTerrain {
         var s=w.getBlockState(p);return snapshotCell(w,p,s,CellClassifier.classify(w,p,s));
     }
     static boolean stand(World w,BlockPos p){
-        if(p.getY()<1||p.getY()>253||!w.getWorldBorder().contains(p))return false;
-        byte feet=liveCell(w,p),head=liveCell(w,p.up()),below=liveCell(w,p.down());
-        if(!SurvivorServerNavigation.stance(feet,head,below,feet==SurvivorSpatialPolicy.STEP?liveCell(w,p.up(2)):0))return false;
-        // A closed wooden door is a possible route action, not a safe stationary work site.
-        if(feet==com.x4yi.automata.navigation.BlockCellType.DOOR_CLOSED||head==com.x4yi.automata.navigation.BlockCellType.DOOR_CLOSED)return false;
-        double lift=feet==SurvivorSpatialPolicy.LOW?.0625:feet==SurvivorSpatialPolicy.STEP?.5:0;
-        if(SurvivorSpatialPolicy.low(feet)){var bb=w.getBlockState(p).getCollisionBoundingBox(w,p);if(bb!=null)lift=bb.maxY;}
-        var body=new net.minecraft.util.math.AxisAlignedBB(p.getX()+.201,p.getY()+lift+.002,p.getZ()+.201,p.getX()+.799,p.getY()+lift+1.799,p.getZ()+.799);
-        return w.getCollisionBoxes(null,body).isEmpty();
+        if(p.getY()<1||p.getY()>253||!w.getWorldBorder().contains(p)||hazardous(w,p)||hazardous(w,p.up())||hazardous(w,p.down()))return false;
+        if(w.getBlockState(p).getMaterial()==Material.WATER||w.getBlockState(p.down()).getMaterial()==Material.LEAVES)return false;
+        return SurvivorContinuousPhysics.stance(SurvivorPhysicsSnapshot.liveSpace(w),p.getX(),p.getY(),p.getZ())!=null;
     }
     static boolean safeStep(World w,double x,double y,double z,double dx,double dz){
         double length=Math.sqrt(dx*dx+dz*dz);

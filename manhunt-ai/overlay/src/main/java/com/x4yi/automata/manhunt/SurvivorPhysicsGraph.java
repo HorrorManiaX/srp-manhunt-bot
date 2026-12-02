@@ -1,0 +1,137 @@
+package com.x4yi.automata.manhunt;
+
+import java.util.*;
+import com.x4yi.automata.navigation.*;
+import com.x4yi.automata.manhunt.SurvivorRouteSearch.*;
+import it.unimi.dsi.fastutil.longs.Long2FloatMap;
+import static com.x4yi.automata.manhunt.SurvivorContinuousPhysics.*;
+
+/** Continuous motion edges on the A* search lattice. Each waypoint stores its real feet Y. */
+final class SurvivorPhysicsGraph implements Graph {
+    static final byte OPEN_PASSAGE=12;
+    private static final int[][] DIR={{1,0},{-1,0},{0,1},{0,-1},{1,1},{1,-1},{-1,1},{-1,-1}};
+    private final SurvivorPhysicsSnapshot world;
+    private final PathfindingSettings settings;
+    private final Long2FloatMap penalties;
+    private final Map<Cell,Pose> stances=new HashMap<>();
+    private final Map<Cell,Double> heights=new HashMap<>();
+    SurvivorPhysicsGraph(SurvivorPhysicsSnapshot world,PathfindingSettings settings,Long2FloatMap penalties){
+        this.world=world;this.settings=settings;this.penalties=penalties;
+    }
+    private boolean safe(Cell p){
+        int x=p.x(),y=p.y(),z=p.z();
+        return y>0&&y<254&&world.known(x,y-1,z)&&world.known(x,y+1,z)&&!world.isHazard(x,y,z)&&!world.isHazard(x,y+1,z)&&!world.isHazard(x,y-1,z);
+    }
+    private Pose center(Cell p){return new Pose(p.x()+.5,p.y(),p.z()+.5);}
+    private Pose normal(Cell p){
+        if(!stances.containsKey(p))stances.put(p,safe(p)?stance(world,p.x(),p.y(),p.z()):null);
+        return stances.get(p);
+    }
+    private boolean ladder(Cell p){return world.ladder(p.x(),p.y(),p.z());}
+    private boolean water(Cell p){return world.isWater(p.x(),p.y(),p.z());}
+    private boolean shaft(Cell p){return ladder(p)||world.ladder(p.x(),p.y()-1,p.z());}
+    private Space opened(Pose from,Cell a,Cell b){return world.passage(from,a.x(),a.y(),a.z(),b.x(),b.y(),b.z());}
+    private Pose physical(Space s,Cell p){return safe(p)?stance(s,p.x(),p.y(),p.z()):null;}
+    private Pose source(Cell p,Space s){
+        Pose a=physical(s,p);
+        if(a!=null)return a;
+        if(!safe(p))return null;
+        Pose c=center(p);
+        if((shaft(p)||water(p)||settings.allowScaffolding()&&world.getCellType(p.x(),p.y()-1,p.z())==BlockCellType.AIR)&&free(s,c))return c;
+        return null;
+    }
+    private void add(List<Edge> out,Cell to,Pose pose,byte action,double cost){
+        if(pose==null)return;
+        long key=PackedPos.pack(to.x(),to.y(),to.z());
+        double penalty=penalties==null?0:Math.max(0,penalties.get(key));
+        if(penalty>=160)return;
+        heights.put(to,pose.y());out.add(new Edge(to,action,cost+penalty));
+    }
+    double height(Cell p){Pose a=normal(p);return heights.getOrDefault(p,a==null?(double)p.y():a.y());}
+    private Space withBlock(Space s,int x,int y,int z,Box[] boxes){
+        return (xx,yy,zz)->xx==x&&yy==y&&zz==z?boxes:s.boxes(xx,yy,zz);
+    }
+    @Override public List<Edge> edges(Cell p){
+        List<Edge> out=new ArrayList<>(16);
+        Pose hint=normal(p);if(hint==null)hint=center(p);
+        Space src=opened(hint,p,p);
+        Pose from=source(p,src);
+        if(from==null){
+            // A previous mining edge may have cleared this cell. Replan on real edits.
+            return out;
+        }
+        final int x=p.x(),y=p.y(),z=p.z();
+        if(settings.allowScaffolding()&&!shaft(p)&&!water(p)&&physical(src,p)==null&&world.getCellType(x,y-1,z)==BlockCellType.AIR)
+            src=withBlock(src,x,y-1,z,FULL);
+        for(int[] d:DIR){
+            int nx=x+d[0],nz=z+d[1];boolean diagonal=d[0]!=0&&d[1]!=0;
+            double distance=diagonal?Math.sqrt(2):1;
+            for(int dy:new int[]{0,1,-1,-2,-3}){
+                Cell q=new Cell(nx,y+dy,nz);
+                if(!safe(q))continue;
+                Pose to=normal(q);
+                Space motion=src;boolean operate=false;
+                if(to==null||src!=world){
+                    Space door=opened(from,p,q);
+                    if(door!=world){motion=door;operate=true;}
+                    if(to==null)to=physical(motion,q);
+                }
+                if(to==null){
+                    if(!diagonal&&dy>=-1&&dy<=1&&(water(q)||ladder(q))){
+                        Pose c=center(q);
+                        if(swept(motion,from,c))add(out,q,c,water(q)?PathNodeAction.SWIM:PathNodeAction.WALK,4);
+                    }
+                    continue;
+                }
+                double rise=to.y()-from.y();
+                if(rise>1.26||rise< -2.25)continue;
+                boolean walked=Math.abs(rise)<=STEP+.001&&(shaft(p)?swept(motion,from,to):walk(motion,from,to));
+                if(!walked&&Math.abs(rise)<=STEP+.001&&motion==world){
+                    Space door=opened(from,p,q);
+                    if(door!=world){
+                        Pose openTarget=physical(door,q);
+                        if(openTarget!=null&&walk(door,from,openTarget)){walked=true;operate=true;to=openTarget;motion=door;}
+                    }
+                }
+                if(walked){add(out,q,to,operate?OPEN_PASSAGE:PathNodeAction.WALK,distance+(operate?2:.1*Math.abs(rise)));continue;}
+                if(!diagonal&&rise>STEP&&jump(motion,from,to,false)){add(out,q,to,PathNodeAction.JUMP,2.4);continue;}
+                if(!diagonal&&rise< -STEP&&drop(motion,from,to)){add(out,q,to,PathNodeAction.FALL,2+Math.abs(rise));continue;}
+            }
+            if(diagonal)continue;
+            if(settings.allowSprintJump()&&!water(p)&&!shaft(p))for(int n=2;n<=3;n++){
+                Cell q=new Cell(x+d[0]*n,y,z+d[1]*n);
+                Pose to=normal(q);
+                if(to!=null&&jump(src,from,to,true))add(out,q,to,PathNodeAction.SPRINT_JUMP,n+2);
+            }
+            if(settings.allowScaffolding()&&settings.availableScaffoldBlocks()>0&&!water(p)&&world.getCellType(nx,y-1,nz)==BlockCellType.AIR&&world.isSolidSupport(x,y-1,z)){
+                Cell q=new Cell(nx,y,nz);
+                if(safe(q)){
+                    Space bridge=withBlock(src,nx,y-1,nz,FULL);Pose to=physical(bridge,q);
+                    if(to!=null&&walk(bridge,from,to))add(out,q,to,PathNodeAction.BRIDGE,12);
+                }
+            }
+            if(settings.allowBreakThrough()&&!water(p)&&world.isSolidSupport(nx,y-1,nz)){
+                byte f=world.getCellType(nx,y,nz),h=world.getCellType(nx,y+1,nz);
+                if((f==BlockCellType.SOLID||f==BlockCellType.AIR)&&(h==BlockCellType.SOLID||h==BlockCellType.AIR)&&(f==BlockCellType.SOLID||h==BlockCellType.SOLID)){
+                    Cell q=new Cell(nx,y,nz);
+                    if(safe(q)){
+                        Space cut=withBlock(withBlock(src,nx,y,nz,EMPTY),nx,y+1,nz,EMPTY);
+                        Pose to=physical(cut,q);if(to!=null&&walk(cut,from,to))add(out,q,to,PathNodeAction.BREAK_THROUGH,18);
+                    }
+                }
+            }
+        }
+        for(int dy:new int[]{1,-1}){
+            Cell q=new Cell(x,y+dy,z);
+            if(!safe(q))continue;
+            Pose to=center(q);Space door=opened(from,p,q);
+            if((ladder(p)||ladder(q))&&(ladder(q)||dy>0&&ladder(p))&&swept(door,from,to))add(out,q,to,PathNodeAction.CLIMB,1.8);
+            else if(water(p)&&water(q)&&swept(src,from,to))add(out,q,to,PathNodeAction.SWIM,3);
+        }
+        if(settings.allowScaffolding()&&settings.availableScaffoldBlocks()>0&&!water(p)&&!shaft(p)&&world.getCellType(x,y,z)==BlockCellType.AIR&&world.isSolidSupport(x,y-1,z)){
+            Cell q=new Cell(x,y+1,z);Pose to=center(q);
+            if(safe(q)&&swept(src,from,new Pose(from.x(),from.y()+1.25,from.z())))add(out,q,to,PathNodeAction.PILLAR_UP,10);
+        }
+        return out;
+    }
+}

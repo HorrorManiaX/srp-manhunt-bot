@@ -104,14 +104,16 @@ public final class SurvivorServerNavigation {
     public static PathResult find(INavigationWorldView w,int sx,int sy,int sz,SurvivorGoals.Goal goal,
                                   PathfindingSettings settings,AtomicBoolean cancelled,Long2FloatMap penalties){
         long start=System.nanoTime();
-        Route route=SurvivorRouteSearch.find(p->edges(w,p,penalties,settings),new Cell(sx,sy,sz),goal,
+        SurvivorPhysicsGraph physics=w instanceof SurvivorPhysicsSnapshot snapshot?new SurvivorPhysicsGraph(snapshot,settings,penalties):null;
+        Graph graph=physics==null?p->edges(w,p,penalties,settings):physics;
+        Route route=SurvivorRouteSearch.find(graph,new Cell(sx,sy,sz),goal,
             Math.min(8192,settings.maxExpandedNodes()),Math.min(24_000_000L,settings.maxDurationNanos()),()->cancelled!=null&&cancelled.get(),settings.allowScaffolding()?settings.availableScaffoldBlocks():0);
         if(cancelled!=null&&cancelled.get())return PathResult.EMPTY;
         if(route.steps().isEmpty())return PathResult.EMPTY;
-        long[] positions=new long[route.steps().size()];byte[] actions=new byte[positions.length];
+        long[] positions=new long[route.steps().size()];byte[] actions=new byte[positions.length];double[] heights=new double[positions.length];
         for(int i=0;i<positions.length;i++){
-            Edge e=route.steps().get(i);Cell p=e.to();positions[i]=PackedPos.pack(p.x(),p.y(),p.z());actions[i]=e.action();
+            Edge e=route.steps().get(i);Cell p=e.to();positions[i]=PackedPos.pack(p.x(),p.y(),p.z());actions[i]=e.action();heights[i]=physics==null?p.y():physics.height(p);
         }
-        return new PathResult(positions,actions,route.complete(),route.expanded(),System.nanoTime()-start);
+        return new PathResult(positions,actions,route.complete(),route.expanded(),System.nanoTime()-start,heights);
     }
 }
