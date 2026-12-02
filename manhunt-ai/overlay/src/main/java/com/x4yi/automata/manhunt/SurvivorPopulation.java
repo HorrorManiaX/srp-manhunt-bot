@@ -25,10 +25,12 @@ final class SurvivorPopulation {
     private final Random random=new Random();
     private long tick,nextJoin=SurvivorPopulationPolicy.joinDelay(random);
     private BlockPos camp;
-    private boolean reinforcement;
+    private int pendingReinforcements;
+    private long nextReinforcement;
+    private String reinforcementStatus="idle";
     private int sample,candidateCursor;
     private String status="initializing";
-    String status(){return status+"; next_attempt_ticks="+Math.max(0,nextJoin-tick)+"; failures="+failures;}
+    String status(){return status+"; next_attempt_ticks="+Math.max(0,nextJoin-tick)+"; failures="+failures+"; reinforce_pending="+pendingReinforcements+"; reinforce="+reinforcementStatus;}
     void init(){
         if(config!=null)return;
         config=new Configuration(new File(Loader.instance().getConfigDir(),"manhunt-ai.cfg"));
@@ -52,22 +54,69 @@ final class SurvivorPopulation {
     void pauseRespawns(boolean value){init();respawnsPaused=value;config.get("population","respawnsPaused",false).set(value);config.save();}
     void configure(boolean value,int count){
         init();enabled=value;target=SurvivorPopulationPolicy.capacity(count);
+        if(!value){pendingReinforcements=0;reinforcementStatus="cancelled";}
         config.get("population","enabled",true).set(enabled);
         config.get("population","target",4).set(target);config.save();
         if(value){pauseRespawns(false);suppressed.clear();nextJoin=tick+SurvivorPopulationPolicy.joinDelay(random);failures=0;}
     }
     private static String canonical(String n){return (n.regionMatches(true,0,"AI_",0,3)?n:"AI_"+n).toLowerCase(Locale.ROOT);}
-    void reinforce(){init();pauseRespawns(false);enabled=true;if(target==0)target=4;reinforcement=true;failures=0;nextJoin=tick+20;suppressed.clear();config.get("population","enabled",true).set(true);config.get("population","target",4).set(target);config.save();}
+    boolean reinforce(int active){
+        init();
+        int updated=SurvivorPopulationPolicy.queueReinforcement(active,pendingReinforcements);
+        if(updated==pendingReinforcements)return false;
+        if(pendingReinforcements==0){nextReinforcement=tick+20;failures=0;}
+        pendingReinforcements=updated;reinforcementStatus="queued";return true;
+    }
+    int pendingReinforcements(){return pendingReinforcements;}
+    private String freshName(MinecraftServer server,WorldServer world,SurvivorService service){
+        SurvivorRoster roster=SurvivorRoster.get(world);
+        for(int i=0;i<65536;i++){
+            String name=SurvivorPopulationPolicy.reinforcementName(i),k=canonical(name);
+            if(roster.recruited(k)||roster.died(k)||roster.contains(k)||roster.retired(k)||suppressed.contains(k)
+                ||service.activeName(name)||server.getPlayerList().getPlayerByUsername(name)!=null
+                ||server.getPlayerList().getPlayerByUsername("AI_"+name)!=null)continue;
+            return name;
+        }
+        return null;
+    }
+    private void tickReinforcement(MinecraftServer server,WorldServer world,SurvivorService service,boolean stressed){
+        if(tick<nextReinforcement)return;
+        if(stressed||world==null||service.activeCount()>=6){
+            reinforcementStatus=stressed?"waiting for server load":world==null?"waiting for overworld":"waiting for free slot";
+            nextReinforcement=tick+100;return;
+        }
+        try{
+            for(WorldServer loaded:server.worlds)if(loaded!=null)SurvivorRoster.get(loaded);
+            String name=freshName(server,world,service);
+            if(name==null){reinforcementStatus="no unused name";nextReinforcement=tick+6000;return;}
+            BlockPos site=pickSite(world,service,true);
+            if(site!=null&&service.autoSpawn(server,world,name,site,siegeKit)){
+                if(camp==null)camp=site;
+                pendingReinforcements=SurvivorPopulationPolicy.completeReinforcement(pendingReinforcements);
+                reinforcementStatus="joined "+name;status=reinforcementStatus;failures=0;
+                nextReinforcement=tick+200;
+                nextJoin=Math.max(nextJoin,tick+1200);
+                AutomataMod.LOGGER.info("Manhunt AI reinforcement joined: {}; remaining requests: {}",name,pendingReinforcements);
+                return;
+            }
+            reinforcementStatus="waiting for safe loaded site";
+        }catch(Exception|LinkageError ex){
+            reinforcementStatus="retry: "+ex.getClass().getSimpleName();
+            if(failures==0)AutomataMod.LOGGER.warn("Manhunt AI reinforcement failed",ex);
+        }
+        nextReinforcement=tick+SurvivorPopulationPolicy.retryDelay(++failures);
+    }
     void suppress(String name){suppressed.add(canonical(name));}
     void lost(String name,boolean death){
         String k=canonical(name);
         if(death){cooldown.remove(k);}
         else cooldown.put(k,tick+6000);
     }
-    void reset(){config=null;tick=0;nextRespawn=0;respawnCursor=0;nextJoin=SurvivorPopulationPolicy.joinDelay(random);failures=0;camp=null;reinforcement=false;sample=0;candidateCursor=0;suppressed.clear();cooldown.clear();deaths.clear();}
+    void reset(){config=null;tick=0;nextRespawn=0;respawnCursor=0;nextJoin=SurvivorPopulationPolicy.joinDelay(random);failures=0;camp=null;pendingReinforcements=0;nextReinforcement=0;reinforcementStatus="idle";sample=0;candidateCursor=0;suppressed.clear();cooldown.clear();deaths.clear();}
     void tick(MinecraftServer server,SurvivorService service,boolean stressed){
         tick+=20;init();
         WorldServer ow=server.getWorld(0);
+        if(pendingReinforcements>0){tickReinforcement(server,ow,service,stressed);return;}
         if(ow!=null&&autoRespawn&&!respawnsPaused&&tick>=nextRespawn&&service.activeCount()<6){
             nextRespawn=tick+20;
             if(respawn(server,ow,service,stressed))return;
@@ -98,7 +147,7 @@ final class SurvivorPopulation {
                 if(service.parkedElsewhere(server,k)){status="parked "+full+" in another dimension";continue;}
                 var death=roster.death(k);
                 if(death.getBoolean("pending")){status="respawn pending for "+full;continue;}
-                BlockPos site=pickSite(world,service);
+                BlockPos site=pickSite(world,service,false);
                 if(site==null){status="no safe loaded site for "+full;break;}
                 if(service.autoSpawn(server,world,full,site,siegeKit)){if(camp==null)camp=site;success();return;}status="spawn denied for "+full;
             }catch(Exception | LinkageError ex){
@@ -144,8 +193,8 @@ final class SurvivorPopulation {
         nextJoin=tick+6000;
         status="director error";if(++failures==1)AutomataMod.LOGGER.warn("Manhunt AI population director temporarily paused",ex);
     }
-    private void success(){failures=0;status="joined";nextJoin=tick+(reinforcement?200+random.nextInt(401):1200+random.nextInt(1201));}
-    private BlockPos pickSite(WorldServer world,SurvivorService service){
+    private void success(){failures=0;status="joined";nextJoin=tick+1200+random.nextInt(1201);}
+    private BlockPos pickSite(WorldServer world,SurvivorService service,boolean reinforcement){
         BlockPos origin=camp!=null?camp:service.overworldCamp(world);
         if(origin!=null)camp=origin;
         if(origin==null||reinforcement){BlockPos bro=service.broAnchor(world);if(bro!=null)origin=bro;}

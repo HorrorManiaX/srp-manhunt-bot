@@ -496,7 +496,8 @@ public final class SurvivorService extends CommandBase {
             sender.sendMessage(new TextComponentString("MANHUNT_AI_ROSTER "+result.toString()));return;
         }
         if(args.length==1&&args[0].equals("reinforce")){
-            population.reinforce();sender.sendMessage(new TextComponentString("AI reinforcement search scheduled for next second, prioritizing loaded safe areas near human BRO. No forced spawn."));return;
+            if(!population.reinforce(activeCount()))throw new CommandException("AI capacity full (active + queued reinforcements, maximum 6)");
+            sender.sendMessage(new TextComponentString("One NEW AI reinforcement queued; pending="+population.pendingReinforcements()+". Safe loaded site required; no retired AI will return."));return;
         }
         if(args.length==2&&args[0].equals("diagnose")){
             SurvivorPlayer bot=bots.get(key(args[1]));
@@ -744,6 +745,7 @@ public final class SurvivorService extends CommandBase {
             sender.sendMessage(new TextComponentString("AI survivors: " + bots.size() + "/" + MAX
                 + " | population="+population.enabled()+"/"+population.target()+" | AI avg " + String.format(java.util.Locale.ROOT,"%.2f",meanAiMs) + " ms | tick interval " + String.format(java.util.Locale.ROOT,"%.1f",meanTickMs) + " ms | degraded=" + stressed));
             if(server.getWorld(0)!=null)sender.sendMessage(new TextComponentString("Permanently retired AI: "+SurvivorRoster.get(server.getWorld(0)).retiredNames()));
+            sender.sendMessage(new TextComponentString("Population: "+population.status()));
             sender.sendMessage(new TextComponentString("Ollama setup: "+SurvivorOllamaRuntime.status()));
             sender.sendMessage(new TextComponentString("Ollama dialogue: "+dialogue.status()+" | strategy: "+SurvivorNeuralPlanner.connectionStatus()));
             for (SurvivorPlayer bot : bots.values()) sender.sendMessage(new TextComponentString(bot.getName() + " " + bot.activity() + " HP=" + bot.getHealth()+" "+bot.infrastructureStatus()));
