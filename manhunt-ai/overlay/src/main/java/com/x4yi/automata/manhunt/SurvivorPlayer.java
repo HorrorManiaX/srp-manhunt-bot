@@ -1148,7 +1148,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         }
         if(orders.observing()&&target!=null&&orders.watched(target)&&action!=SurvivorBrain.Action.EVADE)action=SurvivorBrain.Action.RETREAT;
         if(orders.observing()&&action==SurvivorBrain.Action.MELEE)action=SurvivorBrain.Action.RETREAT;
-        if(action==SurvivorBrain.Action.RANGED&&gunSlot<0&&target!=null&&getDistanceSq(target)<9)action=findMelee()>=0&&target.getHealth()<=getMaxHealth()*2?SurvivorBrain.Action.MELEE:SurvivorBrain.Action.RETREAT;
+        if(action==SurvivorBrain.Action.RANGED&&gunSlot<0&&target!=null&&getDistanceSq(target)<9)action=!orders.observing()&&findMelee()>=0&&target.getHealth()<=getMaxHealth()*2?SurvivorBrain.Action.MELEE:SurvivorBrain.Action.RETREAT;
         if(target==null&&age<vagrantEvadeUntil&&vagrantDanger!=null&&getDistanceSqToCenter(vagrantDanger)<(orders.observing()?40*40:100*100)&&action!=SurvivorBrain.Action.EVADE)action=SurvivorBrain.Action.RETREAT;
         if(age<srpRetreatUntil&&srpDanger!=null&&getDistanceSqToCenter(srpDanger)<64*64&&action!=SurvivorBrain.Action.EVADE)action=SurvivorBrain.Action.RETREAT;
         boolean retreat=action==SurvivorBrain.Action.RETREAT || action==SurvivorBrain.Action.EVADE;
@@ -1166,7 +1166,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
             if(!urgentFood||foodRecovery.destination()==null){
                 if(age%10==0)rescueGoal=revival.rescueDestination();
                 support=rescueGoal;if(support==null)support=helpDestination();if(support==null)support=humanHelpDestination();
-                if(support==null&&!SurvivorKupolBase.active(this))seasonGoal=SurvivorFinalBattle.rendezvous(this);
+                if(support==null&&!SurvivorKupolBase.active(this)&&!orders.observing())seasonGoal=SurvivorFinalBattle.rendezvous(this);
             }
         }
         boolean foodReady=urgentFood&&foodRecovery.destination()!=null;
