@@ -429,8 +429,9 @@ final class SurvivorWork {
         if(!schematicNeed.isEmpty()&&acquire(schematicNeed))return;
         if(SurvivorKupolBase.active(bot)&&SurvivorKupolBase.center(bot)!=null){
             ItemStack turretNeed=bot.projectTurretNeed();
-            if(!turretNeed.isEmpty()&&acquire(turretNeed))return;
-            if(!stock().bench()&&stock().planks()>=4)ensureBench();
+            if(!turretNeed.isEmpty()&&exactCount(turretNeed)<turretNeed.getCount()&&acquire(turretNeed))return;
+            if(bot.projectTurretSite()!=null&&!SurvivorCrafting.nearbyBench(bot)&&(stock().bench()||stock().planks()>=4)){ensureBench();return;}
+            if(!stock().bench()&&stock().planks()>=4){ensureBench();return;}
             // Fall through only for essential tool recovery. Do not start unrelated industry/expeditions.
             if(stock().stonePickaxe()&&stock().bench()&&stock().sword()){destination=null;return;}
         }

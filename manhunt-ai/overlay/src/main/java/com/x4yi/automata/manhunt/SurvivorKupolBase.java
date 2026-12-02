@@ -36,7 +36,7 @@ final class SurvivorKupolBase {
     static boolean matches(String raw){
         String s=SurvivorChatPolicy.normalize(raw);
         return s.contains("обсидиан")&&(s.contains("баз")||s.contains("убежищ")||s.contains("крепост"))
-            &&s.matches(".*(?:сдела|постро|строй|строить|сооруд|возвед|укреп).*")
+            &&s.matches(".*(?:сделай|сделайте|построй|постройте|строй|стройте|сооруди|соорудите|возведи|возведите|укрепи|укрепите|нужно построить|надо построить|поручаю построить|приказываю построить).*")
             &&!s.matches(".*(?:не надо|не нужно|не строй|не строи|не делай|не сдела|не постро).*")&&!SurvivorFastChat.hiveLure(raw);
     }
     private static int flags(String raw){String s=SurvivorChatPolicy.normalize(raw);return (s.matches(".*(?:clans|клан|приват).*")?1:0)|(s.contains("лав")?2:0)|(s.matches(".*(?:турел|omt).*")?4:0);}
@@ -270,15 +270,21 @@ final class SurvivorKupolBase {
             List<BlockPos> sites=turretSites(p);int built=0;
             for(BlockPos q:sites)if(turretPlaced(w,q))built++;
             Set<BlockPos> assigned=new HashSet<>();
-            // Retain already owned, unfinished emplacements across deaths and changes in team size.
+            Map<SurvivorPlayer,BlockPos> assignments=new LinkedHashMap<>();
+            // Preserve a worker's current unfinished emplacement and avoid stealing a
+            // teammate's reserved position when another turret finishes.
             for(var b:ready){
+                BlockPos q=b.projectTurretSite();
+                if(q!=null&&sites.contains(q)&&!b.projectTurretReady(q)&&(b.projectTurretOwns(q)||w.isBlockLoaded(q)&&w.isAirBlock(q))&&assigned.add(q))assignments.put(b,q);
+            }
+            for(var b:ready)if(!assignments.containsKey(b)){
                 BlockPos q=null;
                 for(BlockPos site:sites)if(!assigned.contains(site)&&b.projectTurretOwns(site)&&!b.projectTurretReady(site)){q=site;break;}
                 if(q==null)for(BlockPos site:sites)if(!assigned.contains(site)&&!turretPlaced(w,site)&&w.isBlockLoaded(site)&&w.isAirBlock(site)){q=site;break;}
                 if(q==null)for(BlockPos site:sites)if(!assigned.contains(site)&&b.projectTurretOwns(site)){q=site;break;}
-                if(q!=null){assigned.add(q);if(b.calmForSupply())b.projectTurret(q);}
-                result(b,"турели "+built+"/4; "+b.projectTurretStatus());
+                if(q!=null){assigned.add(q);assignments.put(b,q);}
             }
+            for(var e:assignments.entrySet())if(e.getKey().calmForSupply())e.getKey().projectTurret(e.getValue());
             int operational=0;
             for(BlockPos q:sites)for(var b:ready)if(b.projectTurretReady(q)){operational++;break;}
             if(built<sites.size()||operational<sites.size()){

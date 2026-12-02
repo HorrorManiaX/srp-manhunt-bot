@@ -24,7 +24,19 @@ final class SurvivorTurret {
     SurvivorTurret(SurvivorPlayer bot){this.bot=bot;recipes=new SurvivorTechnology(bot);}
     String status(){return status;}
     BlockPos destination(){return approach;}
-    ItemStack missingResource(){return projectSite==null?ItemStack.EMPTY:recipes.missingResource();}
+    BlockPos projectSite(){return projectSite;}
+    ItemStack missingResource(){
+        if(projectSite==null)return ItemStack.EMPTY;
+        ItemStack recipe=recipes.missingResource();if(!recipe.isEmpty())return recipe;
+        if(!bot.world.isBlockLoaded(projectSite.up())||!HEAD.equals(bot.world.getBlockState(projectSite.up()).getBlock().getRegistryName()))return ItemStack.EMPTY;
+        int coal=0,stone=0;
+        for(int i=0;i<36;i++){ItemStack s=bot.inventory.getStackInSlot(i);if(s.isEmpty())continue;
+            if(s.getItem()==net.minecraft.init.Items.COAL)coal+=s.getCount();
+            if(s.getItem()==net.minecraft.item.Item.getItemFromBlock(net.minecraft.init.Blocks.COBBLESTONE))stone+=s.getCount();}
+        if(coal<8)return new ItemStack(net.minecraft.init.Items.COAL,8);
+        if(stone<40)return new ItemStack(net.minecraft.item.Item.getItemFromBlock(net.minecraft.init.Blocks.COBBLESTONE),40);
+        return ItemStack.EMPTY;
+    }
     private TileEntity ownAt(BlockPos p){
         if(!bot.world.isBlockLoaded(p)||!BASE.equals(bot.world.getBlockState(p).getBlock().getRegistryName()))return null;
         TileEntity tile=bot.world.getTileEntity(p);
@@ -33,6 +45,9 @@ final class SurvivorTurret {
         try{
             Object owner=tile.getClass().getMethod("getOwner").invoke(tile);
             java.util.UUID uuid=owner instanceof com.mojang.authlib.GameProfile profile?profile.getId():owner instanceof java.util.UUID u?u:null;
+            // OMLib 4.x / 1.12 exposes omtteam.omlib.util.player.Player#getUuid.
+            if(uuid==null&&owner!=null&&"omtteam.omlib.util.player.Player".equals(owner.getClass().getName()))
+                uuid=(java.util.UUID)owner.getClass().getMethod("getUuid").invoke(owner);
             return bot.getUniqueID().equals(uuid)?tile:null;
         }catch(ReflectiveOperationException|RuntimeException|LinkageError ignored){return null;}
     }
@@ -56,13 +71,18 @@ final class SurvivorTurret {
             projectSite=p.toImmutable();next=0;approach=null;
             if(base!=null&&!base.equals(p)){base=null;owned=null;generator=null;generatorTile=null;}
         }
+        if(base==null){TileEntity tile=ownAt(p);if(tile!=null){base=p.toImmutable();owned=tile;}}
+        // Crafting materials may be obtained away from the mount. Do not constantly pull
+        // a worker off its route to a workbench or resource.
+        boolean needBase=base==null&&!has(BASE,0);
+        boolean needHead=base!=null&&bot.world.isBlockLoaded(p.up())&&bot.world.isAirBlock(p.up())&&!has(HEAD,-1);
+        if(needBase||needHead){approach=null;if(age>=next){next=age+80;status=needBase?"crafting assigned tier 1 base":"crafting assigned tier 1 head";recipes.produceOnce(needBase?BASE:HEAD,needBase?0:-1);}return;}
         if(bot.getDistanceSqToCenter(p)>25){
             approach=null;double best=Double.MAX_VALUE;
             for(EnumFacing f:EnumFacing.HORIZONTALS){BlockPos q=p.offset(f,2);if(SurvivorTerrain.stand(bot.world,q)&&bot.getDistanceSqToCenter(q)<best){best=bot.getDistanceSqToCenter(q);approach=q;}}
             status="approaching assigned turret site";return;
         }
         approach=null;
-        if(base==null){TileEntity tile=ownAt(p);if(tile!=null){base=p.toImmutable();owned=tile;}}
         plan(age);
     }
     private void approachBase(){
@@ -88,6 +108,14 @@ final class SurvivorTurret {
     private boolean serviceGenerator() throws ReflectiveOperationException {
         if(generatorTile!=null&&(generatorTile.isInvalid()||!bot.world.isBlockLoaded(generator)||bot.world.getTileEntity(generator)!=generatorTile)){
             generatorTile=null;generator=null;
+        }
+        if(generatorTile==null&&projectSite!=null){
+            for(EnumFacing f:EnumFacing.HORIZONTALS){
+                BlockPos p=base.offset(f);
+                if(!bot.world.isBlockLoaded(p)||!GENERATOR.equals(bot.world.getBlockState(p).getBlock().getRegistryName())||!SurvivorPermissions.interact(bot,p))continue;
+                TileEntity t=bot.world.getTileEntity(p);
+                if(t!=null&&!t.isInvalid()&&t.getClass().getName().equals("omtteam.openmodularturrets.tileentity.misc.GeneratorTileEntity")){generator=p;generatorTile=t;break;}
+            }
         }
         if(generatorTile==null){
             if(!has(GENERATOR,-1))return recipes.produceOnce(GENERATOR,-1);

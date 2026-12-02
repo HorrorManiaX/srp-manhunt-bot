@@ -279,6 +279,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         lavaTrap.cancel();autoTurret.cancelProject();clearCollect();clearTechGoal();cancelPlanning();
     }
     boolean projectLavaBusy(){return lavaTrap.destination()!=null;}
+    BlockPos projectTurretSite(){return autoTurret.projectSite();}
     boolean projectTurretOwns(BlockPos p){return autoTurret.owns(p);}
     boolean projectTurretReady(BlockPos p){return autoTurret.operational(p);}
     void projectTurret(BlockPos p){autoTurret.planAt(age,p);}
