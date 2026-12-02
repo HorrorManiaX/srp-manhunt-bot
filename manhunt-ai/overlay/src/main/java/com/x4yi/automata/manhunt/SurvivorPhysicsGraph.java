@@ -57,6 +57,8 @@ final class SurvivorPhysicsGraph implements Graph {
             public int fluidLevel(int xx,int yy,int zz){return xx==x&&yy==y&&zz==z?-1:s instanceof SurvivorTickPhysics.Ground g?g.fluidLevel(xx,yy,zz):-1;}
         };
     }
+    @Override public boolean allowsDetour(){return true;}
+    @Override public double detourPenalty(Cell cell){return penalties==null?0:Math.max(0,penalties.get(PackedPos.pack(cell.x(),cell.y(),cell.z())));}
     @Override public List<Edge> edges(Cell p){
         List<Edge> out=new ArrayList<>(16);
         Pose hint=normal(p);if(hint==null)hint=center(p);

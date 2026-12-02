@@ -30,7 +30,11 @@ public final class SurvivorRouteSearch {
     public record Cell(int x,int y,int z){}
     public record Edge(Cell to,byte action,double cost,double feetY){public Edge(Cell to,byte action,double cost){this(to,action,cost,to.y());}}
     public record Route(List<Edge> steps,boolean complete,int expanded){}
-    public interface Graph { List<Edge> edges(Cell from); }
+    public interface Graph {
+        List<Edge> edges(Cell from);
+        default boolean allowsDetour(){return false;}
+        default double detourPenalty(Cell cell){return 0;}
+    }
     private record State(Cell cell,int used){}
     private record Node(Cell cell,Node parent,Edge edge,double cost,double priority,int used){}
     private static final double[] COEFFICIENTS={1.5,2,2.5,3,4,5,10};
@@ -58,7 +62,7 @@ public final class SurvivorRouteSearch {
         Node[] partial=new Node[COEFFICIENTS.length];double[] partialScores=new double[partial.length];
         Arrays.fill(partial,root);Arrays.fill(partialScores,initial);
         open.add(root);bestCost.put(new State(start,0),0d);
-        int expanded=0;
+        int expanded=0;Node detour=null;double detourScore=Double.POSITIVE_INFINITY;
         while(!open.isEmpty()&&expanded<limit){
             if(cancelled.getAsBoolean())return new Route(List.of(),false,expanded);
             if(expanded>0&&System.nanoTime()-began>=nanos)break;
@@ -68,6 +72,13 @@ public final class SurvivorRouteSearch {
             if(goal.isInGoal(current.cell))return route(current,true,expanded);
             double h=goal.heuristic(current.cell);
             if(h<goal.heuristic(closest.cell))closest=current;
+            // A stairwell entrance can initially lead AWAY from the destination. Only
+            // use bounded detours when a budget-limited search has no closer frontier.
+            if(graph.allowsDetour()&&current.parent!=null&&current.cost>=2&&h<=initial+8&&current.edge.action==0){
+                double moved=Math.abs(current.cell.x-start.x)+Math.abs(current.cell.y-start.y)+Math.abs(current.cell.z-start.z);
+                double score=h+current.cost*.18-Math.min(8,moved)*.8+graph.detourPenalty(current.cell);
+                if(moved>=2&&score<detourScore){detourScore=score;detour=current;}
+            }
             for(int i=0;i<partial.length;i++){
                 double score=h+current.cost/COEFFICIENTS[i];
                 if(score<partialScores[i]){partialScores[i]=score;partial[i]=current;}
@@ -86,7 +97,9 @@ public final class SurvivorRouteSearch {
         if(cancelled.getAsBoolean())return new Route(List.of(),false,expanded);
         // As in Baritone, try several cost/heuristic coefficients for useful partial routes.
         for(int i=partial.length-1;i>=0;i--)if(partial[i]!=root&&goal.heuristic(partial[i].cell)<initial-1)return route(partial[i],false,expanded);
-        return closest!=root&&goal.heuristic(closest.cell)<initial-1?route(closest,false,expanded):new Route(List.of(),false,expanded);
+        if(closest!=root&&goal.heuristic(closest.cell)<initial-1)return route(closest,false,expanded);
+        if(detour!=null&&!open.isEmpty())return route(detour,false,expanded);
+        return new Route(List.of(),false,expanded);
     }
     private static Route route(Node end,boolean complete,int expanded){
         ArrayList<Edge> edges=new ArrayList<>();

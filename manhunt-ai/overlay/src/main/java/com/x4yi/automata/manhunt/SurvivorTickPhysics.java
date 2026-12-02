@@ -177,6 +177,8 @@ public final class SurvivorTickPhysics {
     }
     public static boolean reachesFrom(Space space,State initial,Pose target,boolean jump,boolean sprint,boolean drop,boolean immediate){
         Pose start=initial.feet();
+        Profile profile=space instanceof Ground g?g.profile():Profile.VANILLA;
+        double delta=target.y()-start.y();if(delta>1.26+Math.min(3,Math.max(0,profile.jumpBoost()))*.6||delta< -2.25)return false;
         for(int delay=0;delay<=(jump&&!immediate?3:0);delay++){
             State state=initial;
             boolean launched=false,air=false;

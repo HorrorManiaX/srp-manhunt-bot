@@ -143,7 +143,7 @@ public final class SurvivorPhysicsSnapshot implements INavigationWorldView, Surv
             int xx=i==0?x:nx,yy=(i==0?y:ny)+h-1,zz=i==0?z:nz;
             Geometry g=geometry(xx,yy,zz);if(g.opened==null)continue;
             // Do not open the trapdoor that is currently serving as the floor.
-            if(yy<Math.min(y,ny)&&i==0)continue;
+            if(y==ny&&yy<y||yy<Math.min(y,ny)&&i==0)continue;
             if(!g.iron||reachableButton(xx,yy,zz,from)){if(opened==null)opened=new HashSet<>();opened.add(PackedPos.pack(xx,yy,zz));}
         }
         if(opened==null)return this;

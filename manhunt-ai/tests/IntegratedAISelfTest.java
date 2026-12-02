@@ -27,6 +27,15 @@ public final class IntegratedAISelfTest {
         check(route.steps().stream().noneMatch(e->e.to().x()==2&&Math.abs(e.to().z())<2),"crossed wall");
         check(find(IntegratedAISelfTest::moves,start,goal,512,2_000_000_000L,()->true).steps().isEmpty(),"cancel ignored");
         check(!find(IntegratedAISelfTest::moves,start,goal,2,2_000_000_000L,()->false).complete(),"node bound ignored");
+        Graph retreatCorridor=new Graph(){
+            public boolean allowsDetour(){return true;}
+            public List<Edge> edges(Cell c){
+                return c.x()>-8?List.of(new Edge(new Cell(c.x()-1,c.y(),c.z()),(byte)0,1)):List.of();
+            }
+        };
+        Route detour=find(retreatCorridor,start,goal,4,2_000_000_000L,()->false);
+        check(!detour.complete()&&detour.steps().size()>=2&&detour.steps().get(0).to().x()==-1,"bounded detour away from goal");
+        check(find(retreatCorridor,start,goal,512,2_000_000_000L,()->false).steps().isEmpty(),"exhausted dead end must not wander");
         SurvivorTaskChain tasks=new SurvivorTaskChain();
         Role role=Role.SUPPLIER;
         check(tasks.select(stock(0,0,0,0,false,false,false),role)==Task.WOOD,"empty inventory must gather wood");

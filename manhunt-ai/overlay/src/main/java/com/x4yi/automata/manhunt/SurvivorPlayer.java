@@ -1215,7 +1215,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
                     if(taskArbiter.current()==SurvivorTaskArbiter.Chain.RESOURCE&&work.adoptNavigationGoal(goal,getPosition())){jobGoal=getPosition();plannedGoal=jobGoal;submittedGoal=jobGoal;path=PathResult.EMPTY;step=0;navigation="valid mining stance";}
                     submittedSearchGoal=null;
                 }else pending = PathfindingExecutor.submitServerGoal(world, getPosition(), goal, 1,
-                        new PathfindingSettings(!retreat&&!stressed&&autonomousEnabled()&&hasMiningToolForExpedition(),getFoodStats().getFoodLevel()>8,!stressed&&constructionStock()>4,SurvivorSpatialPolicy.nodeBudget(stressed,searchDifficulty),2,Math.max(0,Math.min(8,constructionStock()-4)),SurvivorSpatialPolicy.timeBudget(stressed,searchDifficulty),true),cancelled,new it.unimi.dsi.fastutil.longs.Long2FloatOpenHashMap(routeFailures),submittedSearchGoal,new SurvivorContinuousPhysics.Pose(posX,posY,posZ),navigationPhysicsProfile());
+                        new PathfindingSettings(!retreat&&!stressed&&autonomousEnabled()&&hasMiningToolForExpedition(),getFoodStats().getFoodLevel()>8,!stressed&&constructionStock()>4,SurvivorSpatialPolicy.nodeBudget(stressed,searchDifficulty),2,Math.max(0,Math.min(8,constructionStock()-4)),SurvivorSpatialPolicy.timeBudget(stressed,searchDifficulty),true),cancelled,pathPenalties(goal),submittedSearchGoal,new SurvivorContinuousPhysics.Pose(posX,posY,posZ),navigationPhysicsProfile());
             }
         }
         moveForward = 0; moveStrafing = 0;
@@ -1537,9 +1537,16 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         if(!world.isBlockLoaded(here)||!world.isBlockLoaded(p))return false;
         var state=world.getBlockState(here);
         if(state.getBlock()!=net.minecraft.init.Blocks.LADDER)state=world.getBlockState(p);
-        if(state.getBlock()!=net.minecraft.init.Blocks.LADDER&&world.isBlockLoaded(here.down()))state=world.getBlockState(here.down());
-        if(state.getBlock()!=net.minecraft.init.Blocks.LADDER)return false;
-        var facing=state.getValue(net.minecraft.block.BlockLadder.FACING);
+        if(state.getBlock()!=net.minecraft.init.Blocks.LADDER&&!(state.getBlock() instanceof net.minecraft.block.BlockVine)&&world.isBlockLoaded(here.down()))state=world.getBlockState(here.down());
+        EnumFacing facing=null;
+        if(state.getBlock() instanceof net.minecraft.block.BlockLadder)facing=state.getValue(net.minecraft.block.BlockLadder.FACING);
+        else if(state.getBlock() instanceof net.minecraft.block.BlockVine){
+            for(var f:EnumFacing.HORIZONTALS){
+                for(var entry:state.getProperties().entrySet())if(entry.getKey().getName().equals(f.getName())&&Boolean.TRUE.equals(entry.getValue())){facing=f.getOpposite();break;}
+                if(facing!=null)break;
+            }
+        }
+        if(facing==null)return false;
         if(Math.abs(posX-(p.getX()+.5))>.8||Math.abs(posZ-(p.getZ()+.5))>.8)return false;
         if(p.getY()>posY+.1){
             lookAt(posX-facing.getXOffset(),posY+getEyeHeight(),posZ-facing.getZOffset());
@@ -1764,6 +1771,26 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         return new SurvivorTickPhysics.Profile(speed,jumpEffect==null?0:jumpEffect.getAmplifier()+1,
             levitate==null?0:levitate.getAmplifier()+1,net.minecraft.enchantment.EnchantmentHelper.getDepthStriderModifier(this));
     }
+    private final java.util.LinkedHashMap<BlockPos,Integer> partialVisits=new java.util.LinkedHashMap<>();
+    private BlockPos partialDestination;
+    private PathResult recordedPartial;
+    private it.unimi.dsi.fastutil.longs.Long2FloatOpenHashMap pathPenalties(BlockPos goal){
+        if(partialDestination==null||partialDestination.distanceSq(goal)>4){partialVisits.clear();partialDestination=goal.toImmutable();}
+        var out=new it.unimi.dsi.fastutil.longs.Long2FloatOpenHashMap(routeFailures);
+        for(var e:partialVisits.entrySet()){
+            BlockPos p=e.getKey();long key=PackedPos.pack(p.getX(),p.getY(),p.getZ());
+            out.put(key,Math.min(240,out.get(key)+e.getValue()*6f));
+        }
+        return out;
+    }
+    private void rememberPartial(){
+        if(path.isComplete()||path.isEmpty()||recordedPartial==path)return;
+        recordedPartial=path;
+        BlockPos at=getPosition().toImmutable();
+        partialVisits.merge(at,1,(a,b)->Math.min(5,a+b));
+        while(partialVisits.size()>24)partialVisits.remove(partialVisits.keySet().iterator().next());
+        SurvivorTrace.event(this,"partial_frontier","pos="+at+" visits="+partialVisits.get(at)+" goal="+plannedGoal);
+    }
     private long checkedJump=Long.MIN_VALUE;
     private int checkedJumpStep=-1;
     private boolean validateLiveJump(long packed,double x,double y,double z,boolean sprint){
@@ -1803,7 +1830,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
                 resetRouteDig();action=PathNodeAction.FALL;
             }
             if(action==PathNodeAction.SWIM){if(!swimRoute(p)){rejectRouteStep(packed,"swim step failed");}return;}
-            if(action==PathNodeAction.CLIMB){if(openRouteDoor(p)||openRouteDoor(p.up()))return;if(!climbRoute(p)){rejectRouteStep(packed,"ladder climb failed");}return;}
+            if(action==PathNodeAction.CLIMB){if(openRouteDoor(p)||openRouteDoor(p.up())||dy<-.3&&openRouteDoor(getPosition().down()))return;if(!climbRoute(p)){rejectRouteStep(packed,"ladder climb failed");}return;}
             if(action==PathNodeAction.BREAK_THROUGH||action==PathNodeAction.BRIDGE){
                 if(!world.isBlockLoaded(p)||dangerousHere()||distance>2.5||Math.abs(dy)>.7){rejectRouteStep(packed,"terrain changed or step blocked");return;}
                 if(action==PathNodeAction.BREAK_THROUGH){
@@ -1851,7 +1878,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
             }
             return;
         }
-        if(!path.isComplete()&&plannedGoal!=null)nextPlan=Math.min(nextPlan,age+5);
+        if(!path.isComplete()&&plannedGoal!=null){rememberPartial();nextPlan=Math.min(nextPlan,age+5);}
     }
 
     private void lookAt(double x, double y, double z) {
