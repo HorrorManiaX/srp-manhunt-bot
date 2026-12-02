@@ -12,7 +12,7 @@ public final class SurvivorContinuousPhysics {
     public interface Space { Box[] boxes(int x,int y,int z); }
     public static final Box[] EMPTY={};
     public static final Box[] FULL={new Box(0,0,0,1,1,1)};
-    public static final double HALF=.30001, HEIGHT=1.8, STEP=.60;
+    public static final double HALF=.30000001192092896, HEIGHT=1.8, STEP=.60;
     private static final double EPS=.00001;
     private SurvivorContinuousPhysics(){}
     private static int floor(double x){return (int)Math.floor(x);}

@@ -254,7 +254,7 @@ final class SurvivorWork {
         BlockPos best=null;double d=Double.MAX_VALUE;
         for(EnumFacing face:EnumFacing.HORIZONTALS)for(int radius=1;radius<=2;radius++)for(int dy=-3;dy<=1;dy++){
             BlockPos q=p.offset(face,radius).up(dy);
-            if(!standable(q))continue;
+            if(rejected(q)||!standable(q))continue;
             var hit=world().rayTraceBlocks(new Vec3d(q).add(.5,bot.getEyeHeight(),.5),new Vec3d(p).add(.5,.5,.5),false,false,false);
             if(hit!=null&&p.equals(hit.getBlockPos())&&bot.getDistanceSqToCenter(q)<d){best=q;d=bot.getDistanceSqToCenter(q);}
         }
@@ -380,9 +380,9 @@ final class SurvivorWork {
     }
     void plan(boolean stressed){
         age++;
-        if(!enabled||stressed)return;
+        if(!enabled||stressed&&age%10!=0)return;
         if(recoveryGoal!=null){
-            if(bot.getDistanceSqToCenter(recoveryGoal)<2.25){SurvivorTrace.event(bot,"recovery_complete","reached="+recoveryGoal);rememberArea(recoveryGoal,false);recoveryGoal=null;clear();routeRecoveryFailures=0;finishNeural(true);recoveryRetry=age+100;}
+            if(bot.getPosition().equals(recoveryGoal)){SurvivorTrace.event(bot,"recovery_complete","reached="+recoveryGoal);rememberArea(recoveryGoal,false);recoveryGoal=null;clear();routeRecoveryFailures=0;finishNeural(true);recoveryRetry=age+100;}
             else if(age>=recoveryDeadline){rememberArea(recoveryGoal,true);reject(recoveryGoal);recoveryGoal=null;clear();finishNeural(false);recoveryRetry=age+100;}
             else{destination=recoveryGoal;return;}
         }
