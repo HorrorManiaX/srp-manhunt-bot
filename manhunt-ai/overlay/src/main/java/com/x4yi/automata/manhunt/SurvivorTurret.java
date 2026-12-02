@@ -15,7 +15,7 @@ final class SurvivorTurret {
     private final SurvivorPlayer bot;
     private final SurvivorTechnology recipes;
     private static final ResourceLocation GENERATOR=new ResourceLocation("openmodularturrets:generator");
-    private BlockPos base,approach,generator;
+    private BlockPos base,approach,generator,projectSite;
     private TileEntity generatorTile;
     private TileEntity owned;
     private int next;
@@ -24,6 +24,31 @@ final class SurvivorTurret {
     SurvivorTurret(SurvivorPlayer bot){this.bot=bot;recipes=new SurvivorTechnology(bot);}
     String status(){return status;}
     BlockPos destination(){return approach;}
+    ItemStack missingResource(){return projectSite==null?ItemStack.EMPTY:recipes.missingResource();}
+    void cancelProject(){projectSite=null;approach=null;}
+    private boolean build(BlockPos p,ResourceLocation id){return projectSite==null?bot.requestBuild(p,id):bot.requestProjectBuild(p,id);}
+    void planAt(int age,BlockPos p){
+        if(!p.equals(projectSite)){
+            projectSite=p.toImmutable();next=0;approach=null;
+            if(base!=null&&!base.equals(p)){base=null;owned=null;generator=null;generatorTile=null;}
+        }
+        if(bot.getDistanceSqToCenter(p)>25){
+            approach=null;double best=Double.MAX_VALUE;
+            for(EnumFacing f:EnumFacing.HORIZONTALS){BlockPos q=p.offset(f,2);if(SurvivorTerrain.stand(bot.world,q)&&bot.getDistanceSqToCenter(q)<best){best=bot.getDistanceSqToCenter(q);approach=q;}}
+            status="approaching assigned turret site";return;
+        }
+        approach=null;
+        if(base==null&&bot.world.isBlockLoaded(p)&&BASE.equals(bot.world.getBlockState(p).getBlock().getRegistryName())){
+            // On restore, adopt only a base whose actual ownership is this AI.
+            TileEntity tile=bot.world.getTileEntity(p);
+            if(tile!=null)try{
+                Object owner=tile.getClass().getMethod("getOwner").invoke(tile);
+                java.util.UUID uuid=owner instanceof com.mojang.authlib.GameProfile profile?profile.getId():owner instanceof java.util.UUID u?u:null;
+                if(bot.getUniqueID().equals(uuid)){base=p.toImmutable();owned=tile;}
+            }catch(ReflectiveOperationException|RuntimeException|LinkageError ignored){}
+        }
+        plan(age);
+    }
     private void approachBase(){
         approach=null;double best=Double.MAX_VALUE;
         for(EnumFacing f:EnumFacing.HORIZONTALS){BlockPos p=base.offset(f);if(SurvivorTerrain.stand(bot.world,p)&&bot.getDistanceSqToCenter(p)<best){approach=p;best=bot.getDistanceSqToCenter(p);}}
@@ -52,7 +77,7 @@ final class SurvivorTurret {
             if(!has(GENERATOR,-1))return recipes.produceOnce(GENERATOR,-1);
             for(EnumFacing f:EnumFacing.HORIZONTALS){
                 BlockPos p=base.offset(f);
-                if(bot.world.isBlockLoaded(p)&&bot.world.isBlockLoaded(p.down())&&bot.world.isAirBlock(p)&&bot.world.getBlockState(p.down()).isFullCube()&&bot.requestBuild(p,GENERATOR))return true;
+                if(bot.world.isBlockLoaded(p)&&bot.world.isBlockLoaded(p.down())&&bot.world.isAirBlock(p)&&bot.world.getBlockState(p.down()).isFullCube()&&build(p,GENERATOR))return true;
             }
             return false;
         }
@@ -112,6 +137,11 @@ final class SurvivorTurret {
             if(base!=null&&bot.world.isBlockLoaded(base)&&bot.world.getTileEntity(base)!=owned){base=null;owned=null;}
             if(base!=null)return false;
             if(!has(BASE,0)){status="crafting tier 1 base";return recipes.produceOnce(BASE,0);}
+            if(projectSite!=null){
+                BlockPos p=projectSite;
+                if(bot.world.isBlockLoaded(p)&&bot.world.isBlockLoaded(p.up())&&bot.world.isBlockLoaded(p.down())&&bot.world.isAirBlock(p)&&bot.world.isAirBlock(p.up())&&bot.world.getBlockState(p.down()).isFullCube()&&build(p,BASE))return true;
+                status="assigned mount unavailable or protected";return false;
+            }
             for(EnumFacing f:EnumFacing.HORIZONTALS){
                 BlockPos p=bot.homePosition().offset(f,4);
                 if(bot.world.isBlockLoaded(p)&&bot.world.isBlockLoaded(p.up())&&bot.world.isBlockLoaded(p.down())&&bot.world.isAirBlock(p)&&bot.world.isAirBlock(p.up())&&bot.world.getBlockState(p.down()).isFullCube()&&bot.requestBuild(p,BASE))return true;
@@ -122,7 +152,7 @@ final class SurvivorTurret {
         if(!bot.world.isBlockLoaded(head))return false;
         if(bot.world.isAirBlock(head)){
             if(!has(HEAD,-1)){status="crafting tier 1 head";return recipes.produceOnce(HEAD,-1);}
-            return bot.requestBuild(head,HEAD);
+            return build(head,HEAD);
         }
         if(!HEAD.equals(bot.world.getBlockState(head).getBlock().getRegistryName())){status="mount occupied";return false;}
         if(bot.getDistanceSqToCenter(base)>16){approachBase();return false;}

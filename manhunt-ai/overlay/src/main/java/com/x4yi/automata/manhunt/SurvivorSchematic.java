@@ -31,6 +31,7 @@ final class SurvivorSchematic {
     SurvivorSchematic(SurvivorPlayer bot){this.bot=bot;}
     String status(){return status;}
     boolean active(){return origin!=null&&!paused;}
+    BlockPos projectCell(){return active()&&cells.size()==1?origin:null;}
     void pause(boolean value){paused=value;}
     void clear(){origin=null;cells=List.of();file="";status="idle";need=ItemStack.EMPTY;}
     ItemStack need(){return active()?need.copy():ItemStack.EMPTY;}

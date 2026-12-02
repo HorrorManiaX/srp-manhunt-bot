@@ -156,6 +156,7 @@ public final class SurvivorService extends CommandBase {
         if(order.kind()==SurvivorAdminPolicy.Kind.REPORT){return bot.factualQuestion("прогресс");}
         if(!SurvivorAdminPolicy.canReplace(level,old.result().startsWith("выполнено")?0:old.priority()))return "Сейчас выполняю задачу администратора с более высоким приоритетом.";
         if(order.kind()==SurvivorAdminPolicy.Kind.CLEAR){
+            if(SurvivorKupolBase.KIND.equals(old.kind()))bot.resetKupolTasks();
             memory.clearMission(bot.getUniqueID());bot.clearCollect();bot.clearTechGoal();bot.cancelPlanning();
             return "Поручение снял. Продолжаю выживать.";
         }
@@ -165,6 +166,7 @@ public final class SurvivorService extends CommandBase {
             if(item==null||item==net.minecraft.init.Items.AIR)return "Не нашёл такой предмет в сборке: "+order.item();
         }
         String request=msg.substring(0,Math.min(500,msg.length()));
+        if(SurvivorKupolBase.KIND.equals(old.kind()))bot.resetKupolTasks();
         memory.mission(bot.getUniqueID(),new SurvivorMemory.Mission(order.kind().name(),order.item(),order.count(),level,name,request,"принято; ожидаю безопасной возможности"));
         bot.clearCollect();bot.clearTechGoal();bot.autonomous(true);bot.industry(true);bot.cancelPlanning();
         return switch(order.kind()){
@@ -243,6 +245,16 @@ public final class SurvivorService extends CommandBase {
     private boolean handleKupol(MinecraftServer server,UUID sender,String msg,boolean trustedReport,int level,String commander,EntityPlayerMP player){
         String payload=kupolPayload(msg);
         if(payload==null)return false;
+        if(SurvivorKupolBase.matches(payload)){
+            if(!SurvivorAdminPolicy.authorized(level)){
+                for(var b:bots.values())if(b.isEntityAlive())kupolReply(server,b,SurvivorChatPolicy.radioHeader(b.getName(),commander,false,0)+" Приказы принимаю только от командования.");
+            }else{
+                for(var e:SurvivorKupolBase.assign(bots.values(),level,commander,payload).entrySet()){
+                    var b=e.getKey();kupolReply(server,b,SurvivorChatPolicy.radioHeader(b.getName(),commander,true,b.getRNG().nextInt(4))+" "+e.getValue());
+                }
+            }
+            return true;
+        }
         String singular=kupolSingular(payload);
         String[] command=kupolCommand(payload);
         var move=java.util.regex.Pattern.compile("(?iu)^(?:всем\\s+)?(?:идите|идти|двигайтесь|выдвигайтесь|соберитесь|перейдите)\\s+(?:(?:на|к)\\s+)?(?:координат(?:ы|ам)\\s+)?(-?\\d+)\\s*[,; ]+\\s*(-?\\d+)\\s*[,; ]+\\s*(-?\\d+)[.!]?$").matcher(payload);
@@ -1487,6 +1499,7 @@ public final class SurvivorService extends CommandBase {
             if(meanAiMs>4 || meanTickMs>65) stressed=true;
             else if(meanAiMs<2 && meanTickMs<55) stressed=false;
         }
+        if(ticks%40==0&&!stressed)SurvivorKupolBase.tick(bots.values());
         for (SurvivorPlayer bot : new ArrayList<>(bots.values())) {
             MinecraftServer server = bot.getServer();
             if (server == null) continue;

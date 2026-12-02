@@ -272,6 +272,16 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         return new net.minecraft.util.text.TextComponentString(getName());
     }
     BlockPos homePosition(){return home;}
+    BlockPos defenseHome(){BlockPos p=SurvivorKupolBase.center(this);return p==null?home:p;}
+    void resetKupolTasks(){
+        orders.clear();schematic.clear();fortification.clear();buildGoal=null;buildApproach=null;buildState=null;
+        lavaTrap.cancel();autoTurret.cancelProject();clearCollect();clearTechGoal();cancelPlanning();
+    }
+    boolean projectLavaBusy(){return lavaTrap.destination()!=null;}
+    void projectTurret(BlockPos p){autoTurret.planAt(age,p);}
+    String projectTurretStatus(){return autoTurret.status();}
+    ItemStack projectTurretNeed(){return autoTurret.missingResource();}
+    boolean requestProjectBuild(BlockPos p,ResourceLocation id){return requestBuild(p,id,true);}
     SurvivorJourney journey(){return journey;}
     SurvivorBossQuest bosses(){return bosses;}
     SurvivorSchematic schematic(){return schematic;}
@@ -428,6 +438,8 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         if(plan.startsWith("сейчас: ")&&plan.contains(". дальше: "))plan="Следующая цель: "+plan.substring(plan.indexOf(". дальше: ")+10);
         String counters="За всё время: добыча "+c.mined()+", крафт "+c.crafted()+", установлено блоков "+c.placed()+".";
         String problem=navigationBlocked()?" Маршрут заблокирован, ищу обход.":"";
+        var mission=SurvivorMemory.missions(this).mission(getUniqueID());
+        if(SurvivorKupolBase.KIND.equals(mission.kind()))plan="Общая база: "+mission.result();
         return header+" "+activity+". "+plan.replaceAll("[.]+$","")+". "+counters+problem+ending;
     }
     String dialogueContext(){return "характер: "+SurvivorPersonality.description(personality())+"; хп "+Math.round(getHealth())+"/"+Math.round(getMaxHealth())+"; "+spokenStatus()+"; стройка: "+SurvivorFastChat.buildReport(placedBlocks,skippedBlocks,fortification.size()+(buildGoal==null?0:1),navigationBlocked());}
@@ -833,7 +845,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         return false;
     }
     private void planDefenseRepair(){
-        if(!autonomousEnabled()||stressed||target!=null||age<alertUntil||age<nextDefenseScan||buildGoal!=null||!fortification.isEmpty())return;
+        if(SurvivorKupolBase.active(this)||!autonomousEnabled()||stressed||target!=null||age<alertUntil||age<nextDefenseScan||buildGoal!=null||!fortification.isEmpty())return;
         nextDefenseScan=age+100;
         if(queueLadder())return;
         if(missingWallBlocks()<8&&lavaTrap.autoPlan(age))return;

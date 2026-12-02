@@ -21,13 +21,14 @@ final class SurvivorLavaTrap {
     SurvivorLavaTrap(SurvivorPlayer bot){this.bot=bot;}
     String status(){return status;}
     BlockPos destination(){return approach;}
+    void cancel(){finish("idle");}
     private boolean stone(BlockPos p){
         if(!bot.world.isBlockLoaded(p)||!SurvivorPermissions.allowed(bot,p,true))return false;
         var state=bot.world.getBlockState(p);var block=state.getBlock();
         return state.isFullCube()&&(block==Blocks.STONE||block==Blocks.COBBLESTONE||block==Blocks.STONEBRICK||block==Blocks.OBSIDIAN||block==Blocks.BRICK_BLOCK);
     }
     private boolean contained(BlockPos p){
-        if(p.distanceSq(bot.homePosition())>144||p.distanceSq(bot.homePosition())<25||!bot.world.isBlockLoaded(p)||!bot.world.isAirBlock(p)||!SurvivorPermissions.allowed(bot,p,true)||!stone(p.down()))return false;
+        if(p.distanceSq(bot.defenseHome())>144||p.distanceSq(bot.defenseHome())<25||!bot.world.isBlockLoaded(p)||!bot.world.isAirBlock(p)||!SurvivorPermissions.allowed(bot,p,true)||!stone(p.down()))return false;
         for(EnumFacing f:EnumFacing.HORIZONTALS)if(!stone(p.offset(f)))return false;
         // Keep flammable materials and nearby living entities away from a new source.
         for(BlockPos q:BlockPos.getAllInBoxMutable(p.add(-2,-1,-2),p.add(2,3,2))){

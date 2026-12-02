@@ -427,6 +427,13 @@ final class SurvivorWork {
         }
         ItemStack schematicNeed=bot.schematic().need();
         if(!schematicNeed.isEmpty()&&acquire(schematicNeed))return;
+        if(SurvivorKupolBase.active(bot)){
+            ItemStack turretNeed=bot.projectTurretNeed();
+            if(!turretNeed.isEmpty()&&acquire(turretNeed))return;
+            if(!stock().bench()&&stock().planks()>=4)ensureBench();
+            // Fall through only for essential tool recovery. Do not start unrelated industry/expeditions.
+            if(stock().stonePickaxe()&&stock().bench()&&stock().sword()){destination=null;return;}
+        }
         if(routeRecoveryFailures>=3&&age>=recoveryRetry&&collectGoal.isEmpty()&&!bot.schematic().active()&&!hasAdminMission()){
             if(routeRecoveryFailures>=5){if(neuralGoal!=SurvivorNeuralPolicy.Goal.DEFAULT)finishNeural(false);if(relocate())return;}
             if(neuralWork())return;
