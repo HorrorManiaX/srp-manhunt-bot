@@ -24,6 +24,7 @@ final class SurvivorOrders {
     private final SurvivorFarmProcess farm;
     private final SurvivorExploreProcess explore;
     private final SurvivorExcavation excavation;
+    private final SurvivorWorldAtlas.Navigator atlas=new SurvivorWorldAtlas.Navigator();
     private BlockPos courierDestination;
     private int courierLoaded;
     private int farmRadius;
@@ -39,7 +40,7 @@ final class SurvivorOrders {
     SurvivorOrders(SurvivorPlayer bot){this.bot=bot;farm=new SurvivorFarmProcess(bot);explore=new SurvivorExploreProcess(bot);excavation=new SurvivorExcavation(bot);}
     String status(){return status;}
     boolean active(){return !"idle".equals(mode);}
-    void clear(){excavation.clear();courierDestination=null;courierLoaded=0;explore.clear();farm.clear();farmRadius=0;customGoal=null;customOrigin=null;customSpec="";mode="idle";status="idle";goal=null;follow=null;transfer=ItemStack.EMPTY;remaining=0;failures=0;next=0;lastDestination=null;}
+    void clear(){atlas.clear();excavation.clear();courierDestination=null;courierLoaded=0;explore.clear();farm.clear();farmRadius=0;customGoal=null;customOrigin=null;customSpec="";mode="idle";status="idle";goal=null;follow=null;transfer=ItemStack.EMPTY;remaining=0;failures=0;next=0;lastDestination=null;}
     void go(BlockPos pos){clear();mode="goto";goal=pos;dim=bot.world.provider.getDimension();status="moving to "+pos;}
     boolean follow(EntityLivingBase entity){
         if(entity==null||entity==bot||entity.world!=bot.world||!entity.isEntityAlive()||ManhuntCompat.isHostile(entity))return false;
@@ -76,7 +77,7 @@ final class SurvivorOrders {
     }
     boolean exactNavigation(BlockPos anchor){return navigationGoal(anchor)!=null;}
     boolean wantsFarmLoot(ItemStack stack){return "farm".equals(mode)&&SurvivorFarmProcess.cropLoot(stack);}
-    void routeFailed(BlockPos p,int age){if("farm".equals(mode)){farm.failed(p,age);next=0;lastDestination=null;}else if("explore".equals(mode)){explore.failed(p,age);next=0;lastDestination=null;}else if("excavate".equals(mode)){excavation.failed(p,age);next=0;lastDestination=null;}}
+    void routeFailed(BlockPos p,int age){atlas.failed(p,age);if("farm".equals(mode)){farm.failed(p,age);next=0;lastDestination=null;}else if("explore".equals(mode)){explore.failed(p,age);next=0;lastDestination=null;}else if("excavate".equals(mode)){excavation.failed(p,age);next=0;lastDestination=null;}}
     void act(int age){if(dim!=bot.world.provider.getDimension())return;if("farm".equals(mode))farm.act(age);else if("excavate".equals(mode))excavation.act(age); }
     private boolean match(ItemStack item){
         return !item.isEmpty()&&!transfer.isEmpty()&&item.getItem()==transfer.getItem()&&(transfer.getMetadata()==32767||item.getMetadata()==transfer.getMetadata());
@@ -98,6 +99,8 @@ final class SurvivorOrders {
     }
     private BlockPos toward(BlockPos p){
         if(bot.getDistanceSqToCenter(p)<40*40)return SurvivorTerrain.stand(bot.world,p)?p:near(p,1,false);
+        BlockPos mapped=atlas.next(bot,p);
+        if(mapped!=null)return mapped;
         double angle=Math.atan2(p.getZ()+.5-bot.posZ,p.getX()+.5-bot.posX);
         BlockPos best=null;double score=bot.getPosition().distanceSq(p);
         for(double turn:new double[]{0,.35,-.35,.7,-.7,1.2,-1.2})for(int r:new int[]{24,16,8}){

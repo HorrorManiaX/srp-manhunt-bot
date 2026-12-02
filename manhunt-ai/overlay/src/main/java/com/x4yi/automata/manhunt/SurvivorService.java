@@ -932,6 +932,7 @@ public final class SurvivorService extends CommandBase {
                 + " | population="+population.enabled()+"/"+population.target()+" | AI avg " + String.format(java.util.Locale.ROOT,"%.2f",meanAiMs) + " ms | tick interval " + String.format(java.util.Locale.ROOT,"%.1f",meanTickMs) + " ms | degraded=" + stressed));
             if(server.getWorld(0)!=null)sender.sendMessage(new TextComponentString("Permanently retired AI: "+SurvivorRoster.get(server.getWorld(0)).retiredNames()));
             sender.sendMessage(new TextComponentString("Population: "+population.status()));
+            sender.sendMessage(new TextComponentString(SurvivorWorldAtlas.status(server)));
             sender.sendMessage(new TextComponentString("Ollama setup: "+SurvivorOllamaRuntime.status()));
             sender.sendMessage(new TextComponentString("Ollama dialogue: "+dialogue.status()+" | strategy: "+SurvivorNeuralPlanner.connectionStatus()));
             for (SurvivorPlayer bot : bots.values()) sender.sendMessage(new TextComponentString(bot.getName() + " " + bot.activity() + " HP=" + bot.getHealth()+" "+bot.infrastructureStatus()));
@@ -1196,7 +1197,7 @@ public final class SurvivorService extends CommandBase {
             try{if(!park(server,bot))AutomataMod.LOGGER.warn("Could not park AI "+bot.getName());}
             catch(RuntimeException ex){AutomataMod.LOGGER.error("AI snapshot failure",ex);}
         }
-        clear(server);SurvivorChunkLoader.clear();population.reset();
+        clear(server);SurvivorChunkLoader.clear();SurvivorWorldAtlas.clear();population.reset();
         telegramPending.clear();telegramMemory.clear();telegramCooldown.clear();kupolCooldown.clear();lureCounts.clear();lastTelegramAddress.clear();lastTelegramAddressTick.clear();nextTelegramChat=0;
         if(server!=null)updateAgentStatus(server);
         publishedPlayers=null;publishedProfiles=java.util.Collections.emptyList();
@@ -1532,6 +1533,7 @@ public final class SurvivorService extends CommandBase {
         }
         MinecraftServer server=net.minecraftforge.fml.common.FMLCommonHandler.instance().getMinecraftServerInstance();
         if(server!=null)ManhuntLiveBridge.tick(server,bots.values());
+        if(server!=null&&ticks%100==0)SurvivorWorldAtlas.tick(server);
         if(server!=null&&ticks%20==0)try{population.tick(server,this,stressed||(System.nanoTime()-start)>4_000_000L);}catch(RuntimeException | LinkageError ex){population.failure(ex);}
         if(server!=null&&ticks%200==0&&!stressed){SurvivorSkins.prewarm(server);for(SurvivorPlayer bot:bots.values())if(bot.isEntityAlive()&&SurvivorSkins.apply(server,bot.getGameProfile())){broadcast(server,new SPacketPlayerListItem(SPacketPlayerListItem.Action.REMOVE_PLAYER,bot));broadcast(server,new SPacketPlayerListItem(SPacketPlayerListItem.Action.ADD_PLAYER,bot));}}
         if(server!=null&&ticks%20==0){updateTabIndicators(server);updateAgentStatus(server);try{SurvivorChunkLoader.tick(bots.values(),stressed||(System.nanoTime()-start)>4_000_000L);}catch(RuntimeException|LinkageError ex){AutomataMod.LOGGER.warn("AI chunk window unavailable",ex);SurvivorChunkLoader.clear();}}
