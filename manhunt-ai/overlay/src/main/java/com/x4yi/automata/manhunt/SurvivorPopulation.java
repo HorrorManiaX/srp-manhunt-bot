@@ -28,7 +28,7 @@ final class SurvivorPopulation {
     private int pendingReinforcements;
     private long nextReinforcement;
     private String reinforcementStatus="idle";
-    private int sample,candidateCursor;
+    private int sample,candidateCursor,resumeCursor;
     private String status="initializing";
     String status(){return status+"; next_attempt_ticks="+Math.max(0,nextJoin-tick)+"; failures="+failures+"; reinforce_pending="+pendingReinforcements+"; reinforce="+reinforcementStatus;}
     void init(){
@@ -112,7 +112,7 @@ final class SurvivorPopulation {
         if(death){cooldown.remove(k);}
         else cooldown.put(k,tick+6000);
     }
-    void reset(){config=null;tick=0;nextRespawn=0;respawnCursor=0;nextJoin=SurvivorPopulationPolicy.joinDelay(random);failures=0;camp=null;pendingReinforcements=0;nextReinforcement=0;reinforcementStatus="idle";sample=0;candidateCursor=0;suppressed.clear();cooldown.clear();deaths.clear();}
+    void reset(){config=null;tick=0;nextRespawn=0;respawnCursor=0;nextJoin=SurvivorPopulationPolicy.joinDelay(random);failures=0;camp=null;pendingReinforcements=0;nextReinforcement=0;reinforcementStatus="idle";sample=0;candidateCursor=0;resumeCursor=0;suppressed.clear();cooldown.clear();deaths.clear();}
     void tick(MinecraftServer server,SurvivorService service,boolean stressed){
         tick+=20;init();
         WorldServer ow=server.getWorld(0);
@@ -122,18 +122,19 @@ final class SurvivorPopulation {
             if(respawn(server,ow,service,stressed))return;
         }
         if(tick<nextJoin)return;
+        if(enabled&&!stressed&&ow!=null&&service.activeCount()<6&&restoreSaved(server,ow,service)){success();return;}
         if(!SurvivorPopulationPolicy.mayJoin(enabled,stressed,service.activeCount(),target,tick,nextJoin)){status=!enabled?"disabled":stressed?"server load":service.activeCount()>=target?"full":"waiting";return;}
         WorldServer world=server.getWorld(0);
         if(world==null){status="overworld unavailable";nextJoin=tick+200;return;}
         for(WorldServer loaded:server.worlds)if(loaded!=null)SurvivorRoster.get(loaded);
         status="no eligible candidate";
         // Exactly one candidate attempt per pass. Restore only loaded snapshots.
-        for(int attempt=0;attempt<NAMES.length;attempt++){
-            String full=NAMES[Math.floorMod(candidateCursor++,NAMES.length)],k=canonical(full);
+        for(int attempt=0;attempt<SurvivorPopulationPolicy.creatorCount();attempt++){
+            String full=SurvivorPopulationPolicy.reinforcementName(Math.floorMod(candidateCursor++,SurvivorPopulationPolicy.creatorCount())),k=canonical(full);
             if(suppressed.contains(k)||cooldown.getOrDefault(k,0L)>tick||service.activeName(full)||(server.getPlayerList().getPlayerByUsername(full)!=null||server.getPlayerList().getPlayerByUsername("AI_"+full)!=null))continue;
             try{
                 SurvivorRoster roster=SurvivorRoster.get(world);
-                if(roster.retired(k))continue;
+                if(roster.retired(k)||roster.recruited(k))continue;
                 if(roster.contains(k)){
                     int dim=SurvivorRoster.dimension(roster.snapshot(k));
                     WorldServer savedWorld=net.minecraftforge.common.DimensionManager.getWorld(dim);
@@ -158,6 +159,29 @@ final class SurvivorPopulation {
             break;
         }
         nextJoin=tick+SurvivorPopulationPolicy.retryDelay(++failures);
+    }
+    private boolean restoreSaved(MinecraftServer server,WorldServer world,SurvivorService service){
+        SurvivorRoster roster=SurvivorRoster.get(world);
+        var keys=new ArrayList<>(roster.names());
+        if(keys.isEmpty())return false;
+        for(int i=0;i<keys.size();i++){
+            String k=keys.get(Math.floorMod(resumeCursor++,keys.size()));
+            if(suppressed.contains(k)||cooldown.getOrDefault(k,0L)>tick||roster.retired(k)||service.activeName(k)||roster.death(k).getBoolean("pending"))continue;
+            var saved=roster.snapshot(k);
+            if(saved==null)continue;
+            try{
+                int dim=SurvivorRoster.dimension(saved);
+                WorldServer targetWorld=net.minecraftforge.common.DimensionManager.getWorld(dim);
+                if(targetWorld==null&&net.minecraftforge.common.DimensionManager.isDimensionRegistered(dim)&&(dim!=-1||server.getAllowNether())){net.minecraftforge.common.DimensionManager.initDimension(dim);targetWorld=net.minecraftforge.common.DimensionManager.getWorld(dim);}
+                if(targetWorld!=null&&service.autoResume(server,targetWorld,k,null))return true;
+            }catch(Exception|LinkageError ex){
+                cooldown.put(k,tick+6000);
+                AutomataMod.LOGGER.warn("Manhunt AI saved agent restore deferred: "+k,ex);
+            }
+            // Bound world work to one attempted restoration per pass.
+            break;
+        }
+        return false;
     }
     private boolean respawn(MinecraftServer server,WorldServer world,SurvivorService service,boolean stressed){
         SurvivorRoster roster=SurvivorRoster.get(world);

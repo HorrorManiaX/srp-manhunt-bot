@@ -8,6 +8,7 @@ public final class RetirementSelfTest {
         var names=new java.util.HashSet<String>();
         for(int i=0;i<65536;i++){
             String name=SurvivorPopulationPolicy.reinforcementName(i);
+            if(SurvivorPopulationPolicy.creatorDonor(name)==null)throw new AssertionError("missing skin donor: "+name);
             if(!name.matches("[A-Za-z0-9_]{1,13}")||!names.add(name.toLowerCase(java.util.Locale.ROOT)))throw new AssertionError("invalid or duplicate recruit name");
         }
         for(int active=0;active<=6;active++)for(int pending=0;pending<=6-active;pending++){

@@ -12,12 +12,79 @@ public final class SurvivorPopulationPolicy {
     public static boolean mayRespawn(boolean enabled,boolean paused,boolean suppressed,int active,int max,long now,long due){
         return enabled&&!paused&&!suppressed&&active<max&&now>=due;
     }
-    private static final String[] RECRUIT_NAMES={"Roman","Oleg","Maxim","Anna","Nikita","Daria","Kirill","Sofia","Ilya","Artem","Pavel","Irina","Mikhail","Nina","Anton","Vera"};
+    private static final String[][] CREATOR_NAMES={
+        {"Lololoshka","лололошка|лоло"},
+        {"Dream","дрим"},
+        {"EdisonPts","эдисон|эдисонптс"},
+        {"ClownPierce","клоунпирс|клоун пирс|клоун"},
+        {"Nerkin","неркин"},
+        {"fruitberries","фрутберрис|фрутберри|фрут"},
+        {"FixEye","фиксай|фикс"},
+        {"Sapnap","сапнап"},
+        {"Dilleron","диллерон|дилерон"},
+        {"rekrap2","рекрап2|рекрап"},
+        {"TheBrainDit","брейндит|брейн"},
+        {"Ph1LzA","филза|фил"},
+        {"Compot","компот"},
+        {"Illumina","иллюмина|иллумина"},
+        {"Zakviel","заквиель|заквиел"},
+        {"Purpled","перплд|перплд|пурплд"},
+        {"ShadowPriest","шэдоуприст|шедоуприст"},
+        {"xNestorio","несторио|икснесторио"},
+        {"DeMaster","демастер"},
+        {"TapL","тапл"},
+        {"AID","аид"},
+        {"Huahwi","хуахви"},
+        {"TheKreyk","крейк|зекрейк"},
+        {"Wisp","висп"},
+        {"BajanCanadian","баджан|баджанканадиан"},
+        {"Grian","гриан|гриэн"},
+        {"MumboJumbo","мамбо|мамбо джамбо"},
+        {"EthosLab","этос|этослаб"},
+        {"Docm77","докм77|док"},
+        {"Keralis","кералис"},
+        {"SB737","сб737|эсби737"},
+        {"WadZee","вадзи|вадзи"},
+        {"aCookieGod","кукигод|куки"},
+        {"ParrotX2","паррот|парротх2"},
+        {"SpokeIsHere","споук|спок"},
+        {"MinuteTech","минуттек|минуттех"},
+        {"FlameFrags","флеймфрагс|флейм"},
+        {"SmallishBeans","смоллишбинс|джоэл"},
+        {"Smajor1995","смейджор|скотт"},
+        {"Tubbo","таббо|туббо"},
+        {"TommyInnit","томмииннит|томми"},
+        {"Fundy","фанди"},
+        {"Punz","панз"},
+        {"Antfrost","антфрост"},
+        {"Hannahxxrose","ханна|ханнароуз"},
+        {"PeteZahHutt","питзахат|пит"},
+        {"Technoblade","техноблейд|техно"},
+        {"BadBoyHalo","бэдбойхало|бэдбой"},
+        {"Skeppy","скеппи"},
+        {"FitMC","фитмс|фит"}
+    };
+    public static int creatorCount(){return CREATOR_NAMES.length;}
     public static String reinforcementName(int index){
         if(index<0)throw new IllegalArgumentException("negative recruit index");
-        String base=RECRUIT_NAMES[index%RECRUIT_NAMES.length];
-        int cycle=index/RECRUIT_NAMES.length;
-        return cycle==0?base:base+Integer.toString(cycle,36);
+        String base=CREATOR_NAMES[index%CREATOR_NAMES.length][0];
+        int cycle=index/CREATOR_NAMES.length;
+        return cycle==0?base:base.substring(0,Math.min(9,base.length()))+"_"+Integer.toString(cycle,36);
+    }
+    public static String creatorDonor(String name){
+        for(String[] pair:CREATOR_NAMES){
+            String base=pair[0],prefix=base.substring(0,Math.min(9,base.length()))+"_";
+            if(name.equalsIgnoreCase(base)||name.regionMatches(true,0,prefix,0,prefix.length())&&name.substring(prefix.length()).matches("[0-9a-zA-Z]{1,3}"))return base;
+        }
+        return null;
+    }
+    public static String creatorAlias(String name){
+        String donor=creatorDonor(name);if(donor==null)return "";
+        for(String[] pair:CREATOR_NAMES)if(pair[0].equals(donor)){
+            String suffix=name.equalsIgnoreCase(donor)?"":name.substring(Math.min(9,donor.length()));
+            return "(?:"+pair[1]+")"+java.util.regex.Pattern.quote(suffix.toLowerCase(java.util.Locale.ROOT));
+        }
+        return "";
     }
     public static int queueReinforcement(int active,int pending){
         return active>=0&&pending>=0&&active+pending<6?pending+1:pending;

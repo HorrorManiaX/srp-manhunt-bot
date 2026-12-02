@@ -31,7 +31,8 @@ final class SurvivorSkins {
         if(config.hasChanged())config.save();
     }
     private static String donor(GameProfile profile){
-        init();return sources.getOrDefault(profile.getName().toLowerCase(Locale.ROOT),defaults[Math.floorMod(profile.getId().hashCode(),defaults.length)]);
+        init();String name=profile.getName();String creator=SurvivorPopulationPolicy.creatorDonor(name);
+        return sources.getOrDefault(name.toLowerCase(Locale.ROOT),creator!=null?creator:defaults[Math.floorMod(profile.getId().hashCode(),defaults.length)]);
     }
     static void prewarm(MinecraftServer server){
         init();for(String source:sources.values())request(server,source);

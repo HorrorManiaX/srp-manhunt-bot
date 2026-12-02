@@ -17,6 +17,8 @@ public final class SurvivorChatPolicy {
         if(n.startsWith("ai_"))n=n.substring(3);
         if(n.isEmpty())return false;
         if(nameToken(m,"(?:ai_)?"+Pattern.quote(n)))return true;
+        String creator=SurvivorPopulationPolicy.creatorAlias(n);
+        if(!creator.isEmpty()&&nameToken(m,creator))return true;
         String base=n,suffix="";
         String[] known={"alex","boris","mira","viktor","lena","denis","roman","oleg","maxim","anna","nikita","daria","kirill","sofia","ilya","artem","pavel","irina","mikhail","nina","anton","vera"};
         for(String candidate:known)if(n.startsWith(candidate)){

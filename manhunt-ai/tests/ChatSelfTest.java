@@ -17,6 +17,11 @@ public final class ChatSelfTest {
         require(!SurvivorChatPolicy.addressed("Роман, привет","Roman1"),"no ambiguous suffix");
         require(SurvivorChatPolicy.addressed("Соня, привет","Sofia"),"new female name");
         require(SurvivorChatPolicy.addressed("Артём, что делаешь?","Artem"),"yo normalization");
+        require(SurvivorChatPolicy.addressed("Дрим, как дела?","Dream"),"creator alias");
+        require(SurvivorChatPolicy.addressed("Клоун Пирс, помоги","ClownPierce"),"two-word alias");
+        require(SurvivorChatPolicy.addressed("@Лололошка, ты где?","Lololoshka"),"Russian creator alias");
+        require(SurvivorChatPolicy.addressed("Дрим_1, привет","Dream_1"),"creator variant");
+        require(!SurvivorChatPolicy.addressed("Дрим_1, привет","Dream"),"creator suffix boundary");
         require(SurvivorChatPolicy.topic("БЛЯТЬ ПОМОГИ СУКА ТУТ ПИЗДЕЦ")==SurvivorChatPolicy.Topic.HELP,"distress");
         require(SurvivorChatPolicy.topic("Братан дай мне че нибудь пожрать")==SurvivorChatPolicy.Topic.FOOD,"food");
         require(SurvivorChatPolicy.topic("ты знаешь как на этом сервере вообще че делать?")==SurvivorChatPolicy.Topic.GAME,"game");
