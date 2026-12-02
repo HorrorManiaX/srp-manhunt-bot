@@ -8,7 +8,20 @@ import net.minecraft.world.WorldServer;
 /** Shared blueprint; each agent verifies loaded terrain and remembers failed waypoints.
  * Atlas graph searches never access Minecraft world objects off-thread. */
 final class SurvivorCityNavigator {
-    private static final SurvivorCityAtlas ATLAS=load();
+    private static volatile SurvivorCityAtlas ATLAS=load();
+    private static volatile boolean importStarted;
+    private static synchronized void startImport(){
+        if(importStarted||ATLAS==null)return;importStarted=true;
+        try{SEARCH.execute(()->{
+            try{
+                var root=java.nio.file.Paths.get("mods","OpenTerrainGenerator","worlds","VanillaVistas_SRPManhunt","WorldObjects","BiomeObjects","Cities","megacity");
+                var added=SurvivorCityImport.expand(root);if(!added.isEmpty()){
+                    ATLAS=ATLAS.withRoads(added);
+                    com.x4yi.automata.AutomataMod.LOGGER.info("ManhuntAI expanded installed OTG city atlas: {} road nodes",ATLAS.roadCount());
+                }
+            }catch(Exception e){com.x4yi.automata.AutomataMod.LOGGER.warn("ManhuntAI optional OTG junction import failed; using bundled atlas",e);}
+        });}catch(RejectedExecutionException ignored){importStarted=false;}
+    }
     private static final Map<World,Alignment> ALIGNMENTS=new WeakHashMap<>();
     private static final ExecutorService SEARCH=new ThreadPoolExecutor(1,1,30,TimeUnit.SECONDS,new ArrayBlockingQueue<>(8),r->{Thread t=new Thread(r,"ManhuntAI-city-atlas");t.setDaemon(true);return t;},new ThreadPoolExecutor.AbortPolicy());
     private static SurvivorCityAtlas load(){
@@ -26,6 +39,7 @@ final class SurvivorCityNavigator {
     }
     private static Alignment alignment(World w,BlockPos here){
         if(ATLAS==null||!SurvivorCityTerrain.active(w))return null;
+        startImport();
         Alignment old=ALIGNMENTS.get(w);if(old!=null)return old;
         long tick=w.getTotalWorldTime();if(tick<NEXT_ALIGN.getOrDefault(w,Long.MIN_VALUE))return null;NEXT_ALIGN.put(w,tick+200);
         // OTG fixed height 47 + street floor 16 + standing height 1 = 64.
@@ -97,16 +111,16 @@ final class SurvivorCityNavigator {
         }
         if(age<nextPlan)return null;nextPlan=age+80;
         final var origin=new SurvivorCityAtlas.Point(here.getX()-a.x,here.getZ()-a.z);
-        final var excluded=Set.copyOf(blocked.keySet());final var seen=Set.copyOf(visited.keySet());
+        final var excluded=Set.copyOf(blocked.keySet());final var seen=Set.copyOf(visited.keySet());final SurvivorCityAtlas map=ATLAS;
         try{pending=CompletableFuture.supplyAsync(()->{
-            var start=ATLAS.nearest(origin,48,excluded);if(start==null)return List.of();
-            List<SurvivorCityAtlas.Site> sites=new ArrayList<>(wood?ATLAS.parks():ATLAS.buildings());
+            var start=map.nearest(origin,48,excluded);if(start==null)return List.of();
+            List<SurvivorCityAtlas.Site> sites=new ArrayList<>(wood?map.parks():map.buildings());
             sites.sort(Comparator.comparingInt(s->s.point().distance(origin)));
             int tried=0;
             for(var s:sites){
                 if(s.point().distance(origin)<40)continue;
-                var end=ATLAS.nearest(s.point(),64,excluded);if(end==null||seen.contains(end)||end.equals(start))continue;
-                var path=ATLAS.route(start,end,excluded);if(path.size()>1)return path;
+                var end=map.nearest(s.point(),64,excluded);if(end==null||seen.contains(end)||end.equals(start))continue;
+                var path=map.route(start,end,excluded);if(path.size()>1)return path;
                 if(++tried>=16)break;
             }
             return List.of();

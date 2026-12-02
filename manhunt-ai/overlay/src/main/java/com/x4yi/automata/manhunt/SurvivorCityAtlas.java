@@ -11,6 +11,8 @@ final class SurvivorCityAtlas {
     }
     record Site(Point point,String kind,String name,String rotation){}
     private final Set<Point> roads;
+    Set<Point> roads(){return roads;}
+    SurvivorCityAtlas withRoads(Set<Point> added){Set<Point> all=new HashSet<>(roads);all.addAll(added);return new SurvivorCityAtlas(all,parks,buildings);}
     private final List<Site> parks,buildings;
     private final Map<Point,List<Point>> edges=new HashMap<>();
     private SurvivorCityAtlas(Set<Point> roads,List<Site> parks,List<Site> buildings){

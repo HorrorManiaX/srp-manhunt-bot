@@ -54,7 +54,7 @@ jobs:
           java -cp /tmp/manhunt-ai-test com.x4yi.automata.manhunt.MovementWatchTest
           javac -encoding UTF-8 -cp /tmp/manhunt-ai-test -d /tmp/manhunt-ai-test manhunt-ai/overlay/src/main/java/com/x4yi/automata/manhunt/SurvivorRouteProgress.java manhunt-ai/tests/RouteProgressSelfTest.java
           java -cp /tmp/manhunt-ai-test com.x4yi.automata.manhunt.RouteProgressSelfTest
-          javac -encoding UTF-8 -cp /tmp/manhunt-ai-test -d /tmp/manhunt-ai-test manhunt-ai/overlay/src/main/java/com/x4yi/automata/manhunt/SurvivorCityAtlas.java manhunt-ai/tests/CityAtlasSelfTest.java
+          javac -encoding UTF-8 -cp /tmp/manhunt-ai-test -d /tmp/manhunt-ai-test manhunt-ai/overlay/src/main/java/com/x4yi/automata/manhunt/SurvivorCityAtlas.java manhunt-ai/overlay/src/main/java/com/x4yi/automata/manhunt/SurvivorCityImport.java manhunt-ai/tests/CityAtlasSelfTest.java
           java -cp /tmp/manhunt-ai-test com.x4yi.automata.manhunt.CityAtlasSelfTest manhunt-ai/overlay/src/main/resources/assets/automata/manhunt/city-atlas.tsv
           javac -encoding UTF-8 -cp /tmp/manhunt-ai-test -d /tmp/manhunt-ai-test manhunt-ai/overlay/src/main/java/com/x4yi/automata/manhunt/SurvivorSpatialPolicy.java manhunt-ai/tests/SpatialPolicySelfTest.java
           java -cp /tmp/manhunt-ai-test com.x4yi.automata.manhunt.SpatialPolicySelfTest
