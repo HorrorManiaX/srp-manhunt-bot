@@ -94,6 +94,14 @@ public final class SurvivorPlayer extends EntityPlayerMP {
     private int nextStrafe,strafeSide=1,lastDamageTick=-1000;
     private final SurvivorMovementWatch movementWatch=new SurvivorMovementWatch();
     private int routeStuck,routeIdle,routeStepRejected;
+    private final java.util.LinkedHashMap<BlockPos,Integer> failedEscapeGoals=new java.util.LinkedHashMap<>();
+    private boolean bridgeSneak;
+    private void abandonEscape(BlockPos p){
+        if(p!=null){failedEscapeGoals.put(p.toImmutable(),age+400);while(failedEscapeGoals.size()>32)failedEscapeGoals.remove(failedEscapeGoals.keySet().iterator().next());}
+        escapeGoal=null;nextEvade=age;
+    }
+    private boolean failedEscape(BlockPos p){return failedEscapeGoals.getOrDefault(p,0)>age;}
+    String navigationEvidence(){return "nav="+navigation+" step="+step+"/"+path.length()+" empty="+emptyRoutes+" rejected="+routeStepRejected+" stuck="+routeStuck+" last="+lastRouteFailure+" activity="+activity;}
     private int nextTraceSnapshot;
     private String traceChain="",traceTask="";
     private String lastRouteFailure="none";
@@ -480,7 +488,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
             BlockPos base=here.add(Math.round(Math.cos(a)*radius),0,Math.round(Math.sin(a)*radius));
             for(int dy=-1;dy<=1;dy++) {
                 BlockPos p=base.up(dy);
-                if(!standable(p)) continue;
+                if(!standable(p)||failedEscape(p)) continue;
                 double score=(threat==null?0:p.distanceSq(threat))-(longEscape?0:.35*p.distanceSq(home));
                 if(longEscape&&threat!=null&&p.distanceSq(threat)<here.distanceSq(threat))continue;
                 if(threatField.hasEscapeVector())score+=12*((p.getX()-here.getX())*threatField.escapeX()+(p.getZ()-here.getZ())*threatField.escapeZ());
@@ -983,6 +991,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
     public void drive() {
         if (!isEntityAlive()) return;
         age++;
+        if(bridgeSneak){setSneaking(false);bridgeSneak=false;}
         if(age>=nextTraceSnapshot){nextTraceSnapshot=age+200;SurvivorTrace.event(this,"snapshot",progressReport()+"\nterrain="+traceTerrain(getPosition())+" ground="+onGround+" motion="+motionX+","+motionY+","+motionZ+" strategy="+SurvivorNeuralPlanner.connectionStatus());}
         if(age%20==1&&!stressed)work.bootstrapNeural();
         scanVagrants();
@@ -998,7 +1007,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
             if(target!=null&&(getDistanceSq(target)<36||hardRetreat())){SurvivorWeapons.cancelReload(this);}
             else if(!hardRetreat()){moveForward=0;moveStrafing=0;onUpdateEntity();return;}
         }
-        if(age%2400==0)routeFailures.clear();
+        if(age%1200==0){var it=routeFailures.long2FloatEntrySet().iterator();while(it.hasNext()){var e=it.next();float v=e.getFloatValue()-40;if(v<=0)it.remove();else e.setValue(v);}failedEscapeGoals.entrySet().removeIf(e->e.getValue()<=age);}
         planFortification();
         if(age%10==0&&!dangerousHere())closePassedGate();
         if(gunSlot>=0&&!SurvivorWeapons.isLoaded(inventory.getStackInSlot(gunSlot)))gunSlot=-1;
@@ -1142,14 +1151,16 @@ public final class SurvivorPlayer extends EntityPlayerMP {
             int reload=SurvivorWeapons.reload(this,age);
             if(reload>0)reloadUntil=age+reload;
         }
-        if(retreat && (escapeGoal==null || age>=nextEvade || getDistanceSqToCenter(escapeGoal)<4)) {
-            escapeGoal=chooseEscape();nextEvade=age+(hardRetreat()?12:20);
-            if(escapeGoal!=null && !escapeGoal.equals(plannedGoal)&&(path.length()==0||step>=path.length()||plannedGoal==null||plannedGoal.distanceSq(escapeGoal)>100)) invalidateRoute();
+        // A successful escape path owns steering until consumed or invalidated by a real failure.
+        if(retreat && pending==null && step>=path.length() && (escapeGoal==null || age>=nextEvade || getDistanceSqToCenter(escapeGoal)<4)) {
+            BlockPos candidate=chooseEscape();nextEvade=age+60;
+            if(candidate!=null)escapeGoal=candidate;
         }
         if(movementWatch.sample(attemptedMovement&&pending==null&&routeDig==null&&!isInWater(),posX,posY,posZ)){
             if(step<path.length())markRouteFailure(path.getStep(step));
             BlockPos failed=plannedGoal;routeResets++;routeStuck++;lastRouteFailure="movement blocked";navigation="stuck";SurvivorTrace.event(this,"movement_stuck","goal="+failed+" step="+step+"/"+path.length()+" terrain="+traceTerrain(getPosition()));
             if(action==SurvivorBrain.Action.PATROL){work.routeFailed(failed);orders.routeFailed(failed,age);}
+            if(retreat)abandonEscape(failed);
             invalidateRoute();nextPlan=age+5;
         }
         attemptedMovement=false;
@@ -1165,6 +1176,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         if(pending!=null&&!pending.isDone()&&age-submittedAt>=80){
             BlockPos failed=submittedGoal;routeTimeouts++;SurvivorTrace.event(this,"path_timeout","goal="+failed+" waited="+(age-submittedAt));invalidateRoute();navigation="path timeout";
             if(action==SurvivorBrain.Action.PATROL){work.routeFailed(failed);orders.routeFailed(failed,age);}
+            if(retreat)abandonEscape(failed);
             nextPlan=age+10;
         }
         if (pending != null && pending.isDone()) {
@@ -1178,11 +1190,11 @@ public final class SurvivorPlayer extends EntityPlayerMP {
                     jobGoal=reached;plannedGoal=reached;submittedGoal=reached;
                 }
             }
-            if(jobGoal!=null&&submittedGoal!=null&&!jobGoal.equals(submittedGoal)&&action==SurvivorBrain.Action.PATROL){path=PathResult.EMPTY;plannedGoal=null;nextPlan=age;navigation="stale route discarded";}
-            else if(path.length()==0&&submittedGoal!=null&&getDistanceSqToCenter(submittedGoal)>9){emptyRoutes++;navigation="no route";if(action==SurvivorBrain.Action.PATROL){work.routeFailed(submittedGoal);orders.routeFailed(submittedGoal,age);}nextPlan=age+10;}
+            if(jobGoal!=null&&submittedGoal!=null&&jobGoal.distanceSq(submittedGoal)>4&&action==SurvivorBrain.Action.PATROL){path=PathResult.EMPTY;plannedGoal=null;nextPlan=age;navigation="stale route discarded";}
+            else if(path.length()==0&&submittedGoal!=null&&getDistanceSqToCenter(submittedGoal)>2.25){emptyRoutes++;navigation="no route";if(action==SurvivorBrain.Action.PATROL){work.routeFailed(submittedGoal);orders.routeFailed(submittedGoal,age);}if(retreat)abandonEscape(submittedGoal);nextPlan=age+20;}
             else navigation="server path steps="+path.length()+" complete="+path.isComplete()+" nodes="+path.getExpandedNodes();
         }
-        if (age >= nextPlan && pending == null && (onGround||isInWater()||isOnLadder()) && (step>=path.length()||retreat||jobGoal!=null&&!jobGoal.equals(plannedGoal)) && action!=SurvivorBrain.Action.RANGED && action!=SurvivorBrain.Action.MELEE && action!=SurvivorBrain.Action.EAT) {
+        if (SurvivorMovementWatch.shouldRequest(pending!=null,step<path.length(),age,nextPlan) && (onGround||isInWater()||isOnLadder()) && action!=SurvivorBrain.Action.RANGED && action!=SurvivorBrain.Action.MELEE && action!=SurvivorBrain.Action.EAT) {
             nextPlan=age+(stressed?60:retreat?15:30)+rand.nextInt(10);
             BlockPos goal=retreat?escapeGoal:target!=null?(visible?target.getPosition():lastThreat):action==SurvivorBrain.Action.BUILD?findBuildApproach():action==SurvivorBrain.Action.SCAVENGE?lootApproach(loot):jobGoal!=null?jobGoal:orders.active()?getPosition():patrolGoal();
             if(action==SurvivorBrain.Action.APPROACH&&vagrantThreat()&&goal!=null&&getDistanceSqToCenter(goal)>=47*47){
@@ -1229,7 +1241,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
                 if(before-target.getHealth()<expected){if(++lowDamageStreak>=2){secondaryUntil=age+120;lowDamageStreak=0;}}else lowDamageStreak=0;
             } else if(getHeldItemOffhand().getItem()==Items.SHIELD && !isHandActive() && (age<nextAttack||getCooledAttackStrength(0)<.9F)) setActiveHand(EnumHand.OFF_HAND);
             combatFootwork(target,false);
-        } else { followPath(); if(!retreat&&action==SurvivorBrain.Action.PATROL&&moveForward==0&&step>=path.length()&&jobGoal!=null&&!orders.exactNavigation(jobGoal))walkLocal(jobGoal); if(retreat && moveForward==0)escapeStep(); if(action==SurvivorBrain.Action.APPROACH&&vagrantThreat()&&moveForward==0&&visible&&target!=null){double dx=target.posX-posX,dz=target.posZ-posZ,len=Math.hypot(dx,dz);if(len>1&&safeFootstep(dx/len,dz/len)){lookAt(target.posX,posY+getEyeHeight(),target.posZ);moveForward=1;}} if((retreat||action==SurvivorBrain.Action.APPROACH&&vagrantThreat())&&moveForward>0&&getFoodStats().getFoodLevel()>6) setSprinting(true); }
+        } else { followPath(); if(!retreat&&action==SurvivorBrain.Action.PATROL&&moveForward==0&&step>=path.length()&&jobGoal!=null&&!orders.exactNavigation(jobGoal))walkLocal(jobGoal); if(retreat && moveForward==0 && step>=path.length())escapeStep(); if(action==SurvivorBrain.Action.APPROACH&&vagrantThreat()&&moveForward==0&&visible&&target!=null){double dx=target.posX-posX,dz=target.posZ-posZ,len=Math.hypot(dx,dz);if(len>1&&safeFootstep(dx/len,dz/len)){lookAt(target.posX,posY+getEyeHeight(),target.posZ);moveForward=1;}} if((retreat||action==SurvivorBrain.Action.APPROACH&&vagrantThreat())&&moveForward>0&&getFoodStats().getFoodLevel()>6) setSprinting(true); }
         if (action==SurvivorBrain.Action.EAT && foodSlot >= 0 && inventory.getStackInSlot(foodSlot).getItem() instanceof ItemFood && !inventory.getStackInSlot(foodSlot).isEmpty()) {
             if(isHandActive()&&getActiveItemStack().getItem()==Items.BOW)cancelActiveUse();
             foodSlot=equipInventorySlot(foodSlot); moveForward = 0;
@@ -1437,8 +1449,8 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         BlockPos best=null;double score=Double.NEGATIVE_INFINITY;
         for(EnumFacing f:EnumFacing.HORIZONTALS)for(int dy:new int[]{0,1,-1}){
             BlockPos p=here.offset(f).up(dy);
-            if(!standable(p)||!world.getWorldBorder().contains(p))continue;
-            if(hardRetreat()&&danger!=null&&p.distanceSq(danger)<here.distanceSq(danger))continue;
+            if(!standable(p)||!world.getWorldBorder().contains(p)||routeFailures.get(PackedPos.pack(p.getX(),p.getY(),p.getZ()))>=160)continue;
+            if(hardRetreat()&&danger!=null&&p.distanceSq(danger)+4<here.distanceSq(danger))continue;
             double d=(escapeGoal==null?0:-p.distanceSq(escapeGoal))+(hardRetreat()&&danger!=null?p.distanceSq(danger)*.7:0)-Math.abs(dy)*2;
             if(d>score){score=d;best=p;}
         }
@@ -1615,13 +1627,25 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         for(EnumFacing side:EnumFacing.HORIZONTALS){
             BlockPos support=p.offset(side.getOpposite());
             if(!world.isBlockLoaded(support)||!CellClassifier.isSolidSupport(world,support)||!SurvivorPermissions.allowed(this,support,true))continue;
-            var hit=new net.minecraft.util.math.Vec3d(support).add(.5+side.getXOffset()*.5,.5,.5+side.getZOffset()*.5);
-            var trace=world.rayTraceBlocks(getPositionEyes(1F),hit.add(-side.getXOffset()*.01,0,-side.getZOffset()*.01),false,true,false);
-            if(trace==null||!support.equals(trace.getBlockPos())||trace.sideHit!=side)continue;
-            equipInventorySlot(slot);lookAt(hit.x,hit.y,hit.z);
-            if(interactionManager.processRightClickBlock(this,world,getHeldItemMainhand(),EnumHand.MAIN_HAND,support,side,(float)(hit.x-support.getX()),(float)(hit.y-support.getY()),(float)(hit.z-support.getZ()))==EnumActionResult.SUCCESS&&!world.isAirBlock(p)){
-                routeBuilt++;SurvivorMemory.get((WorldServer)world).count(getUniqueID(),"placed");swingArm(EnumHand.MAIN_HAND);navigation="bridge built";return true;
+            for(double h:new double[]{.92,.75,.5}){
+                var hit=new net.minecraft.util.math.Vec3d(support).add(.5+side.getXOffset()*.5,h,.5+side.getZOffset()*.5);
+                var trace=world.rayTraceBlocks(getPositionEyes(1F),hit.add(-side.getXOffset()*.01,0,-side.getZOffset()*.01),false,true,false);
+                if(trace==null||!support.equals(trace.getBlockPos())||trace.sideHit!=side)continue;
+                equipInventorySlot(slot);lookAt(hit.x,hit.y,hit.z);
+                boolean previous=isSneaking();setSneaking(true);
+                try{
+                    interactionManager.processRightClickBlock(this,world,getHeldItemMainhand(),EnumHand.MAIN_HAND,support,side,(float)(hit.x-support.getX()),(float)(hit.y-support.getY()),(float)(hit.z-support.getZ()));
+                }finally{setSneaking(previous);}
+                if(CellClassifier.isSolidSupport(world,p)){routeBuilt++;SurvivorMemory.get((WorldServer)world).count(getUniqueID(),"placed");swingArm(EnumHand.MAIN_HAND);navigation="bridge built";return true;}
             }
+        }
+        // Approach the edge slowly with vanilla sneak protection and live collision checks.
+        double dx=p.getX()+.5-posX,dz=p.getZ()+.5-posZ,dist=Math.hypot(dx,dz);
+        if(onGround&&dist>.56&&dist<1.6&&SurvivorTerrain.routeWalk(this,dx/dist*.12,dz/dist*.12)){
+            float yaw=(float)Math.toDegrees(Math.atan2(dz,dx))-90;
+            lookAt(p.getX()+.5,posY+getEyeHeight(),p.getZ()+.5);
+            if(Math.abs(MathHelper.wrapDegrees(yaw-rotationYaw))<20){setSneaking(true);bridgeSneak=true;moveForward=.35f;}
+            navigation="bridge edge approach";return true;
         }
         return false;
     }
@@ -1674,6 +1698,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         SurvivorTrace.event(this,"step_rejected","reason="+reason+" action="+(step<path.length()?path.getAction(step):-1)+" node="+node+" goal="+plannedGoal+" step="+step+"/"+path.length()+" ground="+onGround+" yaw="+rotationYaw+" motion="+motionX+","+motionY+","+motionZ+" currentTerrain="+traceTerrain(getPosition())+" nodeTerrain="+traceTerrain(node));
         markRouteFailure(packed);routeResets++;routeStepRejected++;lastRouteFailure=reason;
         BlockPos failed=plannedGoal;
+        if(taskArbiter.current()==SurvivorTaskArbiter.Chain.COMBAT||taskArbiter.current()==SurvivorTaskArbiter.Chain.SURVIVAL)abandonEscape(failed);
         if(taskArbiter.current()==SurvivorTaskArbiter.Chain.RESOURCE)work.routeFailed(failed);
         else if(taskArbiter.current()==SurvivorTaskArbiter.Chain.ORDER)orders.routeFailed(failed,age);
         invalidateRoute();navigation=reason;nextPlan=age+5;
@@ -1685,6 +1710,9 @@ public final class SurvivorPlayer extends EntityPlayerMP {
             double dx=p.getX()+.5-posX,dz=p.getZ()+.5-posZ,dy=p.getY()-posY;
             double distance=Math.hypot(dx,dz);
             byte action=path.getAction(step);
+            if(movementWatch.routeStalled(packed,Math.hypot(distance,dy),age,routeDig!=null)){
+                rejectRouteStep(packed,"route step made no progress");return;
+            }
             if(action==PathNodeAction.PILLAR_UP){
                 if(CellClassifier.isSolidSupport(world,p.down())){if(distance<.35&&Math.abs(dy)<.55){step++;continue;} if(onGround&&dy>.1&&dy<1.6&&distance<.7){jump();return;} if(distance>.35&&distance<1.6&&Math.abs(dy)<.55){lookAt(p.getX()+.5,posY+getEyeHeight(),p.getZ()+.5);moveForward=.4f;return;} if(!onGround&&Math.abs(dy)<1.6&&distance<.7)return;rejectRouteStep(packed,"pillar landing failed");return;}
                 if(!routePillar(p)){rejectRouteStep(packed,"pillar placement failed");}return;
@@ -1719,7 +1747,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
                     action=PathNodeAction.WALK;
                 }
             }
-            if(!world.isBlockLoaded(p)||action>PathNodeAction.FALL||SurvivorTerrain.hazardous(world,p)||SurvivorTerrain.hazardous(world,p.up())||SurvivorTerrain.hazardous(world,p.down())){
+            if(!world.isBlockLoaded(p)||(action!=PathNodeAction.WALK&&action!=PathNodeAction.JUMP&&action!=PathNodeAction.FALL&&action!=PathNodeAction.SPRINT_JUMP)||SurvivorTerrain.hazardous(world,p)||SurvivorTerrain.hazardous(world,p.up())||SurvivorTerrain.hazardous(world,p.down())){
                 rejectRouteStep(packed,"hazard unloaded or unsupported action");return;
             }
             float desired=(float)Math.toDegrees(Math.atan2(dz,dx))-90;
@@ -1752,7 +1780,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         double dx = x - posX, dz = z - posZ, dy = y - posY - getEyeHeight();
         float yaw = (float) Math.toDegrees(Math.atan2(dz, dx)) - 90F;
         float pitch = (float) -Math.toDegrees(Math.atan2(dy, Math.hypot(dx, dz)));
-        rotationYaw += MathHelper.clamp(MathHelper.wrapDegrees(yaw - rotationYaw), -25F, 25F);
+        rotationYaw = MathHelper.wrapDegrees(rotationYaw + MathHelper.clamp(MathHelper.wrapDegrees(yaw - rotationYaw), -25F, 25F));
         rotationPitch += MathHelper.clamp(MathHelper.wrapDegrees(pitch - rotationPitch), -20F, 20F);
         rotationYawHead = rotationYaw;
     }

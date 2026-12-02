@@ -45,7 +45,7 @@ public final class SurvivorServerNavigation {
             }else if(body(w,nx,y,nz)&&stand(w,nx,y-1,nz)&&!w.isClosedDoor(nx,y-1,nz)&&!w.isClosedDoor(nx,y,nz)){
                 add(out,penalties,nx,y-1,nz,PathNodeAction.FALL,1.5);
             }else if(settings.allowScaffolding()&&settings.availableScaffoldBlocks()>0&&body(w,nx,y,nz)&&w.getCellType(nx,y-1,nz)==BlockCellType.AIR){
-                add(out,penalties,nx,y,nz,PathNodeAction.BRIDGE,7);
+                add(out,penalties,nx,y,nz,PathNodeAction.BRIDGE,12);
             }else if(settings.allowBreakThrough()&&w.isSolidSupport(nx,y-1,nz)&&breakable(w,nx,y,nz)&&breakable(w,nx,y+1,nz)
                 &&!w.isWater(nx,y,nz)&&!w.isWater(nx,y+1,nz)&&!w.isHazard(nx,y-1,nz)){
                 add(out,penalties,nx,y,nz,PathNodeAction.BREAK_THROUGH,18);

@@ -11,7 +11,21 @@ final class SurvivorMovementWatch {
         if(!attempting||dx*dx+dy*dy+dz*dz>=.000625){blocked=0;return false;}
         return ++blocked>=40;
     }
-    void reset(){blocked=0;initialized=false;}
+    private long node;
+    private double bestDistance;
+    private int since;
+    private boolean watching;
+    /** A route must advance even when steering emits zero movement. Digging has its own timeout. */
+    boolean routeStalled(long next,double distance,int tick,boolean digging){
+        if(!watching||node!=next||digging||distance<bestDistance-.08){
+            watching=true;node=next;bestDistance=distance;since=tick;return false;
+        }
+        return tick-since>=80;
+    }
+    static boolean shouldRequest(boolean pending,boolean active,int tick,int due){
+        return !pending&&!active&&tick>=due;
+    }
+    void reset(){blocked=0;initialized=false;watching=false;}
     static boolean stationary(boolean pending,boolean digging,boolean movingRoute,boolean localMoving,boolean working,int ticks){
         return !pending&&!digging&&!movingRoute&&!localMoving&&!working&&ticks>=120;
     }
