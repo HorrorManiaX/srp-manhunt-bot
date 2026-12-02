@@ -15,8 +15,8 @@ import static com.x4yi.automata.manhunt.SurvivorContinuousPhysics.*;
 /** Immutable collision volumes from loaded server chunks. No world access from path workers. */
 public final class SurvivorPhysicsSnapshot implements INavigationWorldView, SurvivorTickPhysics.Ground {
     private static final int CAP=768;
-    private record Geometry(Box[] closed,Box[] opened,boolean iron,int buttonFace,double slip,byte medium){}
-    private static final Geometry AIR=new Geometry(EMPTY,null,false,-1,.6,SurvivorTickPhysics.NORMAL),SOLID=new Geometry(FULL,null,false,-1,.6,SurvivorTickPhysics.NORMAL),WATER_CELL=new Geometry(EMPTY,null,false,-1,.6,SurvivorTickPhysics.WATER);
+    private record Geometry(Box[] closed,Box[] opened,boolean iron,int buttonFace,double slip,byte medium,int level){}
+    private static final Geometry AIR=new Geometry(EMPTY,null,false,-1,.6,SurvivorTickPhysics.NORMAL,-1),SOLID=new Geometry(FULL,null,false,-1,.6,SurvivorTickPhysics.NORMAL,-1),WATER_CELL=new Geometry(EMPTY,null,false,-1,.6,SurvivorTickPhysics.WATER,0);
     private record Section(Geometry[] cells){}
     private static final Section AIR_SECTION=new Section(null);
     private static final Map<World,LinkedHashMap<Long,Section>> CACHE=new WeakHashMap<>();
@@ -64,7 +64,7 @@ public final class SurvivorPhysicsSnapshot implements INavigationWorldView, Surv
     private static Geometry captureCell(World world,BlockPos p,IBlockState state){
         Material material=state.getMaterial();
         if(material==Material.AIR)return AIR;
-        if(material==Material.WATER)return WATER_CELL;
+        if(material==Material.WATER){int level=state.getBlock() instanceof BlockLiquid?state.getValue(BlockLiquid.LEVEL):0;return level==0?WATER_CELL:new Geometry(EMPTY,null,false,-1,.6,SurvivorTickPhysics.WATER,level);}
         if(SurvivorTerrain.hazardous(world,p))return SOLID;
         double slip=state.getBlock().slipperiness;
         Block kind=state.getBlock();
@@ -72,7 +72,7 @@ public final class SurvivorPhysicsSnapshot implements INavigationWorldView, Surv
             kind==net.minecraft.init.Blocks.SLIME_BLOCK?SurvivorTickPhysics.SLIME:
             kind==net.minecraft.init.Blocks.BED?SurvivorTickPhysics.BED:
             kind instanceof BlockLadder||kind instanceof BlockVine?SurvivorTickPhysics.LADDER:SurvivorTickPhysics.NORMAL;
-        if(state.isFullCube()&&state.isOpaqueCube())return Math.abs(slip-.6)<.0001&&medium==SurvivorTickPhysics.NORMAL?SOLID:new Geometry(FULL,null,false,-1,slip,medium);
+        if(state.isFullCube()&&state.isOpaqueCube())return Math.abs(slip-.6)<.0001&&medium==SurvivorTickPhysics.NORMAL?SOLID:new Geometry(FULL,null,false,-1,slip,medium,-1);
         try{
             // Connected collision shapes may inspect neighbours; never force an unloaded chunk.
             for(EnumFacing f:EnumFacing.HORIZONTALS)if(!world.isBlockLoaded(p.offset(f)))return SOLID;
@@ -92,7 +92,7 @@ public final class SurvivorPhysicsSnapshot implements INavigationWorldView, Surv
                 if(below.getBlock() instanceof BlockLadder&&below.getValue(BlockLadder.FACING)==actual.getValue(BlockTrapDoor.FACING))medium=SurvivorTickPhysics.LADDER;
             }
             if(current.length==0&&opened==null&&button<0&&medium==SurvivorTickPhysics.NORMAL)return AIR;
-            return new Geometry(current,opened,iron,button,slip,medium);
+            return new Geometry(current,opened,iron,button,slip,medium,-1);
         }catch(RuntimeException|LinkageError e){return SOLID;}
     }
     private static Box[] shape(World world,BlockPos p,IBlockState state){
@@ -115,6 +115,7 @@ public final class SurvivorPhysicsSnapshot implements INavigationWorldView, Surv
     @Override public double slipperiness(int x,int y,int z){return geometry(x,y,z).slip;}
     @Override public byte material(int x,int y,int z){return geometry(x,y,z).medium;}
     @Override public SurvivorTickPhysics.Profile profile(){return profile;}
+    @Override public int fluidLevel(int x,int y,int z){return geometry(x,y,z).level;}
     private boolean reachableButton(int x,int y,int z,Pose from){
         Pose eyes=new Pose(from.x(),from.y()+1.62,from.z());
         for(int by=y-2;by<=y+2;by++)for(int bx=x-2;bx<=x+2;bx++)for(int bz=z-2;bz<=z+2;bz++){
@@ -143,7 +144,7 @@ public final class SurvivorPhysicsSnapshot implements INavigationWorldView, Surv
             Geometry g=geometry(xx,yy,zz);if(g.opened==null)continue;
             // Do not open the trapdoor that is currently serving as the floor.
             if(yy<Math.min(y,ny)&&i==0)continue;
-            if(i==0||!g.iron||reachableButton(xx,yy,zz,from)){if(opened==null)opened=new HashSet<>();opened.add(PackedPos.pack(xx,yy,zz));}
+            if(!g.iron||reachableButton(xx,yy,zz,from)){if(opened==null)opened=new HashSet<>();opened.add(PackedPos.pack(xx,yy,zz));}
         }
         if(opened==null)return this;
         final Set<Long> selected=opened;
@@ -152,16 +153,25 @@ public final class SurvivorPhysicsSnapshot implements INavigationWorldView, Surv
             public double slipperiness(int xx,int yy,int zz){return SurvivorPhysicsSnapshot.this.slipperiness(xx,yy,zz);}
             public byte material(int xx,int yy,int zz){return SurvivorPhysicsSnapshot.this.material(xx,yy,zz);}
             public SurvivorTickPhysics.Profile profile(){return SurvivorPhysicsSnapshot.this.profile;}
+            public int fluidLevel(int x,int y,int z){return SurvivorPhysicsSnapshot.this.fluidLevel(x,y,z);}
         };
     }
     public boolean ladder(int x,int y,int z){return coarse.isLadder(x,y,z)||material(x,y,z)==SurvivorTickPhysics.LADDER;}
     public boolean known(int x,int y,int z){return y>=0&&y<256&&sections.containsKey(PackedPos.packSection(x>>4,y>>4,z>>4));}
-    static Space liveSpace(World world){
+    static Space liveSpace(World world){return liveSpace(world,SurvivorTickPhysics.Profile.VANILLA);}
+    static SurvivorTickPhysics.Ground liveSpace(World world,SurvivorTickPhysics.Profile profile){
         Map<Long,Geometry> local=new HashMap<>();
-        return (x,y,z)->local.computeIfAbsent(PackedPos.pack(x,y,z),k->{
-            BlockPos p=new BlockPos(x,y,z);
-            if(y<0||y>=256||!world.isBlockLoaded(p)||!world.getWorldBorder().contains(p))return SOLID;
-            return captureCell(world,p,world.getBlockState(p));
-        }).closed;
+        return new SurvivorTickPhysics.Ground(){
+            private Geometry at(int x,int y,int z){return local.computeIfAbsent(PackedPos.pack(x,y,z),k->{
+                BlockPos p=new BlockPos(x,y,z);
+                if(y<0||y>=256||!world.isBlockLoaded(p)||!world.getWorldBorder().contains(p))return SOLID;
+                return captureCell(world,p,world.getBlockState(p));
+            });}
+            public Box[] boxes(int x,int y,int z){return at(x,y,z).closed;}
+            public double slipperiness(int x,int y,int z){return at(x,y,z).slip;}
+            public byte material(int x,int y,int z){return at(x,y,z).medium;}
+            public int fluidLevel(int x,int y,int z){return at(x,y,z).level;}
+            public SurvivorTickPhysics.Profile profile(){return profile;}
+        };
     }
 }

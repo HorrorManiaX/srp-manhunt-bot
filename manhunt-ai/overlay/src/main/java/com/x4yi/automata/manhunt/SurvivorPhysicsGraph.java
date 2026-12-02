@@ -54,6 +54,7 @@ final class SurvivorPhysicsGraph implements Graph {
             public double slipperiness(int xx,int yy,int zz){return xx==x&&yy==y&&zz==z?.6:s instanceof SurvivorTickPhysics.Ground g?g.slipperiness(xx,yy,zz):.6;}
             public byte material(int xx,int yy,int zz){return xx==x&&yy==y&&zz==z?SurvivorTickPhysics.NORMAL:s instanceof SurvivorTickPhysics.Ground g?g.material(xx,yy,zz):SurvivorTickPhysics.NORMAL;}
             public SurvivorTickPhysics.Profile profile(){return s instanceof SurvivorTickPhysics.Ground g?g.profile():SurvivorTickPhysics.Profile.VANILLA;}
+            public int fluidLevel(int xx,int yy,int zz){return xx==x&&yy==y&&zz==z?-1:s instanceof SurvivorTickPhysics.Ground g?g.fluidLevel(xx,yy,zz):-1;}
         };
     }
     @Override public List<Edge> edges(Cell p){
@@ -113,12 +114,19 @@ final class SurvivorPhysicsGraph implements Graph {
                 if(!diagonal&&!operate&&rise< -STEP&&SurvivorTickPhysics.reaches(motion,from,to,false,false,true)){add(out,q,to,PathNodeAction.FALL,2+Math.abs(rise));continue;}
             }
             if(diagonal)continue;
-            if(settings.allowSprintJump()&&!water(p)&&!shaft(p))for(int n=2;n<=3;n++){
-                if(normal(new Cell(nx,y,nz))!=null)break;
-                Cell q=new Cell(x+d[0]*n,y,z+d[1]*n);
-                Pose to=normal(q);
-                if(to!=null&&SurvivorTickPhysics.reaches(src,from,to,true,true,false))add(out,q,to,PathNodeAction.SPRINT_JUMP,n+2);
-            }
+            // Ghast-style parkour candidates: elevation varies at the landing, and the
+            // simulator, not a fixed gap table, decides feasibility.
+            if(settings.allowSprintJump()&&!water(p)&&!shaft(p)&&normal(new Cell(nx,y,nz))==null)
+                for(int n=2;n<=4;n++){
+                    for(int delta:new int[]{0,1,-1,-2}){
+                        if(n==4&&delta>=0)continue;
+                        Cell q=new Cell(x+d[0]*n,y+delta,z+d[1]*n);
+                        Pose to=normal(q);
+                        if(to!=null&&SurvivorTickPhysics.reaches(src,from,to,true,true,false))
+                            add(out,q,to,PathNodeAction.SPRINT_JUMP,n+2+Math.abs(delta)*.5);
+                    }
+                    if(normal(new Cell(x+d[0]*n,y,z+d[1]*n))!=null)break;
+                }
             if(settings.allowScaffolding()&&settings.availableScaffoldBlocks()>0&&!water(p)&&world.getCellType(nx,y-1,nz)==BlockCellType.AIR&&world.isSolidSupport(x,y-1,z)){
                 Cell q=new Cell(nx,y,nz);
                 if(safe(q)){

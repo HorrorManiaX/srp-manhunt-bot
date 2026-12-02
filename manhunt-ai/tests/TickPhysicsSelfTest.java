@@ -50,5 +50,14 @@ public final class TickPhysicsSelfTest {
         };
         State boost=tick(boosted,s,new Input(1,0,true,false,false));
         check(boost.feet().y()>1.51&&boost.feet().x()>.64,"attributes and jump boost");
+        Ground flowing=new Ground(){
+            public Box[] boxes(int x,int y,int z){return y==0?FULL:EMPTY;}
+            public byte material(int x,int y,int z){return y==1?WATER:NORMAL;}
+            public int fluidLevel(int x,int y,int z){return y==1?Math.max(0,Math.min(7,x+2)):-1;}
+        };
+        check(waterFlow(flowing,0,1,0).x()>.99,"water flows toward higher decay");
+        State pushed=tick(flowing,new State(start,0,0,0,false,false),new Input(0,0,false,false,false));
+        check(pushed.feet().x()>.51,"water current pushes player");
+        check(reachesFrom(flat,s,new Pose(1.5,1,.5),false,false,false,true),"live initial state trial");
     }
 }

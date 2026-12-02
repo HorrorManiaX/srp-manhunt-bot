@@ -11,3 +11,5 @@ The tick model is not a full reproduction of Forge player travel: potion effects
 * ParkourCalculatorMod is GPL-3.0; only its independently documented simulation architecture is considered, not copied into the existing distribution.
 
 Per-agent movement speed, jump boost, levitation and depth strider are captured on the server thread and included in immutable navigation snapshots. Live movement remains Minecraft's own player physics; no ghost entity is ticked inside the production world. The simulator still omits arbitrary Forge callbacks, fluid currents and exact client/vehicle state.
+
+Expanded Ghast-style parkour candidates to higher/lower landings (including long downward gaps), with per-transition simulated feasibility instead of assuming they are possible. Added legacy fluid decay/current approximation and live takeoff verification with the actual bot momentum. ParkourCalculator's idea of using the game as the final oracle is implemented independently: server Minecraft still performs real movement, and dangerous takeoff candidates are rechecked on live loaded geometry. This is not a copy of the GPL simulator.

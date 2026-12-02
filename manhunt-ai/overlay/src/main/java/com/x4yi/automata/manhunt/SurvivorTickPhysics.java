@@ -25,6 +25,8 @@ public final class SurvivorTickPhysics {
         default double slipperiness(int x,int y,int z){return .6;}
         default byte material(int x,int y,int z){return NORMAL;}
         default Profile profile(){return Profile.VANILLA;}
+        default int fluidLevel(int x,int y,int z){return material(x,y,z)==WATER?0:-1;}
+        default boolean blocksFluid(int x,int y,int z){return boxes(x,y,z).length>0;}
     }
     private static int floor(double d){return (int)Math.floor(d);}
     private static byte material(Space s,Pose p){return s instanceof Ground g?g.material(floor(p.x()),floor(p.y()+.001),floor(p.z())):NORMAL;}
@@ -86,6 +88,25 @@ public final class SurvivorTickPhysics {
     private static boolean supported(Space s,Box b,double x,double z){
         Box at=shift(b,x,0,z);return changed(clip(at,collect(s,expand(at,0,-.6,0)),1,-.6),-.6);
     }
+    // Legacy horizontal flow: compare fluid decay against neighbours and the cell below an open edge.
+    public static Pose waterFlow(Ground g,int x,int y,int z){
+        int raw=g.fluidLevel(x,y,z);if(raw<0)return new Pose(0,0,0);
+        int level=raw>=8?0:raw;double dx=0,dz=0,dy=0;
+        for(int[] d:new int[][]{{1,0},{-1,0},{0,1},{0,-1}}){
+            int nx=x+d[0],nz=z+d[1],other=g.fluidLevel(nx,y,nz);
+            int diff=0;
+            if(other>=0)diff=(other>=8?0:other)-level;
+            else if(!g.blocksFluid(nx,y,nz)){
+                int down=g.fluidLevel(nx,y-1,nz);if(down>=0)diff=(down>=8?0:down)-(level-8);
+            }
+            dx+=d[0]*diff;dz+=d[1]*diff;
+            if(raw>=8&&(g.blocksFluid(nx,y,nz)||g.blocksFluid(nx,y+1,nz)))dy=-6;
+        }
+        double horizontal=Math.hypot(dx,dz);
+        if(dy!=0&&horizontal>EPS){dx/=horizontal;dz/=horizontal;}
+        double norm=Math.sqrt(dx*dx+dy*dy+dz*dz);
+        return norm<EPS?new Pose(0,0,0):new Pose(dx/norm,dy/norm,dz/norm);
+    }
     public static State tick(Space s,State state,Input input){
         Pose p=state.feet();Box b=body(p);
         Profile profile=s instanceof Ground g?g.profile():Profile.VANILLA;
@@ -94,6 +115,7 @@ public final class SurvivorTickPhysics {
         double ix=input.x(),iz=input.z(),n=Math.hypot(ix,iz);
         if(n>1){ix/=n;iz/=n;}
         if(input.sneak()){ix*=.3;iz*=.3;}
+        if(water&&s instanceof Ground g){Pose flow=waterFlow(g,floor(p.x()),floor(p.y()+.001),floor(p.z()));vx+=flow.x()*.014;vy+=flow.y()*.014;vz+=flow.z()*.014;}
         if(water&&(input.jump()||input.vertical()>0))vy+=.04;
         else if(input.jump()&&state.grounded()){
             vy=(double).42f+.1*Math.max(0,profile.jumpBoost());
@@ -151,8 +173,12 @@ public final class SurvivorTickPhysics {
         double delta=target.y()-start.y();
         Profile profile=space instanceof Ground g?g.profile():Profile.VANILLA;
         if(delta>1.26+Math.min(3,Math.max(0,profile.jumpBoost()))*.6||delta< -2.25)return false;
-        for(int delay=0;delay<=(jump?3:0);delay++){
-            State state=new State(start,0,-.0784,0,true,false);
+        return reachesFrom(space,new State(start,0,-.0784,0,true,false),target,jump,sprint,drop,false);
+    }
+    public static boolean reachesFrom(Space space,State initial,Pose target,boolean jump,boolean sprint,boolean drop,boolean immediate){
+        Pose start=initial.feet();
+        for(int delay=0;delay<=(jump&&!immediate?3:0);delay++){
+            State state=initial;
             boolean launched=false,air=false;
             for(int i=0;i<30;i++){
                 double dx=target.x()-state.feet.x(),dz=target.z()-state.feet.z(),d=Math.hypot(dx,dz);

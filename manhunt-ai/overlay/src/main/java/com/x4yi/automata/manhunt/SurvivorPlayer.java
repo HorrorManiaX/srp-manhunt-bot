@@ -439,7 +439,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         resetRouteDig();
         cancelled.set(true);
         cancelled = new AtomicBoolean();
-        pending = null; path = PathResult.EMPTY; step = 0; plannedGoal = null; nextPlan = 0;localStep=null;localRetry=0;movementWatch.reset();attemptedMovement=false;
+        pending = null; path = PathResult.EMPTY; step = 0; checkedJump=Long.MIN_VALUE;checkedJumpStep=-1; plannedGoal = null; nextPlan = 0;localStep=null;localRetry=0;movementWatch.reset();attemptedMovement=false;
     }
     void setStressed(boolean stressed) { this.stressed=stressed; }
     void tookDamage(){lastDamageTick=age;nextHazardScan=age;nextScan=age;}
@@ -1534,9 +1534,11 @@ public final class SurvivorPlayer extends EntityPlayerMP {
     }
     private boolean climbRoute(BlockPos p){
         BlockPos here=getPosition();
-        if(!world.isBlockLoaded(here)||!world.isBlockLoaded(p)||world.getBlockState(p).getBlock()!=net.minecraft.init.Blocks.LADDER&&world.getBlockState(here).getBlock()!=net.minecraft.init.Blocks.LADDER)return false;
+        if(!world.isBlockLoaded(here)||!world.isBlockLoaded(p))return false;
         var state=world.getBlockState(here);
         if(state.getBlock()!=net.minecraft.init.Blocks.LADDER)state=world.getBlockState(p);
+        if(state.getBlock()!=net.minecraft.init.Blocks.LADDER&&world.isBlockLoaded(here.down()))state=world.getBlockState(here.down());
+        if(state.getBlock()!=net.minecraft.init.Blocks.LADDER)return false;
         var facing=state.getValue(net.minecraft.block.BlockLadder.FACING);
         if(Math.abs(posX-(p.getX()+.5))>.8||Math.abs(posZ-(p.getZ()+.5))>.8)return false;
         if(p.getY()>posY+.1){
@@ -1762,6 +1764,17 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         return new SurvivorTickPhysics.Profile(speed,jumpEffect==null?0:jumpEffect.getAmplifier()+1,
             levitate==null?0:levitate.getAmplifier()+1,net.minecraft.enchantment.EnchantmentHelper.getDepthStriderModifier(this));
     }
+    private long checkedJump=Long.MIN_VALUE;
+    private int checkedJumpStep=-1;
+    private boolean validateLiveJump(long packed,double x,double y,double z,boolean sprint){
+        if(!onGround)return true;
+        if(checkedJump==packed&&checkedJumpStep==step)return true;
+        var ground=SurvivorPhysicsSnapshot.liveSpace(world,navigationPhysicsProfile());
+        var initial=new SurvivorTickPhysics.State(new SurvivorContinuousPhysics.Pose(posX,posY,posZ),motionX,motionY,motionZ,onGround,false);
+        boolean valid=SurvivorTickPhysics.reachesFrom(ground,initial,new SurvivorContinuousPhysics.Pose(x,y,z),true,sprint,false,true);
+        if(valid){checkedJump=packed;checkedJumpStep=step;}
+        return valid;
+    }
     private void followPath() {
         while(step<path.length()){
             long packed=path.getStep(step);
@@ -1814,7 +1827,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
             float desired=(float)Math.toDegrees(Math.atan2(dz,dx))-90;
             lookAt(p.getX()+.5,posY+getEyeHeight(),p.getZ()+.5);
             if(Math.abs(MathHelper.wrapDegrees(desired-rotationYaw))>25)return;
-            if(action==PathNodeAction.SPRINT_JUMP){if(!standable(p)||distance>3.7||getFoodStats().getFoodLevel()<=8){rejectRouteStep(packed,"gap landing changed");return;}setSprinting(true);double momentum=distance<.001?0:(motionX*dx+motionZ*dz)/distance;moveForward=(float)SurvivorTickPhysics.steerPower(distance,momentum);if(onGround&&distance>.45)jump();return;}
+            if(action==PathNodeAction.SPRINT_JUMP){if(!standable(p)||distance>4.7||getFoodStats().getFoodLevel()<=8||!validateLiveJump(packed,p.getX()+.5,feet,p.getZ()+.5,true)){rejectRouteStep(packed,"gap landing changed");return;}setSprinting(true);double momentum=distance<.001?0:(motionX*dx+motionZ*dz)/distance;moveForward=(float)SurvivorTickPhysics.steerPower(distance,momentum);if(onGround&&distance>.45)jump();return;}
             double probe=Math.min(.75,distance),ux=distance<.01?0:dx/distance,uz=distance<.01?0:dz/distance;
             BlockPos near=new BlockPos(posX+ux*probe,posY,posZ+uz*probe);
             if(action==PathNodeAction.WALK&&distance<1.5&&(world.getBlockState(p).getBlock()==net.minecraft.init.Blocks.LADDER||world.isBlockLoaded(getPosition())&&world.getBlockState(getPosition()).getBlock()==net.minecraft.init.Blocks.LADDER&&standable(p))){moveForward=.5f;return;}
@@ -1833,7 +1846,9 @@ public final class SurvivorPlayer extends EntityPlayerMP {
             if((action==PathNodeAction.JUMP||action==PathNodeAction.FALL)&&distance>2.2){rejectRouteStep(packed,"jump or fall out of reach");return;}
             double momentum=motionX*ux+motionZ*uz;
             moveForward=(float)SurvivorTickPhysics.steerPower(distance,momentum);
-            if(onGround&&(action==PathNodeAction.JUMP&&dy>.58||dy>.65))jump();
+            if(onGround&&(action==PathNodeAction.JUMP&&dy>.58||dy>.65)){
+                if(!validateLiveJump(packed,p.getX()+.5,feet,p.getZ()+.5,false)){rejectRouteStep(packed,"live jump simulation rejected");return;}jump();
+            }
             return;
         }
         if(!path.isComplete()&&plannedGoal!=null)nextPlan=Math.min(nextPlan,age+5);
