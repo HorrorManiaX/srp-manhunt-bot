@@ -56,6 +56,8 @@ final class SurvivorWork {
     private int failedRouteCount,routeRecoveryFailures,recoveryRetry,journeyNeedSince;
     private String journeyNeedKey="";
     private BlockPos recoveryGoal;
+    private SurvivorCityNavigator cityNavigator;
+    private SurvivorCityNavigator city(){if(cityNavigator==null)cityNavigator=new SurvivorCityNavigator(bot);return cityNavigator;}
     private int recoveryDeadline;
     private int areaPenalty(BlockPos p){return memory().areaPenalty(bot.getUniqueID(),world().provider.getDimension(),p,world().getTotalWorldTime());}
     private void rememberArea(BlockPos p,boolean failed){if(p!=null)memory().visitRegion(bot.getUniqueID(),world().provider.getDimension(),p,world().getTotalWorldTime(),failed);}
@@ -63,6 +65,8 @@ final class SurvivorWork {
     void afterPhysicalRecovery(){routeRecoveryFailures=Math.max(5,routeRecoveryFailures);recoveryRetry=age;}
     private boolean relocate(){
         BlockPos here=bot.getPosition();BlockPos best=null;double score=Double.MAX_VALUE;
+        BlockPos atlasWaypoint=city().next(age,stock().logs()==0&&stock().planks()<4);
+        if(atlasWaypoint!=null&&!rejected(atlasWaypoint)){clear();requestedOre=null;recoveryGoal=atlasWaypoint;destination=atlasWaypoint;recoveryDeadline=age+1200;searchStatus="city atlas relocation";return true;}
         boolean city=SurvivorCityTerrain.active(world());long limit=System.nanoTime()+2_000_000L;
         int visited=0;
         for(int i=0;i<24&&(i==0||System.nanoTime()<limit);i++){
@@ -84,6 +88,7 @@ final class SurvivorWork {
     }
     void routeFailed(BlockPos p){
         if(p==null)return;
+        if(cityNavigator!=null)cityNavigator.failed(p,age);
         if(p.equals(recoveryGoal)){rememberArea(p,true);reject(p);recoveryGoal=null;clear();finishNeural(false);recoveryRetry=age+40;return;}
         if(p.equals(gather.destination())){routeRecoveryFailures=Math.min(20,routeRecoveryFailures+1);gather.routeFailed(p);if(routeRecoveryFailures>=3){bot.journey().deferForRecovery(1200);neural.requestRecovery();}return;}
         if(destination==null||!p.equals(destination))return;
@@ -319,8 +324,8 @@ final class SurvivorWork {
             }
         }
         if(expedition!=null){
-            if(bot.getDistanceSqToCenter(expedition)<9){expedition=null;destination=null;scanOrigin=null;scanCursor=0;memory().count(bot.getUniqueID(),"explored");rememberArea(bot.getPosition(),false);}
-            else if(age>=expeditionDeadline){rememberArea(expedition,true);reject(expedition);expedition=null;destination=null;scanOrigin=null;scanCursor=0;}
+            if(bot.getDistanceSqToCenter(expedition)<9){if(cityNavigator!=null)cityNavigator.arrived(expedition,age);expedition=null;destination=null;scanOrigin=null;scanCursor=0;memory().count(bot.getUniqueID(),"explored");rememberArea(bot.getPosition(),false);}
+            else if(age>=expeditionDeadline){if(cityNavigator!=null)cityNavigator.failed(expedition,age);rememberArea(expedition,true);reject(expedition);expedition=null;destination=null;scanOrigin=null;scanCursor=0;}
             else{destination=expedition;searchStatus="exploring "+task+" at "+expedition;return true;}
         }
         if(scanOrigin==null){scanOrigin=bot.getPosition();scanCursor=0;}
@@ -344,6 +349,8 @@ final class SurvivorWork {
         failedScans++;
         if(age<nextExpedition)return true;
         nextExpedition=age+100;
+        BlockPos cityWaypoint=city().next(age,task==SurvivorProgression.Task.WOOD||requestedOre==Blocks.LOG||requestedOre==Blocks.LOG2);
+        if(cityWaypoint!=null&&!rejected(cityWaypoint)){expedition=cityWaypoint;destination=cityWaypoint;expeditionDeadline=age+800;searchStatus="city atlas expedition "+task;return true;}
         // Bounded, staged waypoints within the existing 48-block path planner.
         BlockPos here=bot.getPosition();
         BlockPos bestWaypoint=null;double bestWaypointScore=Double.MAX_VALUE;
@@ -399,8 +406,8 @@ final class SurvivorWork {
                     }
                 }
             }
-            if(bot.getPosition().equals(recoveryGoal)){SurvivorTrace.event(bot,"recovery_complete","reached="+recoveryGoal);rememberArea(recoveryGoal,false);recoveryGoal=null;clear();routeRecoveryFailures=0;finishNeural(true);recoveryRetry=age+100;}
-            else if(age>=recoveryDeadline){rememberArea(recoveryGoal,true);reject(recoveryGoal);recoveryGoal=null;clear();finishNeural(false);recoveryRetry=age+100;}
+            if(bot.getPosition().equals(recoveryGoal)){if(cityNavigator!=null)cityNavigator.arrived(recoveryGoal,age);SurvivorTrace.event(bot,"recovery_complete","reached="+recoveryGoal);rememberArea(recoveryGoal,false);recoveryGoal=null;clear();routeRecoveryFailures=0;finishNeural(true);recoveryRetry=age+100;}
+            else if(age>=recoveryDeadline){if(cityNavigator!=null)cityNavigator.failed(recoveryGoal,age);rememberArea(recoveryGoal,true);reject(recoveryGoal);recoveryGoal=null;clear();finishNeural(false);recoveryRetry=age+100;}
             else{destination=recoveryGoal;return;}
         }
         if(salvage!=null){if(age>=deadline||!naturalChest(salvage)){reject(salvage);clear();}else return;}
