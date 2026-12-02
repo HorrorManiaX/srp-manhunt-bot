@@ -30,6 +30,8 @@ final class SurvivorNeuralPlanner {
     private int requestedPhase=-999;
     private String status="default";
     String status(){return status;}
+    private long lastRecovery;
+    void requestRecovery(){long now=System.nanoTime();if(lastRecovery==0||now-lastRecovery>=TimeUnit.SECONDS.toNanos(30)){lastRecovery=now;nextRequest=0;}}
     Goal decide(String observation,Set<Goal> allowed,int phase){
         if(!ENABLED||!SurvivorOllamaRuntime.ready())return Goal.DEFAULT;
         long now=System.nanoTime();
@@ -46,7 +48,7 @@ final class SurvivorNeuralPlanner {
         if(pending!=null||allowed.isEmpty()||(nextRequest!=0&&now-nextRequest<0)
             ||(retryAfter!=0&&now-retryAfter<0))return Goal.DEFAULT;
         // Jitter reduces request bursts when multiple bots first become eligible.
-        nextRequest=now+TimeUnit.SECONDS.toNanos(60+ThreadLocalRandom.current().nextInt(21));
+        nextRequest=now+TimeUnit.SECONDS.toNanos(35+ThreadLocalRandom.current().nextInt(21));
         submitted=now;requestedPhase=phase;
         String snapshot=observation.substring(0,Math.min(3000,observation.length()));
         Set<Goal> legal=Set.copyOf(allowed);
@@ -65,6 +67,7 @@ final class SurvivorNeuralPlanner {
             data.addProperty("system","You are the strategic survival planner for a Minecraft SRP Manhunt human faction bot. "
                 +"Choose exactly one goal from the allowed enum. Consider SRP phase, role, real inventory, prior progress and recent plan outcome. "
                 +"Coordinate complementary jobs with nearby allies. At SRP phase 4 and later favor ranged supplies, defense and survivable technology over redundant mining. Use objective success/failure history to avoid repeating failed strategies. Do not invent resources or commands. DEFAULT preserves ordinary progression. "
+                +"If route failures recur or the bot is stationary and RELOCATE is allowed, prefer a different reachable search area instead of the same blocked resource. Navigation is executed by a validated local planner, never invent coordinates. "
                 +"Return only a JSON object with a single goal string, e.g. {\"goal\":\"DEFAULT\"}.");
             data.addProperty("prompt","Allowed goals: "+allowed+"\nServer observation: "+state);
             JsonObject opts=new JsonObject();opts.addProperty("num_predict",24);opts.addProperty("temperature",0.2);opts.addProperty("num_ctx",2048);opts.addProperty("num_thread",Math.max(1,Math.min(4,Integer.getInteger("manhunt.ai.ollama.threads",1))));data.add("options",opts);

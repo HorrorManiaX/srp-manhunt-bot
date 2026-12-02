@@ -20,8 +20,12 @@ final class SurvivorJourney {
     private int skulls(){int n=0;for(int i=0;i<36;i++){ItemStack s=bot.inventory.getStackInSlot(i);if(!s.isEmpty()&&s.getItem()==Items.SKULL&&s.getMetadata()==1)n+=s.getCount();}return n;}
     private int soulSand(){return count(net.minecraft.item.Item.getItemFromBlock(Blocks.SOUL_SAND));}
     private String status="idle";
+    private int recoveryUntil;
+    void deferForRecovery(int ticks){if(bot.world.provider.getDimension()==0){recoveryUntil=Math.max(recoveryUntil,bot.ageTicks()+ticks);status="expedition deferred: survival recovery";}}
+    private boolean deferred(){return bot.world.provider.getDimension()==0&&bot.ageTicks()<recoveryUntil;}
     SurvivorJourney(SurvivorPlayer bot){this.bot=bot;construction=new SurvivorPortalConstruction(bot);stronghold=new SurvivorStrongholdSearch(bot);exitBuilder=new SurvivorExitPortal(bot);}
     ItemStack supplyNeed(){
+        if(deferred())return ItemStack.EMPTY;
         if(constructPortal&&desired==-1)return construction.need();
         if(desired==1&&stronghold.needsEyes())return new ItemStack(Items.ENDER_EYE);
         if(bot.world.provider.getDimension()==1){ItemStack need=bot.bosses().endSupply();if(!need.isEmpty())return need;}
@@ -31,7 +35,7 @@ final class SurvivorJourney {
     boolean castProtects(BlockPos p){return construction.protects(p);}
     void castPlaced(BlockPos p){construction.placed(p);}
     int desired(){return desired;}
-    boolean expeditionActive(){return desired!=Integer.MIN_VALUE||bot.world.provider.getDimension()!=0||bot.bosses().ritualActive();}
+    boolean expeditionActive(){return !deferred()&&(desired!=Integer.MIN_VALUE||bot.world.provider.getDimension()!=0||bot.bosses().ritualActive());}
     void restore(int dim){desired=dim;}
     void save(net.minecraft.nbt.NBTTagCompound n){n.setInteger("journey",desired);n.setInteger("journeyDim",bot.world.provider.getDimension());n.setBoolean("constructPortal",constructPortal);if(portal!=null)n.setLong("journeyPortal",portal.toLong());if(overworldHome!=null)n.setLong("journeyHome",overworldHome.toLong());construction.save(n);stronghold.save(n);}
     void load(net.minecraft.nbt.NBTTagCompound n){if(n.hasKey("journey"))desired=n.getInteger("journey");if(n.hasKey("journeyHome"))overworldHome=BlockPos.fromLong(n.getLong("journeyHome"));if(n.getInteger("journeyDim")==bot.world.provider.getDimension()){constructPortal=n.getBoolean("constructPortal");if(n.hasKey("journeyPortal"))portal=BlockPos.fromLong(n.getLong("journeyPortal"));construction.load(n);stronghold.load(n);}}
@@ -54,6 +58,7 @@ final class SurvivorJourney {
     private boolean needSkulls(){return bot.bosses().needsStar()&&skulls()<3;}
     private boolean needSand(){return bot.bosses().needsStar()&&soulSand()<4;}
     BlockPos plan(int age){
+        if(deferred())return null;
         if(bot.getHealth()<bot.getMaxHealth()*.65f||bot.getFoodStats().getFoodLevel()<12)return null;
         if(desired==Integer.MIN_VALUE&&bot.world.provider.getDimension()==0&&(bot.bosses().ritualActive()||bot.bosses().readyWither()&&bot.bosses().equipped()))return bot.bosses().witherPlan(age);
         if(desired==Integer.MIN_VALUE&&bot.world.provider.getDimension()==1){if(bot.bosses().hasEgg()||bot.bosses().specimen())request(0);else return bot.bosses().endPlan(age);}

@@ -818,9 +818,19 @@ public final class SurvivorService extends CommandBase {
         anchors.add(world.getSpawnPoint());
         BlockPos camp=overworldCamp(world);if(camp!=null)anchors.add(camp);
         anchors.addAll(safeHumanAnchors(world));
+        BlockPos fatal=death.getInteger("dim")==0&&death.hasKey("pos")?BlockPos.fromLong(death.getLong("pos")):null;
+        boolean repeated=death.getInteger("recentCount")>=2&&fatal!=null;
         for(BlockPos anchor:anchors){
+            if(repeated&&anchor.distanceSq(fatal)<32*32)continue;
             if(resumeSite(world,anchor)){pos=anchor;break;}
-            if(world.isBlockLoaded(anchor)){pos=nearResumeSite(world,anchor);if(pos!=null)break;}
+            if(world.isBlockLoaded(anchor)){pos=nearResumeSite(world,anchor);if(pos!=null&&(!repeated||pos.distanceSq(fatal)>=32*32))break;pos=null;}
+        }
+        if(pos==null&&repeated){
+            for(int radius:new int[]{32,48,64}){for(int i=0;i<8;i++){
+                double angle=i*Math.PI/4;BlockPos col=fatal.add(Math.round(Math.cos(angle)*radius),0,Math.round(Math.sin(angle)*radius));
+                for(int dy:new int[]{0,1,-1,4,-4,8,-8}){BlockPos candidate=col.up(dy);if(resumeSite(world,candidate)&&SurvivorTerrain.safeExits(world,candidate)>=2){pos=candidate;break;}}
+                if(pos!=null)break;
+            }if(pos!=null)break;}
         }
         if(pos==null)return false;
         BlockPos ordinary=pos;

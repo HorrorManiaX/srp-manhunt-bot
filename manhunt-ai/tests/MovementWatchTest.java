@@ -11,6 +11,17 @@ public final class MovementWatchTest {
   check(!SurvivorMovementWatch.stationary(false,false,true,false,false,200));
   check(!SurvivorMovementWatch.stationary(false,false,false,false,true,200));
   check(SurvivorMovementWatch.stationary(false,false,false,false,false,120));
+  check(!SurvivorMovementWatch.shouldRequest(false,true,100,10));
+  check(!SurvivorMovementWatch.shouldRequest(true,false,100,10));
+  check(SurvivorMovementWatch.shouldRequest(false,false,100,10));
+  w.reset();
+  check(!w.routeStalled(1,2,0,false));
+  check(!w.routeStalled(1,2,79,false));
+  check(w.routeStalled(1,2,80,false));
+  check(!w.routeStalled(1,1.8,81,false));
+  check(!w.routeStalled(2,2,200,false));
+  check(!w.routeStalled(2,2,300,true));
+  check(w.routeStalled(2,2,380,false));
  }
  static void check(boolean b){if(!b)throw new AssertionError();}
 }
