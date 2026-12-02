@@ -1030,6 +1030,7 @@ public final class SurvivorService extends CommandBase {
         if(server!=null)updateAgentStatus(server);
         publishedPlayers=null;publishedProfiles=java.util.Collections.emptyList();
         if(server!=null)for(WorldServer world:server.worlds)if(world!=null)world.getPerWorldStorage().saveAllData();
+        ManhuntLiveBridge.stop();
         SurvivorTrace.stop();
     }
     void showParticipants(MinecraftServer server,ICommandSender sender){
@@ -1127,11 +1128,13 @@ public final class SurvivorService extends CommandBase {
     }
     @SubscribeEvent public void onLogout(PlayerEvent.PlayerLoggedOutEvent event){
         if(event.player instanceof EntityPlayerMP player && !(player instanceof SurvivorPlayer) && !(player instanceof net.minecraftforge.common.util.FakePlayer)){
+            ManhuntLiveBridge.event("leave",player.getName(),"",false);
             AutomataMod.LOGGER.info("Real player logout: {}; live AI: {}; dimension: {}; AI tick avg: {} ms",player.getName(),bots.size(),player.world.provider.getDimension(),meanAiMs);
         }
     }
     @SubscribeEvent public void onLogin(PlayerEvent.PlayerLoggedInEvent event) {
         if (event.player instanceof EntityPlayerMP player && !(player instanceof SurvivorPlayer) && !(player instanceof net.minecraftforge.common.util.FakePlayer) && player.connection != null) {
+            ManhuntLiveBridge.event("join",player.getName(),"",false);
             player.sendMessage(new TextComponentString("Состав участников: /participants"));
         }
     }
@@ -1146,7 +1149,17 @@ public final class SurvivorService extends CommandBase {
         data.addProperty("type","chat");data.addProperty("player",player.getName());
         data.addProperty("text",text);data.addProperty("ai",false);
         AutomataMod.LOGGER.info("MANHUNT_PLAYER_CHAT "+data.toString());
-        SurvivorChatBridge.publish(player.getServer(),player.getName(),text);
+        if(ManhuntLiveBridge.enabled())ManhuntLiveBridge.event("chat",player.getName(),text,false);
+        else SurvivorChatBridge.publish(player.getServer(),player.getName(),text);
+    }
+    @SubscribeEvent(priority=net.minecraftforge.fml.common.eventhandler.EventPriority.LOWEST,receiveCanceled=false)
+    public void liveHumanDeath(net.minecraftforge.event.entity.living.LivingDeathEvent event){
+        if(event.getEntityLiving() instanceof EntityPlayerMP player&&!(player instanceof SurvivorPlayer)&&!(player instanceof net.minecraftforge.common.util.FakePlayer))
+            ManhuntLiveBridge.event("death",player.getName(),event.getSource().getDeathMessage(player).getUnformattedText(),false);
+    }
+    @SubscribeEvent public void liveAdvancement(net.minecraftforge.event.entity.player.AdvancementEvent event){
+        if(event.getEntityPlayer() instanceof EntityPlayerMP player&&!(player instanceof SurvivorPlayer)&&!(player instanceof net.minecraftforge.common.util.FakePlayer)&&event.getAdvancement().getDisplay()!=null)
+            ManhuntLiveBridge.event("advancement",player.getName(),event.getAdvancement().getDisplay().getTitle().getUnformattedText(),false);
     }
     private int nextHumanHelp;
     private void rememberStaffChat(EntityPlayerMP sender,SurvivorPlayer bot,String msg,String answer){
@@ -1334,6 +1347,7 @@ public final class SurvivorService extends CommandBase {
             }
         }
         MinecraftServer server=net.minecraftforge.fml.common.FMLCommonHandler.instance().getMinecraftServerInstance();
+        if(server!=null)ManhuntLiveBridge.tick(server,bots.values());
         if(server!=null&&ticks%20==0)try{population.tick(server,this,stressed||(System.nanoTime()-start)>4_000_000L);}catch(RuntimeException | LinkageError ex){population.failure(ex);}
         if(server!=null&&ticks%200==0&&!stressed){SurvivorSkins.prewarm(server);for(SurvivorPlayer bot:bots.values())if(bot.isEntityAlive()&&SurvivorSkins.apply(server,bot.getGameProfile())){broadcast(server,new SPacketPlayerListItem(SPacketPlayerListItem.Action.REMOVE_PLAYER,bot));broadcast(server,new SPacketPlayerListItem(SPacketPlayerListItem.Action.ADD_PLAYER,bot));}}
         if(server!=null&&ticks%20==0){updateTabIndicators(server);updateAgentStatus(server);try{SurvivorChunkLoader.tick(bots.values(),stressed||(System.nanoTime()-start)>4_000_000L);}catch(RuntimeException|LinkageError ex){AutomataMod.LOGGER.warn("AI chunk window unavailable",ex);SurvivorChunkLoader.clear();}}
