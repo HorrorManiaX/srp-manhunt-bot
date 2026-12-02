@@ -186,7 +186,7 @@ public final class SurvivorService extends CommandBase {
         sender.sendMessage(new TextComponentString("TGCHAT_OK"));
     }
     private final Map<UUID,Integer> kupolCooldown=new LinkedHashMap<>();
-    private boolean reportKupol(MinecraftServer server,UUID sender,String msg,boolean trusted){
+    private boolean reportKupol(MinecraftServer server,UUID sender,String msg,boolean trusted,String commander){
         var report=SurvivorChatPolicy.kupolReport(msg);
         if(report==SurvivorChatPolicy.SquadReport.NONE)return false;
         if(ticks<kupolCooldown.getOrDefault(sender,0))return true;
@@ -195,7 +195,7 @@ public final class SurvivorService extends CommandBase {
         telegramPending.values().removeIf(t->t.sender().equals(sender));
         for(SurvivorPlayer bot:new ArrayList<>(bots.values())){
             if(!bot.isEntityAlive())continue;
-            String answer=bot.kupolReport(report,trusted);
+            String answer=bot.kupolReport(report,trusted,commander);
             SurvivorTelemetry.event("chat",bot,answer);
             TextComponentString line=new TextComponentString("<"+bot.getName()+"> "+answer);
             for(EntityPlayerMP p:server.getPlayerList().getPlayers())p.sendMessage(line.createCopy());
@@ -208,7 +208,7 @@ public final class SurvivorService extends CommandBase {
         TextComponentString line=new TextComponentString("[TG] <"+display+"> "+msg);
         for(EntityPlayerMP p:server.getPlayerList().getPlayers())p.sendMessage(line.createCopy());
         AutomataMod.LOGGER.info("MANHUNT_TG_INGRESS accepted nick={} chars={}",display,msg.length());
-        if(reportKupol(server,uid,msg,SurvivorAdminPolicy.authorized(role)))return;
+        if(reportKupol(server,uid,msg,SurvivorAdminPolicy.authorized(role),display))return;
         var topic=SurvivorChatPolicy.topic(msg);
         ChatMemory memory=telegramMemory.get(uid);
         if(memory!=null&&ticks-memory.tick()>TELEGRAM_DIALOGUE_TICKS)memory=null;
@@ -1263,7 +1263,7 @@ public final class SurvivorService extends CommandBase {
         EntityPlayerMP sender=event.getPlayer();
         if(sender instanceof SurvivorPlayer||sender instanceof net.minecraftforge.common.util.FakePlayer||bots.isEmpty())return;
         String msg=SurvivorDialogue.sanitize(event.getMessage());if(msg.isEmpty())return;
-        if(reportKupol(sender.getServer(),sender.getUniqueID(),msg,side(sender)==SurvivorChatPolicy.Side.HUMAN))return;
+        if(reportKupol(sender.getServer(),sender.getUniqueID(),msg,side(sender)==SurvivorChatPolicy.Side.HUMAN,sender.getName()))return;
         if(handleStaffChat(sender,msg))return;
         if(chatQueue.size()>=12||modelPending.containsKey(sender.getUniqueID()))return;
         for(ChatTurn pending:chatQueue)if(pending.sender().equals(sender.getUniqueID()))return;

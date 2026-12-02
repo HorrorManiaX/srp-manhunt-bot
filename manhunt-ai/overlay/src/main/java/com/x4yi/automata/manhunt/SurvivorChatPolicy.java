@@ -50,6 +50,37 @@ public final class SurvivorChatPolicy {
         if(alias.isEmpty())return false;
         return nameToken(m,"(?:"+alias+")"+Pattern.quote(suffix));
     }
+    static String radioCallsign(String name){
+        String n=normalize(name);if(n.startsWith("ai_"))n=n.substring(3);
+        return switch(n){
+            case "roman" -> "Эхо-7";
+            case "dream" -> "Эхо-2";
+            case "lololoshka" -> "Эхо-3";
+            case "viktor","victor" -> "Эхо-4";
+            default -> "Эхо-"+(10+Math.floorMod(n.hashCode(),990));
+        };
+    }
+    static String radioHeader(String name,String commander,boolean trusted,int variant){
+        String call=radioCallsign(name);
+        if(!trusted)return call+", на связи.";
+        String n=normalize(commander);
+        String who=n.equals("угроза")||n.equals("darknessris4s")?"Угрозе":"командованию";
+        return switch(Math.floorMod(variant,4)){
+            case 0 -> call+" "+who+", докладываю:";
+            case 1 -> who.substring(0,1).toUpperCase(java.util.Locale.ROOT)+who.substring(1)+", здесь "+call+".";
+            case 2 -> call+", "+who+" на связь.";
+            default -> "На связи "+call+". Доклад "+who+":";
+        };
+    }
+    static String radioSituation(boolean enemy,String enemyName,int distance,boolean open,int dim,int phase,int hp,int maxHp,int variant){
+        String place=dim==-1?"в Незере":dim==1?"в Энде":dim!=0?"в другом измерении":open?"на открытой местности":"под крышей";
+        String contact=enemy?"Визуальный контакт: "+enemyName+", дистанция около "+distance+" блоков.":switch(Math.floorMod(variant,3)){
+            case 0 -> "Визуального контакта нет.";
+            case 1 -> "В поле зрения противника нет.";
+            default -> "Противника пока не наблюдаю.";
+        };
+        return place.substring(0,1).toUpperCase(java.util.Locale.ROOT)+place.substring(1)+". "+contact+" Фаза "+phase+". "+(hp<maxHp/2?"Ранен, состояние тяжелое":hp<maxHp?"Есть ранения":"Без ранений")+" ("+hp+"/"+maxHp+" ХП).";
+    }
     enum SquadReport { NONE, SITUATION, TASKS }
     static SquadReport kupolReport(String raw){
         String s=normalize(raw);

@@ -31,6 +31,12 @@ public final class FastChatSelfTest {
   check(SurvivorChatPolicy.kupolReport("отряд купол доклад")==SurvivorChatPolicy.SquadReport.TASKS);
   check(SurvivorChatPolicy.kupolReport("отряд Купол какие задачи выполняете?")==SurvivorChatPolicy.SquadReport.TASKS);
   check(SurvivorChatPolicy.kupolReport("Roman доклад")==SurvivorChatPolicy.SquadReport.NONE);
+  check(SurvivorChatPolicy.radioCallsign("Roman").equals("Эхо-7"));
+  check(SurvivorChatPolicy.radioCallsign("ai_Roman").equals("Эхо-7"));
+  check(SurvivorChatPolicy.radioHeader("Roman","Darknessris4s",true,0).equals("Эхо-7 Угрозе, докладываю:"));
+  check(!SurvivorChatPolicy.radioHeader("Roman","Угроза",false,0).contains("Угрозе"));
+  check(SurvivorChatPolicy.radioSituation(false,"",0,true,0,4,20,20,0).contains("Визуального контакта нет"));
+  check(SurvivorChatPolicy.radioSituation(true,"Rupter",12,false,0,4,8,20,0).contains("Rupter"));
   check(!SurvivorFastChat.hiveLure("Роман убей паразита"));
   check(SurvivorFastChat.lureReply(3,new java.util.Random()).isEmpty());
   check(SurvivorFastChat.badModelReply("щас копаю, не тяни с栲ом"));

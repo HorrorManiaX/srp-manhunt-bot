@@ -408,17 +408,27 @@ public final class SurvivorPlayer extends EntityPlayerMP {
             case IDLE -> "Пока осматриваюсь.";
         };
     }
-    String kupolReport(SurvivorChatPolicy.SquadReport type,boolean trusted){
-        if(!trusted)return "на связи, за людей. Подробный доклад передам командованию.";
+    String kupolReport(SurvivorChatPolicy.SquadReport type,boolean trusted,String commander){
+        int variant=getRNG().nextInt(12);
+        String header=SurvivorChatPolicy.radioHeader(getName(),commander,trusted,variant);
+        if(!trusted)return header+" Подробности только командованию. Приём.";
+        String activity=SurvivorFastChat.casual(spokenStatus());
+        if(!activity.isEmpty())activity=Character.toUpperCase(activity.charAt(0))+activity.substring(1);
+        String ending=switch(variant%4){case 0 -> " Приём.";case 1 -> " Доклад окончен.";case 2 -> " Остаюсь на связи.";default -> "";};
         if(type==SurvivorChatPolicy.SquadReport.SITUATION){
             var phase=SurvivorSrpPhase.state((WorldServer)world);
             var enemy=visibleEnemy();
-            String threat=enemy==null?"противника в поле зрения не подтверждаю":"вижу противника: "+enemy.getName()+", около "+Math.round(getDistance(enemy))+" блоков";
-            String place=world.provider.getDimension()==0?(world.canSeeSky(getPosition())?"на открытой местности":"под крышей или под землей"):world.provider.getDimension()==-1?"в Незере":world.provider.getDimension()==1?"в Энде":"в другом измерении";
-            return "фаза SRP "+phase.phase()+", "+place+", "+threat+". ХП "+Math.round(getHealth())+"/"+Math.round(getMaxHealth())+". "+SurvivorFastChat.casual(spokenStatus());
+            String report=SurvivorChatPolicy.radioSituation(enemy!=null,enemy==null?"":enemy.getName(),enemy==null?0:Math.round(getDistance(enemy)),world.canSeeSky(getPosition()),world.provider.getDimension(),phase.phase(),Math.round(getHealth()),Math.round(getMaxHealth()),variant);
+            if(revival.downed())report+=" Тяжело ранен, передвигаться не могу.";
+            if(dangerousHere())report+=" Позиция опасна.";
+            return header+" "+report+" "+activity+"."+ending;
         }
         var c=SurvivorMemory.get((WorldServer)world).counters(getUniqueID());
-        return SurvivorFastChat.casual(spokenStatus())+". "+work.factualPlan()+". Всего добыл "+c.mined()+", скрафтил "+c.crafted()+", поставил "+c.placed()+" блоков. "+(navigationBlocked()?"Есть проблема с маршрутом.":"");
+        String plan=work.factualPlan();
+        if(plan.startsWith("сейчас: ")&&plan.contains(". дальше: "))plan="Следующая цель: "+plan.substring(plan.indexOf(". дальше: ")+10);
+        String counters="За всё время: добыча "+c.mined()+", крафт "+c.crafted()+", установлено блоков "+c.placed()+".";
+        String problem=navigationBlocked()?" Маршрут заблокирован, ищу обход.":"";
+        return header+" "+activity+". "+plan.replaceAll("[.]+$","")+". "+counters+problem+ending;
     }
     String dialogueContext(){return "характер: "+SurvivorPersonality.description(personality())+"; хп "+Math.round(getHealth())+"/"+Math.round(getMaxHealth())+"; "+spokenStatus()+"; стройка: "+SurvivorFastChat.buildReport(placedBlocks,skippedBlocks,fortification.size()+(buildGoal==null?0:1),navigationBlocked());}
     String technologyGoalId(){return work.goalId();}
