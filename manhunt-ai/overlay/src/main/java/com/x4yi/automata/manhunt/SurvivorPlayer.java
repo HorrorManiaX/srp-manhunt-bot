@@ -1616,8 +1616,8 @@ public final class SurvivorPlayer extends EntityPlayerMP {
                 BlockPos p=node.pos().offset(f).up(dy);
                 if(p.distanceSq(here)>36||seen.contains(p)||!localEdge(node.pos(),p))continue;
                 seen.add(p);BlockPos first=node.first()==null?p:node.first();
-                if(node.first()==null&&dy==0&&!SurvivorTerrain.safeStep(world,posX,posY,posZ,f.getXOffset()*.55,f.getZOffset()*.55))continue;
-                double d=p.distanceSq(goal);
+                if(node.first()==null&&dy==0&&!SurvivorTerrain.routeWalk(this,f.getXOffset()*.25,f.getZOffset()*.25))continue;
+                double d=p.distanceSq(goal)+Math.min(3,routeFailures.get(PackedPos.pack(p.getX(),p.getY(),p.getZ()))*.01);
                 if(d<score){score=d;best=first;}
                 queue.addLast(new LocalNode(p,first));
             }
@@ -1625,7 +1625,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         return best;
     }
     private void walkLocal(BlockPos goal){
-        if(getDistanceSqToCenter(goal)<2.25)return;
+        if(getDistanceSqToCenter(goal)<(recoveringNavigation?.65:2.25))return;
         BlockPos here=getPosition();
         if(localStep!=null&&goal.equals(localGoal)&&getDistanceSqToCenter(localStep)<.45){localStep=null;localRetry=age;}
         if(localStep==null||!goal.equals(localGoal)||!localEdge(here,localStep)||localOrigin!=null&&here.distanceSq(localOrigin)>4){
@@ -1963,7 +1963,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
             }
             return;
         }
-        if(!path.isComplete()&&plannedGoal!=null){rememberPartial();nextPlan=Math.min(nextPlan,age+5);}
+        if(!path.isEmpty()&&!path.isComplete()&&plannedGoal!=null){rememberPartial();nextPlan=Math.min(nextPlan,age+5);}
     }
 
     private void lookAt(double x, double y, double z) {

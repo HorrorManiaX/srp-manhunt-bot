@@ -438,6 +438,12 @@ final class SurvivorWork {
             if(industrialStep())return;
             if(age>=nextSeasonResource){nextSeasonResource=age+100;if(acquire(bot.seasonMissingResource()))return;}
         }
+        // An active fallback goal owns its resource survey across planning ticks; do not
+        // reset the scan cursor when the normal stock policy returns IDLE.
+        if(!idleObjective.isEmpty()&&age<idleDeadline&&exactCount(idleObjective)<idleObjective.getCount()&&collectGoal.isEmpty()&&!hasAdminMission()&&!technology.active()&&!bot.journey().expeditionActive()&&!bot.schematic().active()){
+            if(acquire(idleObjective))return;
+            idleObjective=ItemStack.EMPTY;
+        }
         SurvivorProgression.Task next=taskChain.select(stock(),role);
         if(next!=task || requestedOre!=null){clear();requestedOre=null;task=next;}
         else if(gather.destination()!=null)gather.clear();
@@ -733,9 +739,9 @@ final class SurvivorWork {
             if(acquire(goal)){SurvivorTrace.event(bot,"idle_objective","item="+goal.getItem().getRegistryName()+" need="+goal.getCount());return true;}
         }
         idleObjective=ItemStack.EMPTY;
-        // If stocks are sufficient, deliberately search nearby natural loot and supplies, not random patrol.
-        if(task!=SurvivorProgression.Task.WOOD||requestedOre!=null){clear();requestedOre=null;task=SurvivorProgression.Task.WOOD;}
-        return findResource();
+        // All quotas fulfilled: explore new loaded areas rather than endlessly overfilling inventory.
+        if(age>=recoveryRetry&&relocate()){searchStatus="exploring new area for supplies";return true;}
+        return false;
     }
     private boolean industrialStep(){return industrialStep(false);}
     private boolean industrialStep(boolean forceIron){

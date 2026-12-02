@@ -126,7 +126,7 @@ public final class SurvivorService extends CommandBase {
             &&(!turn.ambient()||player instanceof SurvivorPlayer ally&&bot.calmForSupply()&&ally.calmForSupply()&&bot.getDistanceSq(ally)<=256);
     }
     private void emit(ChatTurn turn,SurvivorPlayer bot,String answer){
-        answer=SurvivorFastChat.casual(SurvivorDialogue.sanitize(answer));if(SurvivorFastChat.badModelReply(answer))answer=SurvivorDialogue.sanitize(turn.reply());if(answer.isEmpty()||!speech.accept(answer))return;
+        answer=SurvivorFastChat.casual(SurvivorDialogue.sanitize(answer));if(SurvivorFastChat.badModelReply(answer))answer=SurvivorFastChat.casual(SurvivorDialogue.sanitize(turn.reply()));if(answer.isEmpty()||!speech.accept(answer))return;
         SurvivorTelemetry.event("chat",bot,answer);
         // Public chat, same audience as ServerChatEvent. No tactical secrets or coordinates in replies.
         TextComponentString line=new TextComponentString("<"+bot.getName()+"> "+answer);
