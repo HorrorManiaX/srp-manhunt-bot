@@ -14,7 +14,7 @@ final class SurvivorSrpPhase{
     static State state(WorldServer world){
         long now=world.getTotalWorldTime();
         State old=cache.get(world);
-        if(old!=null&&now>=old.tick()&&now-old.tick()<100)return old;
+        if(old!=null&&now>=old.tick()&&now-old.tick()<20)return old;
         int p=-1,g=-1;
         try{
             if(!initialized){

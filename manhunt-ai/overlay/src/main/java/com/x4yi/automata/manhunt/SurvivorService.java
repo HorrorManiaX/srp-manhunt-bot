@@ -1156,6 +1156,9 @@ public final class SurvivorService extends CommandBase {
     public void liveHumanDeath(net.minecraftforge.event.entity.living.LivingDeathEvent event){
         if(event.getEntityLiving() instanceof EntityPlayerMP player&&!(player instanceof SurvivorPlayer)&&!(player instanceof net.minecraftforge.common.util.FakePlayer))
             ManhuntLiveBridge.event("death",player.getName(),event.getSource().getDeathMessage(player).getUnformattedText(),false);
+        if(event.getEntityLiving() instanceof EntityPlayerMP victim&&event.getSource().getTrueSource() instanceof EntityPlayerMP killer
+            &&!(killer instanceof SurvivorPlayer)&&!(killer instanceof net.minecraftforge.common.util.FakePlayer)&&killer!=victim)
+            ManhuntLiveBridge.event("player_kill",killer.getName(),victim.getName(),false);
     }
     @SubscribeEvent public void liveAdvancement(net.minecraftforge.event.entity.player.AdvancementEvent event){
         if(event.getEntityPlayer() instanceof EntityPlayerMP player&&!(player instanceof SurvivorPlayer)&&!(player instanceof net.minecraftforge.common.util.FakePlayer)&&event.getAdvancement().getDisplay()!=null)

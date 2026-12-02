@@ -32,6 +32,10 @@ public final class ManhuntLiveBridge {
     private static int ticks;
     private static String previous="";
     private static volatile long sequence;
+    private static volatile String archiveWorld="";
+    private static volatile JsonArray archivePlayers=new JsonArray();
+    private static volatile boolean ready;
+    private static boolean startAnnounced;
     private ManhuntLiveBridge(){}
     public static final class Identity extends WorldSavedData {
         private String id=UUID.randomUUID().toString();
@@ -88,7 +92,7 @@ public final class ManhuntLiveBridge {
         public void onOpen(WebSocket s){s.request(1);}
         public CompletionStage<?> onText(WebSocket s,CharSequence data,boolean last){
             if(buf.length()+data.length()>65536){s.abort();if(socket==s)socket=null;return CompletableFuture.completedFuture(null);}
-            buf.append(data);if(last){String line=buf.toString();buf.setLength(0);try{receive(JsonParser.parseString(line).getAsJsonObject());}catch(RuntimeException ignored){}}
+            buf.append(data);if(last){String line=buf.toString();buf.setLength(0);try{receive(new JsonParser().parse(line).getAsJsonObject());}catch(RuntimeException ignored){}}
             s.request(1);return CompletableFuture.completedFuture(null);
         }
         public CompletionStage<?> onClose(WebSocket s,int status,String reason){if(socket==s)socket=null;return CompletableFuture.completedFuture(null);}
@@ -131,25 +135,70 @@ public final class ManhuntLiveBridge {
     static void tick(MinecraftServer server,Collection<SurvivorPlayer> bots){
         if(!enabled()||server==null||server.getWorld(0)==null)return;
         owner=server;stopping=false;connect();
+        if(!startAnnounced){startAnnounced=true;event("server_started","","",false);}
         if(++ticks%20!=0||socket==null)return;
         WorldServer w=server.getWorld(0);
-        JsonObject j=new JsonObject();j.addProperty("kind","snapshot");j.addProperty("boot",BOOT);j.addProperty("world_id",identity(w).id);
+        String worldId=identity(w).id;
+        if(!worldId.equals(archiveWorld)){
+            archiveWorld=worldId;archivePlayers=new JsonArray();ready=false;
+            Path dir=w.getSaveHandler().getWorldDirectory().toPath();
+            io.execute(()->loadArchive(dir,worldId));
+        }
+        JsonObject j=new JsonObject();j.addProperty("kind","snapshot");j.addProperty("boot",BOOT);j.addProperty("world_id",worldId);
         j.addProperty("world_root",w.getSaveHandler().getWorldDirectory().getName());j.addProperty("world_time",w.getTotalWorldTime());
         j.addProperty("max_count",server.getPlayerList().getMaxPlayers());
-        JsonArray names=new JsonArray();JsonObject kills=new JsonObject(),deaths=new JsonObject(),phases=new JsonObject(),teams=new JsonObject();
+        JsonArray names=new JsonArray(),players=new JsonArray();JsonObject kills=new JsonObject(),deaths=new JsonObject(),phases=new JsonObject(),teams=new JsonObject();
+        Set<String> onlineNames=new HashSet<>();
         List<EntityPlayerMP> participants=new ArrayList<>(server.getPlayerList().getPlayers());for(SurvivorPlayer b:bots)if(b.isEntityAlive())participants.add(b);
         for(EntityPlayerMP player:participants){
-            String name=player.getName();names.add(name);
+            String name=player.getName();names.add(name);onlineNames.add(name.toLowerCase(Locale.ROOT));
             var board=w.getScoreboard();
             for(String key:List.of("kills","deaths")){var obj=board.getObjective(key);if(obj!=null&&board.entityHasObjective(name,obj)){int v=board.getOrCreateScore(name,obj).getScorePoints();(key.equals("kills")?kills:deaths).addProperty(name,v);}}
+            JsonObject row=new JsonObject();row.addProperty("name",name);row.addProperty("uuid",player.getUniqueID().toString());
+            row.addProperty("ai",player instanceof SurvivorPlayer);
+            try{
+                var stats=player.getStatFile();
+                int k=stats.readStat(net.minecraft.stats.StatList.PLAYER_KILLS),d=stats.readStat(net.minecraft.stats.StatList.DEATHS);
+                if(!kills.has(name))kills.addProperty(name,k);if(!deaths.has(name))deaths.addProperty(name,d);
+                row.addProperty("kills",kills.get(name).getAsInt());row.addProperty("deaths",deaths.get(name).getAsInt());
+                row.addProperty("play_ticks",stats.readStat(net.minecraft.stats.StatList.PLAY_ONE_MINUTE));row.addProperty("last_seen",System.currentTimeMillis()/1000);
+                players.add(row);
+            }catch(RuntimeException ex){AutomataMod.LOGGER.debug("Bridge player stats unavailable: "+name);}
         }
+        for(JsonElement entry:archivePlayers){
+            JsonObject row=entry.getAsJsonObject();if(!onlineNames.contains(row.get("name").getAsString().toLowerCase(Locale.ROOT)))players.add(row);
+        }
+        j.add("players",players);j.addProperty("archive_ready",ready);
         for(var team:w.getScoreboard().getTeams()){JsonArray members=new JsonArray();for(String name:team.getMembershipCollection())members.add(name);teams.add(team.getName(),members);}
         for(WorldServer dim:server.worlds)if(dim!=null){var s=SurvivorSrpPhase.state(dim);if(s.phase()<0)continue;JsonObject info=new JsonObject();info.addProperty("dimension",dim.provider.getDimension());info.addProperty("phase",s.phase());info.addProperty("generation",s.generation());phases.add(Integer.toString(dim.provider.getDimension()),info);}
         j.add("names",names);j.add("kills",kills);j.add("deaths",deaths);j.add("phases",phases);j.add("teams",teams);j.addProperty("count",participants.size());
         send(j);
     }
+    private static int stat(JsonObject o,String key){try{return o.has(key)?o.get(key).getAsInt():0;}catch(Exception ex){return 0;}}
+    private static void loadArchive(Path dir,String id){
+        JsonArray rows=new JsonArray();
+        try{
+            Path cache=Path.of("usercache.json");
+            if(Files.isRegularFile(cache)&&Files.size(cache)<16_000_000){
+                JsonArray profiles=new JsonParser().parse(Files.readString(cache)).getAsJsonArray();
+                for(JsonElement e:profiles){
+                    if(rows.size()>=512)break;
+                    JsonObject p=e.getAsJsonObject();String uuid=str(p,"uuid"),name=str(p,"name");
+                    if(!uuid.matches("[0-9a-fA-F-]{36}")||!name.matches("[A-Za-z0-9_]{1,16}"))continue;
+                    Path statFile=dir.resolve("stats").resolve(uuid+".json");
+                    if(!Files.isRegularFile(statFile)||Files.size(statFile)>2_000_000)continue;
+                    try{
+                        JsonObject data=new JsonParser().parse(Files.readString(statFile)).getAsJsonObject();
+                        JsonObject row=new JsonObject();row.addProperty("name",name);row.addProperty("uuid",uuid);row.addProperty("kills",stat(data,"stat.playerKills"));row.addProperty("deaths",stat(data,"stat.deaths"));row.addProperty("play_ticks",stat(data,"stat.playOneMinute"));row.addProperty("last_seen",Files.getLastModifiedTime(statFile).toMillis()/1000);rows.add(row);
+                    }catch(Exception ignored){}
+                }
+            }
+        }catch(Exception ex){AutomataMod.LOGGER.debug("Bridge offline stats unavailable: "+ex.getClass().getSimpleName());}
+        if(id.equals(archiveWorld)){archivePlayers=rows;ready=true;}
+    }
     static void stop(){
-        stopping=true;owner=null;WebSocket s=socket;socket=null;
-        if(s!=null)io.execute(()->{try{s.sendClose(1000,"server stopping").get(2,TimeUnit.SECONDS);}catch(Exception e){s.abort();}});
+        if(enabled())event("server_stopping","","",false);
+        stopping=true;owner=null;WebSocket s=socket;
+        if(s!=null)io.execute(()->{try{s.sendClose(1000,"server stopping").get(2,TimeUnit.SECONDS);}catch(Exception e){s.abort();}finally{if(socket==s)socket=null;}});
     }
 }
