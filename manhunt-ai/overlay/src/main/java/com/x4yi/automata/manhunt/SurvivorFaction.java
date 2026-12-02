@@ -51,6 +51,43 @@ final class SurvivorFaction {
             AutomataMod.LOGGER.warn("Could not restore AI Cotesia faction for respawn",e);return false;
         }
     }
+    /** Migrate a previously admitted human AI without replaying the initial choice packet. */
+    static boolean restoreLegacyHuman(SurvivorPlayer bot){
+        if(!Loader.isModLoaded("srpcotesia"))return true;
+        try{
+            Class<?> provider=Class.forName("com.srpcotesia.capability.CapabilityParasitePlayer");
+            Object cap=provider.getMethod("get",EntityPlayer.class).invoke(null,bot);
+            if(cap==null)return false;
+            Method decision=cap.getClass().getMethod("hasMadeDecision");
+            Method parasite=cap.getClass().getMethod("isParasite");
+            if(Boolean.TRUE.equals(parasite.invoke(cap)))return false;
+            if(Boolean.TRUE.equals(decision.invoke(cap)))return true;
+            for(String name:new String[]{"setHasMadeDecision","setMadeDecision","setDecisionMade","setDecision"}){
+                try{
+                    Method setter=cap.getClass().getMethod(name,boolean.class);
+                    setter.invoke(cap,true);
+                    if(human(bot,false))return true;
+                    setter.invoke(cap,false);
+                    if(Boolean.TRUE.equals(parasite.invoke(cap)))return false;
+                }catch(NoSuchMethodException ignored){}
+            }
+            for(Class<?> type=cap.getClass();type!=null;type=type.getSuperclass()){
+                for(String name:new String[]{"hasMadeDecision","madeDecision","decisionMade"}){
+                    try{
+                        var field=type.getDeclaredField(name);
+                        if(field.getType()!=boolean.class||java.lang.reflect.Modifier.isStatic(field.getModifiers())||java.lang.reflect.Modifier.isFinal(field.getModifiers()))continue;
+                        field.setAccessible(true);boolean before=field.getBoolean(cap);field.setBoolean(cap,true);
+                        if(human(bot,false))return true;
+                        field.setBoolean(cap,before);
+                    }catch(NoSuchFieldException ignored){}
+                }
+            }
+            AutomataMod.LOGGER.warn("Legacy Cotesia decision layout unsupported for AI {}; not replaying faction selection",bot.getName());
+        }catch(ReflectiveOperationException|RuntimeException|LinkageError e){
+            AutomataMod.LOGGER.warn("Could not silently migrate legacy AI faction",e);
+        }
+        return false;
+    }
     static boolean human(SurvivorPlayer bot){return human(bot,true);}
     static boolean human(SurvivorPlayer bot,boolean allowChoice){
         if(!Loader.isModLoaded("srpcotesia"))return true;

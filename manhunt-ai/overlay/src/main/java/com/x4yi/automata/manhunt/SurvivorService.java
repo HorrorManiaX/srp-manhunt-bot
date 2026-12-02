@@ -27,6 +27,7 @@ public final class SurvivorService extends CommandBase {
     public static final SurvivorService INSTANCE = new SurvivorService();
     private static final int MAX = 6;
     private final Map<String, SurvivorPlayer> bots = new LinkedHashMap<>();
+    private final java.util.Set<String> announcedSessions=new java.util.HashSet<>();
     // Dead entity handles are retained only for vanilla TAB packet metadata,
     // never ticked or reinserted into the world.
     private final Map<String, SurvivorPlayer> respawningProfiles=new LinkedHashMap<>();
@@ -848,13 +849,10 @@ public final class SurvivorService extends CommandBase {
             if(escaped)roster.markEscapeAttempt(k,null); // Fall back to ordinary respawn on next pass.
             return false;
         }
-        boolean restored=SurvivorFaction.restore(bot,death.getCompoundTag("cotesiaFaction"));
-        if(!restored&&death.hasKey("cotesiaFaction",10)){
+        if(!roster.restoreFaction(k,bot,death,true)){
             bot.cancelPlanning();throw new CommandException("Saved Cotesia faction could not be restored; respawn deferred");
         }
-        // Old death records did not store the capability: migrate once using
-        // the existing HUMAN choice handler. Subsequent deaths restore it.
-        activate(server,world,bot,!restored,false);
+        activate(server,world,bot,false,false);
         roster.markRecruited(k);roster.acknowledgeRespawn(k);
         SurvivorTelemetry.event("respawn",bot,escaped?"srp_escape":"");
         if(escaped)AutomataMod.LOGGER.info("Manhunt AI {} accepted native SRP escape offer",name);
@@ -905,7 +903,10 @@ public final class SurvivorService extends CommandBase {
         if(relocated)bot.setPositionAndRotation(pos.getX()+.5,pos.getY(),pos.getZ()+.5,bot.rotationYaw,bot.rotationPitch);
         if(relocated&&!SurvivorPermissions.allowed(bot,pos,true)){bot.cancelPlanning();return false;}
         // Keep the original snapshot until activation actually succeeds.
-        activate(server,world,bot,!n.hasKey("player",10));
+        if(!roster.restoreFaction(k,bot,n,true)){
+            bot.cancelPlanning();throw new CommandException("Saved Cotesia faction could not be restored; resume deferred");
+        }
+        activate(server,world,bot,false);
         roster.markRecruited(k);return true;
     }
     private static void announceLifecycle(MinecraftServer server,SurvivorPlayer bot,boolean joined){
@@ -936,7 +937,7 @@ public final class SurvivorService extends CommandBase {
             replacement.setPositionAndRotation(exit.getX()+.5,exit.getY(),exit.getZ()+.5,old.rotationYaw,0);
             replacement.motionX=0;replacement.motionY=0;replacement.motionZ=0;
             replacement.journey().arrived();
-            if(!SurvivorFaction.human(replacement,false)||!destination.spawnEntity(replacement)){old.journey().failed();return false;}
+            if(!roster.restoreFaction(k,replacement,snapshot,false)||!destination.spawnEntity(replacement)){old.journey().failed();return false;}
             spawned=true;
             if(!roster.park(k,replacement)){destination.removeEntityDangerously(replacement);old.journey().failed();return false;}
             old.cancelPlanning();
@@ -962,7 +963,10 @@ public final class SurvivorService extends CommandBase {
         for(WorldServer dimension:server.worlds)if(dimension!=null && dimension.getEntityFromUuid(bot.getUniqueID())!=null){
             bot.cancelPlanning();throw new CommandException("Agent UUID already exists in a loaded world");
         }
-        if(!SurvivorFaction.human(bot,allowChoice)){bot.cancelPlanning();throw new CommandException("Cotesia HUMAN selection failed; AI not activated");}
+        SurvivorRoster roster=SurvivorRoster.get(world);
+        if(allowChoice&&roster.recruited(key(name))){
+            if(!roster.restoreFaction(key(name),bot,roster.death(key(name)),true)){bot.cancelPlanning();throw new CommandException("Existing AI faction could not be restored");}
+        }else if(!SurvivorFaction.human(bot,allowChoice)){bot.cancelPlanning();throw new CommandException("Cotesia HUMAN selection failed; AI not activated");}
         SurvivorSkins.apply(server,bot.getGameProfile());
         bot.ping=tpsIndicator(meanTickMs);
         broadcast(server, new SPacketPlayerListItem(SPacketPlayerListItem.Action.ADD_PLAYER, bot));
@@ -971,7 +975,9 @@ public final class SurvivorService extends CommandBase {
             bots.put(key(name), bot);
             SurvivorRoster.get(world).park(key(name),bot);
             respawningProfiles.remove(key(name));
-            if(announce){SurvivorTelemetry.event("join",bot,"");announceLifecycle(server,bot,true);}
+            if(announcedSessions.add(key(name))){
+                SurvivorTelemetry.event("join",bot,"");announceLifecycle(server,bot,true);
+            }
             updateAgentStatus(server);
         } catch (RuntimeException | CommandException e) {
             bots.remove(key(name));bot.cancelPlanning();
@@ -1052,7 +1058,7 @@ public final class SurvivorService extends CommandBase {
         else{
             respawningProfiles.remove(k);
             broadcast(server,new SPacketPlayerListItem(SPacketPlayerListItem.Action.REMOVE_PLAYER,bot));
-            if(announce){SurvivorTelemetry.event("leave",bot,"");announceLifecycle(server,bot,false);}
+            if(announce&&announcedSessions.remove(k)){SurvivorTelemetry.event("leave",bot,"");announceLifecycle(server,bot,false);}
         }
         updateAgentStatus(server);
     }
@@ -1063,7 +1069,7 @@ public final class SurvivorService extends CommandBase {
             else bot.cancelPlanning();
         }
         if(server!=null)for(SurvivorPlayer old:respawningProfiles.values())broadcast(server,new SPacketPlayerListItem(SPacketPlayerListItem.Action.REMOVE_PLAYER,old));
-        respawningProfiles.clear();bots.clear(); assistance.clear(); dialogue.clear(); chatQueue.clear(); chatMemory.clear(); chatCooldown.clear(); chatRecent.clear(); modelPending.clear(); localPending.clear(); speech.clear(); nextPublicChat=0; nextAmbientChat=0; squadMessages.clear(); lastTickNanos=0; meanAiMs=0; meanTickMs=50; ticks=0; stressed=false;
+        respawningProfiles.clear();bots.clear();announcedSessions.clear(); assistance.clear(); dialogue.clear(); chatQueue.clear(); chatMemory.clear(); chatCooldown.clear(); chatRecent.clear(); modelPending.clear(); localPending.clear(); speech.clear(); nextPublicChat=0; nextAmbientChat=0; squadMessages.clear(); lastTickNanos=0; meanAiMs=0; meanTickMs=50; ticks=0; stressed=false;
     }
     /** Vanilla clients resolve SPacketSpawnPlayer through the tab profile map.
      * PlayerLoggedInEvent is too late: world insertion can start entity tracking first. */
