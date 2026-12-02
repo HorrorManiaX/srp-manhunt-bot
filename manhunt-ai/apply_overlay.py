@@ -213,3 +213,35 @@ patch('navigation/PathResult.java', [
     ('private final long elapsedNanos;','private final long elapsedNanos;\n    private double[] feetHeights;'),
     ('    public boolean isEmpty() {','    public PathResult(long[] steps,byte[] actions,boolean complete,int expanded,long elapsed,double[] heights){\n        this(steps,actions,complete,expanded,elapsed);this.feetHeights=heights.clone();\n    }\n    public double getFeetY(int index){return feetHeights==null?Double.NaN:feetHeights[index];}\n\n    public boolean isEmpty() {')
 ])
+
+# Carry the real initial pose, not just its rounded block, to the physics worker.
+patch('navigation/PathfindingExecutor.java', [
+    ('''            com.x4yi.automata.manhunt.SurvivorGoals.Goal searchGoal) {
+        if (world.isRemote) {''','''            com.x4yi.automata.manhunt.SurvivorGoals.Goal searchGoal) {
+        return submitServerGoal(world,start,goal,cacheChunkRadius,settings,cancelled,nodePenalties,searchGoal,null);
+    }
+
+    public static CompletableFuture<PathResult> submitServerGoal(
+            World world, BlockPos start, BlockPos goal, int cacheChunkRadius,
+            PathfindingSettings settings, AtomicBoolean cancelled,
+            it.unimi.dsi.fastutil.longs.Long2FloatMap nodePenalties,
+            com.x4yi.automata.manhunt.SurvivorGoals.Goal searchGoal,
+            com.x4yi.automata.manhunt.SurvivorContinuousPhysics.Pose initial) {
+        if (world.isRemote) {'''),
+    ('new PathTask(snapshot, start, goal, settings, cancelled, future, nodePenalties, searchGoal)','new PathTask(snapshot, start, goal, settings, cancelled, future, nodePenalties, searchGoal, initial)'),
+    ('private final com.x4yi.automata.manhunt.SurvivorGoals.Goal searchGoal;','private final com.x4yi.automata.manhunt.SurvivorGoals.Goal searchGoal;\n        private final com.x4yi.automata.manhunt.SurvivorContinuousPhysics.Pose initial;'),
+    ('''                com.x4yi.automata.manhunt.SurvivorGoals.Goal searchGoal) {
+            this.searchGoal = searchGoal;''','''                com.x4yi.automata.manhunt.SurvivorGoals.Goal searchGoal,
+                com.x4yi.automata.manhunt.SurvivorContinuousPhysics.Pose initial) {
+            this.searchGoal = searchGoal;
+            this.initial = initial;'''),
+    ('''                            start.getX(), start.getY(), start.getZ(), searchGoal,
+                            settings, cancelled, nodePenalties)''','''                            start.getX(), start.getY(), start.getZ(), searchGoal,
+                            settings, cancelled, nodePenalties,initial)'''),
+    ('''                            start.getX(), start.getY(), start.getZ(), goal.getX(), goal.getY(), goal.getZ(),
+                            settings, cancelled, nodePenalties)
+                        : PathResult.EMPTY;''','''                            start.getX(), start.getY(), start.getZ(),
+                            new com.x4yi.automata.manhunt.SurvivorGoals.Block(new com.x4yi.automata.manhunt.SurvivorRouteSearch.Cell(goal.getX(),goal.getY(),goal.getZ())),
+                            settings, cancelled, nodePenalties,initial)
+                        : PathResult.EMPTY;''')
+])

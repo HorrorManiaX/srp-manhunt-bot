@@ -28,7 +28,7 @@ import java.util.function.BooleanSupplier;
  */
 public final class SurvivorRouteSearch {
     public record Cell(int x,int y,int z){}
-    public record Edge(Cell to,byte action,double cost){}
+    public record Edge(Cell to,byte action,double cost,double feetY){public Edge(Cell to,byte action,double cost){this(to,action,cost,to.y());}}
     public record Route(List<Edge> steps,boolean complete,int expanded){}
     public interface Graph { List<Edge> edges(Cell from); }
     private record State(Cell cell,int used){}

@@ -14,9 +14,10 @@ final class SurvivorPhysicsGraph implements Graph {
     private final PathfindingSettings settings;
     private final Long2FloatMap penalties;
     private final Map<Cell,Pose> stances=new HashMap<>();
-    private final Map<Cell,Double> heights=new HashMap<>();
-    SurvivorPhysicsGraph(SurvivorPhysicsSnapshot world,PathfindingSettings settings,Long2FloatMap penalties){
-        this.world=world;this.settings=settings;this.penalties=penalties;
+    private final Cell root;
+    private final Pose initial;
+    SurvivorPhysicsGraph(SurvivorPhysicsSnapshot world,PathfindingSettings settings,Long2FloatMap penalties,Cell root,Pose initial){
+        this.world=world;this.settings=settings;this.penalties=penalties;this.root=root;this.initial=initial;
     }
     private boolean safe(Cell p){
         int x=p.x(),y=p.y(),z=p.z();
@@ -45,23 +46,25 @@ final class SurvivorPhysicsGraph implements Graph {
         long key=PackedPos.pack(to.x(),to.y(),to.z());
         double penalty=penalties==null?0:Math.max(0,penalties.get(key));
         if(penalty>=160)return;
-        heights.put(to,pose.y());out.add(new Edge(to,action,cost+penalty));
+        out.add(new Edge(to,action,cost+penalty,pose.y()));
     }
-    double height(Cell p){Pose a=normal(p);return heights.getOrDefault(p,a==null?(double)p.y():a.y());}
     private Space withBlock(Space s,int x,int y,int z,Box[] boxes){
         return (xx,yy,zz)->xx==x&&yy==y&&zz==z?boxes:s.boxes(xx,yy,zz);
     }
     @Override public List<Edge> edges(Cell p){
         List<Edge> out=new ArrayList<>(16);
         Pose hint=normal(p);if(hint==null)hint=center(p);
-        Space src=opened(hint,p,p);
-        Pose from=source(p,src);
+        boolean atRoot=p.equals(root)&&initial!=null;
+        if(atRoot)hint=initial;
+        Space src=world;
+        Pose from=atRoot&&free(src,hint)?hint:source(p,src);
+        if(from==null){src=opened(hint,p,p);from=atRoot&&free(src,hint)?hint:source(p,src);}
         if(from==null){
             // A previous mining edge may have cleared this cell. Replan on real edits.
             return out;
         }
         final int x=p.x(),y=p.y(),z=p.z();
-        if(settings.allowScaffolding()&&!shaft(p)&&!water(p)&&physical(src,p)==null&&world.getCellType(x,y-1,z)==BlockCellType.AIR)
+        if(!atRoot&&settings.allowScaffolding()&&!shaft(p)&&!water(p)&&physical(src,p)==null&&world.getCellType(x,y-1,z)==BlockCellType.AIR)
             src=withBlock(src,x,y-1,z,FULL);
         for(int[] d:DIR){
             int nx=x+d[0],nz=z+d[1];boolean diagonal=d[0]!=0&&d[1]!=0;
@@ -94,11 +97,12 @@ final class SurvivorPhysicsGraph implements Graph {
                     }
                 }
                 if(walked){add(out,q,to,operate?OPEN_PASSAGE:PathNodeAction.WALK,distance+(operate?2:.1*Math.abs(rise)));continue;}
-                if(!diagonal&&rise>STEP&&jump(motion,from,to,false)){add(out,q,to,PathNodeAction.JUMP,2.4);continue;}
-                if(!diagonal&&rise< -STEP&&drop(motion,from,to)){add(out,q,to,PathNodeAction.FALL,2+Math.abs(rise));continue;}
+                if(!diagonal&&!operate&&rise>STEP&&jump(motion,from,to,false)){add(out,q,to,PathNodeAction.JUMP,2.4);continue;}
+                if(!diagonal&&!operate&&rise< -STEP&&drop(motion,from,to)){add(out,q,to,PathNodeAction.FALL,2+Math.abs(rise));continue;}
             }
             if(diagonal)continue;
             if(settings.allowSprintJump()&&!water(p)&&!shaft(p))for(int n=2;n<=3;n++){
+                if(normal(new Cell(nx,y,nz))!=null)break;
                 Cell q=new Cell(x+d[0]*n,y,z+d[1]*n);
                 Pose to=normal(q);
                 if(to!=null&&jump(src,from,to,true))add(out,q,to,PathNodeAction.SPRINT_JUMP,n+2);

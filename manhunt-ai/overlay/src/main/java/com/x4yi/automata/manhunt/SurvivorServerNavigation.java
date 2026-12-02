@@ -103,8 +103,11 @@ public final class SurvivorServerNavigation {
     }
     public static PathResult find(INavigationWorldView w,int sx,int sy,int sz,SurvivorGoals.Goal goal,
                                   PathfindingSettings settings,AtomicBoolean cancelled,Long2FloatMap penalties){
+        return find(w,sx,sy,sz,goal,settings,cancelled,penalties,null);
+    }
+    public static PathResult find(INavigationWorldView w,int sx,int sy,int sz,SurvivorGoals.Goal goal,PathfindingSettings settings,AtomicBoolean cancelled,Long2FloatMap penalties,SurvivorContinuousPhysics.Pose initial){
         long start=System.nanoTime();
-        SurvivorPhysicsGraph physics=w instanceof SurvivorPhysicsSnapshot snapshot?new SurvivorPhysicsGraph(snapshot,settings,penalties):null;
+        SurvivorPhysicsGraph physics=w instanceof SurvivorPhysicsSnapshot snapshot?new SurvivorPhysicsGraph(snapshot,settings,penalties,new Cell(sx,sy,sz),initial):null;
         Graph graph=physics==null?p->edges(w,p,penalties,settings):physics;
         Route route=SurvivorRouteSearch.find(graph,new Cell(sx,sy,sz),goal,
             Math.min(8192,settings.maxExpandedNodes()),Math.min(24_000_000L,settings.maxDurationNanos()),()->cancelled!=null&&cancelled.get(),settings.allowScaffolding()?settings.availableScaffoldBlocks():0);
@@ -112,7 +115,7 @@ public final class SurvivorServerNavigation {
         if(route.steps().isEmpty())return PathResult.EMPTY;
         long[] positions=new long[route.steps().size()];byte[] actions=new byte[positions.length];double[] heights=new double[positions.length];
         for(int i=0;i<positions.length;i++){
-            Edge e=route.steps().get(i);Cell p=e.to();positions[i]=PackedPos.pack(p.x(),p.y(),p.z());actions[i]=e.action();heights[i]=physics==null?p.y():physics.height(p);
+            Edge e=route.steps().get(i);Cell p=e.to();positions[i]=PackedPos.pack(p.x(),p.y(),p.z());actions[i]=e.action();heights[i]=e.feetY();
         }
         return new PathResult(positions,actions,route.complete(),route.expanded(),System.nanoTime()-start,heights);
     }
