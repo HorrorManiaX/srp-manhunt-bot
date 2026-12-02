@@ -55,19 +55,22 @@ public final class SurvivorRouteSearch {
     }
     public static Route find(Graph graph,Cell start,SurvivorGoals.Goal goal,int limit,long nanos,BooleanSupplier cancelled,int scaffolds){
         long began=System.nanoTime();
-        PriorityQueue<Node> open=new PriorityQueue<>(Comparator.comparingDouble(Node::priority));
+        PriorityQueue<Node> open=new PriorityQueue<>(Comparator.comparingDouble(Node::priority).thenComparing((a,b)->Double.compare(b.cost(),a.cost())));
+        Map<Cell,List<Edge>> edgeCache=new HashMap<>();
+        Map<Cell,NavigableMap<Integer,Double>> pareto=new HashMap<>();
         Map<State,Double> bestCost=new HashMap<>();
         double initial=goal.heuristic(start);
         Node root=new Node(start,null,null,0,initial,0),closest=root;
         Node[] partial=new Node[COEFFICIENTS.length];double[] partialScores=new double[partial.length];
         Arrays.fill(partial,root);Arrays.fill(partialScores,initial);
         open.add(root);bestCost.put(new State(start,0),0d);
+        pareto.computeIfAbsent(start,k->new TreeMap<>()).put(0,0d);
         int expanded=0;Node detour=null;double detourScore=Double.POSITIVE_INFINITY;
         while(!open.isEmpty()&&expanded<limit){
             if(cancelled.getAsBoolean())return new Route(List.of(),false,expanded);
             if(expanded>0&&System.nanoTime()-began>=nanos)break;
             Node current=open.poll();
-            if(current.cost>bestCost.getOrDefault(new State(current.cell,current.used),Double.POSITIVE_INFINITY))continue;
+            if(current.cost!=bestCost.getOrDefault(new State(current.cell,current.used),Double.POSITIVE_INFINITY))continue;
             expanded++;
             if(goal.isInGoal(current.cell))return route(current,true,expanded);
             double h=goal.heuristic(current.cell);
@@ -83,13 +86,21 @@ public final class SurvivorRouteSearch {
                 double score=h+current.cost/COEFFICIENTS[i];
                 if(score<partialScores[i]){partialScores[i]=score;partial[i]=current;}
             }
-            for(Edge edge:graph.edges(current.cell)){
+            for(Edge edge:edgeCache.computeIfAbsent(current.cell,graph::edges)){
                 if(edge==null||edge.cost<=0||!Double.isFinite(edge.cost))continue;
                 double cost=current.cost+edge.cost;
                 int used=current.used+((edge.action==4||edge.action==5)?1:0);
                 if(used>scaffolds)continue;
                 State state=new State(edge.to,used);
                 if(cost>=bestCost.getOrDefault(state,Double.POSITIVE_INFINITY))continue;
+                // A cheaper arrival with at least as many scaffolds remaining dominates this state.
+                var frontier=pareto.computeIfAbsent(edge.to,k->new TreeMap<>());
+                boolean dominated=false;
+                for(double other:frontier.headMap(used,true).values())if(other<=cost){dominated=true;break;}
+                if(dominated)continue;
+                var it=frontier.tailMap(used,true).entrySet().iterator();
+                while(it.hasNext()){var old=it.next();if(old.getValue()>=cost){bestCost.remove(new State(edge.to,old.getKey()));it.remove();}}
+                frontier.put(used,cost);
                 bestCost.put(state,cost);
                 open.add(new Node(edge.to,current,edge,cost,cost+goal.heuristic(edge.to),used));
             }

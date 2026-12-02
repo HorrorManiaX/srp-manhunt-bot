@@ -1522,7 +1522,10 @@ public final class SurvivorService extends CommandBase {
                 if(com.x4yi.automata.compat.ManhuntCompat.isParasite(bot))SurvivorRoster.get((WorldServer)bot.world).forget(key(bot.getName()));else SurvivorRoster.get((WorldServer)bot.world).park(key(bot.getName()),bot);
                 population.lost(bot.getName(),false);remove(server,bot);continue;
             }
-            try { bot.setStressed(stressed || (System.nanoTime()-start)>4_000_000L); bot.drive(); bot.diagnosticTick(); if(bot.isEntityAlive()&&advanceJourney(bot))continue; if(bot.isEntityAlive()&&Math.floorMod(ticks+Math.floorMod(bot.getUniqueID().hashCode(),1200),1200)==0)SurvivorRoster.get((WorldServer)bot.world).park(key(bot.getName()),bot); } catch (RuntimeException | LinkageError e) {
+            try {
+                if(!stressed&&ticks%20==Math.floorMod(bot.getUniqueID().hashCode(),20)&&(System.nanoTime()-start)<2_000_000L)
+                    com.x4yi.automata.navigation.WorldCacheManager.ensureCorridorCached(bot.world,bot.getPosition(),bot.getPosition(),2);
+                bot.setStressed(stressed || (System.nanoTime()-start)>4_000_000L); bot.drive(); bot.diagnosticTick(); if(bot.isEntityAlive()&&advanceJourney(bot))continue; if(bot.isEntityAlive()&&Math.floorMod(ticks+Math.floorMod(bot.getUniqueID().hashCode(),1200),1200)==0)SurvivorRoster.get((WorldServer)bot.world).park(key(bot.getName()),bot); } catch (RuntimeException | LinkageError e) {
                 AutomataMod.LOGGER.error("Manhunt AI disabled after error: " + bot.getName(), e);
                 population.lost(bot.getName(),false);remove(server, bot);
             }

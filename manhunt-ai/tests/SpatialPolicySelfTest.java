@@ -12,9 +12,9 @@ public final class SpatialPolicySelfTest {
         check(!SurvivorSpatialPolicy.crosses(SurvivorSpatialPolicy.WEST,(byte)0,-1,0));
         check(!SurvivorSpatialPolicy.crosses((byte)0,SurvivorSpatialPolicy.WEST,1,0));
         check(SurvivorSpatialPolicy.crosses((byte)0,SurvivorSpatialPolicy.WEST,0,1));
-        check(SurvivorSpatialPolicy.nodeBudget(true,9)==2048);
-        check(SurvivorSpatialPolicy.nodeBudget(false,9)==8192);
-        check(SurvivorSpatialPolicy.timeBudget(false,9)==48_000_000L);
-        check(SurvivorSpatialPolicy.timeBudget(true,9)==10_000_000L);
+        check(SurvivorSpatialPolicy.nodeBudget(true,9)==4096);
+        check(SurvivorSpatialPolicy.nodeBudget(false,9)==32768);
+        check(SurvivorSpatialPolicy.timeBudget(false,9)==320_000_000L);
+        check(SurvivorSpatialPolicy.timeBudget(true,9)==35_000_000L);
     }
 }

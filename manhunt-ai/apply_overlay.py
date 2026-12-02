@@ -199,6 +199,12 @@ patch('navigation/PathfindingExecutor.java', [
 
 # Capture exact multi-box geometry alongside the bounded upstream section cache.
 patch('navigation/WorldCacheManager.java', [
+    ('MAX_SECTIONS_CACHED_PER_CALL = 4','MAX_SECTIONS_CACHED_PER_CALL = 8'),
+    ('MAX_SECTIONS_PER_SERVER_TICK = 6','MAX_SECTIONS_PER_SERVER_TICK = 8'),
+    ('(Math.min(start.getY(), goal.getY()) - 16) >> 4','(Math.min(start.getY(), goal.getY()) - 32) >> 4'),
+    ('(Math.max(start.getY(), goal.getY()) + 16) >> 4','(Math.max(start.getY(), goal.getY()) + 32) >> 4')
+])
+patch('navigation/WorldCacheManager.java', [
     ('if (cache.needsRefresh(key, nowTick, refreshInterval)) {','if (cache.needsRefresh(key, nowTick, refreshInterval) || !com.x4yi.automata.manhunt.SurvivorPhysicsSnapshot.cached(world,key)) {'),
     ('ExtendedBlockStorage storage = storageArray[sectionY];','ExtendedBlockStorage storage = storageArray[sectionY];\n        com.x4yi.automata.manhunt.SurvivorPhysicsSnapshot.capture(world,chunk,sectionY,storage);'),
     ('public static void invalidateBlock(World world, BlockPos pos) {','public static void invalidateBlock(World world, BlockPos pos) {\n        if(!world.isRemote)com.x4yi.automata.manhunt.SurvivorPhysicsSnapshot.invalidate(world,pos);'),

@@ -51,7 +51,21 @@ public final class SurvivorTerrain {
         // Use the SAME footprint for support discovery and obstruction tests.
         // A carpet touching the edge of the body must count as a step even
         // before the centre of the player reaches that carpet.
+        // Validate the same continuous collision primitive used by the search.
+        // Fall back to the live vanilla boxes for mod-specific entity shapes.
         var body=entity.getEntityBoundingBox().contract(.001,0,.001);
+        var space=SurvivorPhysicsSnapshot.liveSpace(w);
+        var from=new SurvivorContinuousPhysics.Pose(entity.posX,body.minY,entity.posZ);
+        double tx=entity.posX+dx,tz=entity.posZ+dz;
+        double floorY=SurvivorContinuousPhysics.floorAt(space,tx,tz,body.minY-.60,body.minY+Math.min(.6,entity.stepHeight));
+        if(Double.isFinite(floorY)){
+            var to=new SurvivorContinuousPhysics.Pose(tx,floorY,tz);
+            boolean safe=true;
+            for(BlockPos q:BlockPos.getAllInBox(new BlockPos(Math.min(entity.posX,tx)-.3,Math.min(body.minY,floorY)-.1,Math.min(entity.posZ,tz)-.3),new BlockPos(Math.max(entity.posX,tx)+.3,Math.max(body.minY,floorY)+1.79,Math.max(entity.posZ,tz)+.3))){
+                if(hazardous(w,q)||!w.getWorldBorder().contains(q)||w.getBlockState(q).getMaterial()==Material.WATER){safe=false;break;}
+            }
+            if(safe&&SurvivorContinuousPhysics.walk(space,from,to))return null;
+        }
         double height=Math.max(0,Math.min(.6,entity.stepHeight));
         double lastY=body.minY;
         for(double f:new double[]{.5,1}){
@@ -65,7 +79,7 @@ public final class SurvivorTerrain {
                 if(top>=box.minY-.65&&top<=box.minY+height+.001)best=Math.max(best,top);
             }
             if(!Double.isFinite(best))return "no support at "+f+" stepHeight="+height;
-            double feet=Math.max(lastY,best);
+            double feet=best;
             var atFloor=box.offset(0,feet-box.minY+.001,0);
             for(BlockPos q:BlockPos.getAllInBox(new BlockPos(atFloor.minX,atFloor.minY,atFloor.minZ),new BlockPos(atFloor.maxX-.00001,atFloor.maxY-.01,atFloor.maxZ-.00001)))
                 if(hazardous(w,q)||w.getBlockState(q).getMaterial()==Material.WATER||!w.getWorldBorder().contains(q))return "hazard at raised body "+q;

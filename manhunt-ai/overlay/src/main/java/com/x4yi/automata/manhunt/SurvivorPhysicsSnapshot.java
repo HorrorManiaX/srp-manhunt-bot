@@ -14,7 +14,7 @@ import static com.x4yi.automata.manhunt.SurvivorContinuousPhysics.*;
 
 /** Immutable collision volumes from loaded server chunks. No world access from path workers. */
 public final class SurvivorPhysicsSnapshot implements INavigationWorldView, SurvivorTickPhysics.Ground {
-    private static final int CAP=768;
+    private static final int CAP=3072;
     private record Geometry(Box[] closed,Box[] opened,boolean iron,int buttonFace,double slip,byte medium,int level){}
     private static final Geometry AIR=new Geometry(EMPTY,null,false,-1,.6,SurvivorTickPhysics.NORMAL,-1),SOLID=new Geometry(FULL,null,false,-1,.6,SurvivorTickPhysics.NORMAL,-1),WATER_CELL=new Geometry(EMPTY,null,false,-1,.6,SurvivorTickPhysics.WATER,0);
     private record Section(Geometry[] cells){}

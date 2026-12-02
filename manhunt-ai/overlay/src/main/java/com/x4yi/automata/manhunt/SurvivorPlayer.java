@@ -1260,12 +1260,12 @@ public final class SurvivorPlayer extends EntityPlayerMP {
             }
             if(jobGoal!=null&&submittedGoal!=null&&(jobGoal.distanceSq(submittedGoal)>4||orders.exactNavigation(jobGoal)&&!jobGoal.equals(submittedGoal))&&action==SurvivorBrain.Action.PATROL){path=PathResult.EMPTY;plannedGoal=null;nextPlan=age;navigation="stale route discarded";}
             else if(path.length()==0&&submittedGoal!=null&&!atNavigationGoal(submittedGoal)){emptyRoutes++;searchDifficulty=Math.min(4,searchDifficulty+1);navigation="no route";noteNavigationFailure(submittedGoal);if(action==SurvivorBrain.Action.PATROL&&!recoveringNavigation){work.routeFailed(submittedGoal);orders.routeFailed(submittedGoal,age);}if(retreat)abandonEscape(submittedGoal);nextPlan=age+Math.min(100,20+navigationFailures*5);}
-            else {if(path.isComplete()&&path.length()>0)searchDifficulty=Math.max(0,searchDifficulty-1);navigation="server path steps="+path.length()+" complete="+path.isComplete()+" nodes="+path.getExpandedNodes();}
+            else {if(path.isComplete()&&path.length()>0)searchDifficulty=Math.max(0,searchDifficulty-1);else if(!path.isComplete())searchDifficulty=Math.min(4,searchDifficulty+1);navigation="server path steps="+path.length()+" complete="+path.isComplete()+" nodes="+path.getExpandedNodes();}
         }
         boolean harvesting=chain==SurvivorTaskArbiter.Chain.RESOURCE&&!recoveringNavigation&&work.interacting();
         if(harvesting&&(pending!=null||step<path.length()))invalidateRoute();
         if (!harvesting&&SurvivorMovementWatch.shouldRequest(pending!=null,step<path.length(),age,nextPlan) && (onGround||isInWater()||isOnLadder()) && action!=SurvivorBrain.Action.RANGED && action!=SurvivorBrain.Action.MELEE && action!=SurvivorBrain.Action.EAT) {
-            nextPlan=age+(stressed?60:retreat?15:30)+rand.nextInt(10);
+            nextPlan=age+(stressed?20:retreat?5:8)+rand.nextInt(4);
             BlockPos goal=retreat?escapeGoal:target!=null?(visible?target.getPosition():lastThreat):action==SurvivorBrain.Action.BUILD?findBuildApproach():action==SurvivorBrain.Action.SCAVENGE?lootApproach(loot):jobGoal!=null?jobGoal:recoveringNavigation?null:orders.active()?getPosition():patrolGoal();
             if(action==SurvivorBrain.Action.APPROACH&&vagrantThreat()&&goal!=null&&getDistanceSqToCenter(goal)>=47*47){
                 double dx=goal.getX()+.5-posX,dz=goal.getZ()+.5-posZ,len=Math.hypot(dx,dz);BlockPos intermediate=null;
@@ -1274,13 +1274,13 @@ public final class SurvivorPlayer extends EntityPlayerMP {
             }
             if(goal!=null) plannedGoal=goal;
             if(goal!=null&&atNavigationGoal(goal)){path=PathResult.EMPTY;step=0;navigation="at goal";}
-            else if (goal != null && world.isBlockLoaded(goal) && Math.hypot(goal.getX()+.5-posX,goal.getZ()+.5-posZ)<48 && Math.abs(goal.getY()-posY)<144) {
+            else if (goal != null && world.isBlockLoaded(goal) && Math.hypot(goal.getX()+.5-posX,goal.getZ()+.5-posZ)<96 && Math.abs(goal.getY()-posY)<144) {
                 cancelled=new AtomicBoolean();submittedGoal=goal;submittedFrom=getPosition();submittedAt=age;navigation="planning";SurvivorTrace.event(this,"path_request","goal="+goal+" action="+action+" chain="+chain+" terrain="+traceTerrain(getPosition()));
                 submittedSearchGoal=action!=SurvivorBrain.Action.PATROL||recoveringNavigation?null:taskArbiter.current()==SurvivorTaskArbiter.Chain.RESOURCE?work.navigationGoal(goal):taskArbiter.current()==SurvivorTaskArbiter.Chain.ORDER?orders.navigationGoal(goal):null;
                 if(submittedSearchGoal!=null&&submittedSearchGoal.isInGoal(new SurvivorRouteSearch.Cell(getPosition().getX(),getPosition().getY(),getPosition().getZ()))){
                     if(taskArbiter.current()==SurvivorTaskArbiter.Chain.RESOURCE&&work.adoptNavigationGoal(goal,getPosition())){jobGoal=getPosition();plannedGoal=jobGoal;submittedGoal=jobGoal;path=PathResult.EMPTY;step=0;navigation="valid mining stance";}
                     submittedSearchGoal=null;
-                }else pending = PathfindingExecutor.submitServerGoal(world, getPosition(), goal, 1,
+                }else pending = PathfindingExecutor.submitServerGoal(world, getPosition(), goal, 2,
                         new PathfindingSettings(!retreat&&!stressed&&autonomousEnabled()&&hasMiningToolForExpedition(),getFoodStats().getFoodLevel()>8,!stressed&&constructionStock()>4,SurvivorSpatialPolicy.nodeBudget(stressed,searchDifficulty),2,Math.max(0,Math.min(8,constructionStock()-4)),SurvivorSpatialPolicy.timeBudget(stressed,searchDifficulty),true),cancelled,pathPenalties(goal),submittedSearchGoal,new SurvivorContinuousPhysics.Pose(posX,posY,posZ),navigationPhysicsProfile());
             }
         }
@@ -2017,6 +2017,13 @@ public final class SurvivorPlayer extends EntityPlayerMP {
                 if(failure!=null){
                     if(openRouteDoor(near)||openRouteDoor(near.up())||openRouteDoor(p)||openRouteDoor(p.up()))return;
                     if(action==PathNodeAction.JUMP&&onGround&&dy>.15&&standable(p)){jump();moveForward=.35f;return;}
+                    // Try a safe short steering correction instead of blacklisting a valid
+                    // waypoint when the live pose is slightly off the planned centreline.
+                    for(double offset:new double[]{.35,-.35,.70,-.70,1.10,-1.10}){
+                        double a=Math.atan2(uz,ux)+offset,ax=Math.cos(a),az=Math.sin(a);
+                        if(ax*ux+az*uz<=0||!SurvivorTerrain.routeWalk(this,ax*.22,az*.22))continue;
+                        lookAt(posX+ax,posY+getEyeHeight(),posZ+az);moveForward=.35f;return;
+                    }
                     rejectRouteStep(packed,"unsafe walking step: "+failure);return;
                 }
             }
@@ -2027,13 +2034,17 @@ public final class SurvivorPlayer extends EntityPlayerMP {
             double momentum=motionX*ux+motionZ*uz;
             moveForward=(float)SurvivorTickPhysics.steerPower(distance,momentum);
             // Tight OTG corridors need centered, low-momentum walking. Never skip a corner.
-            if(action==PathNodeAction.WALK){moveForward=Math.max(0,Math.min(moveForward,distance<.40?.35f:.65f));}
+            if(action==PathNodeAction.WALK){
+                boolean straight=step+1<path.length()&&path.getAction(step+1)==PathNodeAction.WALK;
+                if(straight){long n=path.getStep(step+1);straight=Math.abs(path.getFeetY(step+1)-feet)<.05&&(PackedPos.unpackX(n)-p.getX())*ux+(PackedPos.unpackZ(n)-p.getZ())*uz>.95;}
+                moveForward=Math.max(0,Math.min(moveForward,distance<.40?.45f:straight?1f:.75f));
+            }
             if(onGround&&(action==PathNodeAction.JUMP&&dy>.58||dy>.65)){
                 if(!validateLiveJump(packed,p.getX()+.5,feet,p.getZ()+.5,false)){rejectRouteStep(packed,"live jump simulation rejected");return;}jump();
             }
             return;
         }
-        if(!path.isEmpty()&&!path.isComplete()&&plannedGoal!=null){rememberPartial();if(plannedGoal!=null)nextPlan=Math.min(nextPlan,age+5);}
+        if(!path.isEmpty()&&!path.isComplete()&&plannedGoal!=null){rememberPartial();if(plannedGoal!=null)nextPlan=Math.min(nextPlan,age+1);}
     }
 
     private void lookAt(double x, double y, double z) {

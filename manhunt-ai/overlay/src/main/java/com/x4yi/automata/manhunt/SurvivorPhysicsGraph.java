@@ -111,14 +111,14 @@ final class SurvivorPhysicsGraph implements Graph {
                         if(openTarget!=null&&walk(door,from,openTarget)){walked=true;operate=true;to=openTarget;motion=door;}
                     }
                 }
-                if(walked){add(out,q,to,operate?OPEN_PASSAGE:PathNodeAction.WALK,distance+(operate?2:.1*Math.abs(rise)));continue;}
+                if(walked){add(out,q,to,operate?OPEN_PASSAGE:PathNodeAction.WALK,distance+(operate?2:.1*Math.abs(rise)));if(dy==0&&Math.abs(rise)<.04)break;continue;}
                 if(!diagonal&&!operate&&rise>STEP&&SurvivorTickPhysics.reaches(motion,from,to,true,false,false)){add(out,q,to,PathNodeAction.JUMP,2.4);continue;}
                 if(!diagonal&&!operate&&rise< -STEP&&SurvivorTickPhysics.reaches(motion,from,to,false,false,true)){add(out,q,to,PathNodeAction.FALL,2+Math.abs(rise));continue;}
             }
             if(diagonal)continue;
             // Ghast-style parkour candidates: elevation varies at the landing, and the
             // simulator, not a fixed gap table, decides feasibility.
-            if(settings.allowSprintJump()&&!water(p)&&!shaft(p)&&normal(new Cell(nx,y,nz))==null)
+            if(settings.allowSprintJump()&&!water(p)&&!shaft(p)&&normal(new Cell(nx,y,nz))==null&&normal(new Cell(nx,y+1,nz))==null&&normal(new Cell(nx,y-1,nz))==null)
                 for(int n=2;n<=4;n++){
                     for(int delta:new int[]{0,1,-1,-2}){
                         if(n==4&&delta>=0)continue;

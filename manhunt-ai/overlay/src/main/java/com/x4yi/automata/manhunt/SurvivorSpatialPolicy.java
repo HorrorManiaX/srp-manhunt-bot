@@ -22,6 +22,6 @@ public final class SurvivorSpatialPolicy {
     public static boolean crosses(byte from,byte to,int dx,int dz){
         return !blocksExit(from,dx,dz)&&!blocksExit(to,-dx,-dz);
     }
-    public static int nodeBudget(boolean stressed,int failures){return stressed?2048:Math.min(8192,4096+Math.max(0,failures)*1024);}
-    public static long timeBudget(boolean stressed,int failures){return stressed?10_000_000L:Math.min(48_000_000L,16_000_000L+Math.max(0,failures)*8_000_000L);}
+    public static int nodeBudget(boolean stressed,int failures){return stressed?4096:Math.min(32768,8192+Math.max(0,failures)*6144);}
+    public static long timeBudget(boolean stressed,int failures){return stressed?35_000_000L:Math.min(320_000_000L,100_000_000L+Math.max(0,failures)*55_000_000L);}
 }
