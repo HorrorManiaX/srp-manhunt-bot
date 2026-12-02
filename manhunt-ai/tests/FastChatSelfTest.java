@@ -9,6 +9,13 @@ public final class FastChatSelfTest {
   check(SurvivorFastChat.work(SurvivorProgression.Task.WOOD,true,false,false,false,"blocked wood").contains("другой путь"));
   check(SurvivorFastChat.badModelReply("Вот как я это сделал бы: всё в порядке"));
   check(!SurvivorFastChat.badModelReply("Держусь, ищу дерево"));
+  check(SurvivorFastChat.buildingQuestion("Как прогресс по строительству Роман?"));
+  check(SurvivorFastChat.buildingQuestion("А что ты построил?"));
+  check(SurvivorFastChat.buildReport(0,981,34,true).contains("застрял"));
+  check(SurvivorFastChat.buildReport(12,1,3,false).contains("12"));
+  check(SurvivorFastChat.badModelReply("Сейчас не могу нормально ответить. Занят строительством."));
+  check(!SurvivorFastChat.socialFallback("ну ты мудак","стройка",true,new java.util.Random(1)).contains("строительством"));
+  check(SurvivorFastChat.casual("Застрял.").equals("застрял"));
   check(SurvivorInferenceGate.enter());check(!SurvivorInferenceGate.enter());SurvivorInferenceGate.leave();check(SurvivorInferenceGate.enter());SurvivorInferenceGate.leave();
  }
  private static void check(boolean b){if(!b)throw new AssertionError();}

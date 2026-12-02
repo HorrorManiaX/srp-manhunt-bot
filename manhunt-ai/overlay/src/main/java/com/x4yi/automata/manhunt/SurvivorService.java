@@ -126,7 +126,7 @@ public final class SurvivorService extends CommandBase {
             &&(!turn.ambient()||player instanceof SurvivorPlayer ally&&bot.calmForSupply()&&ally.calmForSupply()&&bot.getDistanceSq(ally)<=256);
     }
     private void emit(ChatTurn turn,SurvivorPlayer bot,String answer){
-        answer=SurvivorDialogue.sanitize(answer);if(SurvivorFastChat.badModelReply(answer))answer=SurvivorDialogue.sanitize(turn.reply());if(answer.isEmpty()||!speech.accept(answer))return;
+        answer=SurvivorFastChat.casual(SurvivorDialogue.sanitize(answer));if(SurvivorFastChat.badModelReply(answer))answer=SurvivorDialogue.sanitize(turn.reply());if(answer.isEmpty()||!speech.accept(answer))return;
         SurvivorTelemetry.event("chat",bot,answer);
         // Public chat, same audience as ServerChatEvent. No tactical secrets or coordinates in replies.
         TextComponentString line=new TextComponentString("<"+bot.getName()+"> "+answer);
@@ -215,7 +215,7 @@ public final class SurvivorService extends CommandBase {
             return;
         }
         var phase=SurvivorSrpPhase.state((WorldServer)selected.world);
-        if(SurvivorAdminPolicy.authorized(role)&&topic!=SurvivorChatPolicy.Topic.LOCATION&&topic!=SurvivorChatPolicy.Topic.IDENTITY){
+        if((SurvivorAdminPolicy.authorized(role)||SurvivorFastChat.buildingQuestion(msg))&&topic!=SurvivorChatPolicy.Topic.LOCATION&&topic!=SurvivorChatPolicy.Topic.IDENTITY){
             String facts=selected.factualQuestion(msg);
             if(facts!=null){emitTelegram(new TelegramTurn(k,selected.getEntityId(),uid,display,msg,facts,ticks+200),facts);return;}
         }
@@ -225,10 +225,10 @@ public final class SurvivorService extends CommandBase {
             emitTelegram(new TelegramTurn(k,selected.getEntityId(),uid,display,msg,answer,ticks+200),answer);
             return;
         }
-        fallback=topic==SurvivorChatPolicy.Topic.LOCATION||topic==SurvivorChatPolicy.Topic.IDENTITY?SurvivorChatPolicy.answer(topic,faction,selected.personality(),selected.chatState(),"",selected.getRNG()):"Сейчас не могу нормально ответить. "+selected.spokenStatus();
-        var turn=new TelegramTurn(k,selected.getEntityId(),uid,display,msg,fallback,ticks+340);
+        fallback=topic==SurvivorChatPolicy.Topic.LOCATION||topic==SurvivorChatPolicy.Topic.IDENTITY?SurvivorChatPolicy.answer(topic,faction,selected.personality(),selected.chatState(),"",selected.getRNG()):SurvivorFastChat.socialFallback(msg,selected.spokenStatus(),selected.navigationBlocked(),selected.getRNG());
+        var turn=new TelegramTurn(k,selected.getEntityId(),uid,display,msg,fallback,ticks+800);
         var mission=SurvivorMemory.missions(selected).mission(selected.getUniqueID());
-        String context="Ты "+selected.getName()+". Собеседник "+display+". Фаза SRP "+phase.phase()+". "+selected.spokenStatus()+(mission.kind().isEmpty()?"":" Есть поручение. "+(mission.result().startsWith("выполнено")?"Выполнено.":"В работе."));
+        String context="Ты "+selected.getName()+". Собеседник "+display+". Фаза SRP "+phase.phase()+". "+selected.dialogueContext()+(mission.kind().isEmpty()?"":" Есть поручение. "+(mission.result().startsWith("выполнено")?"Выполнено.":"В работе."));
         String history=memory==null||!memory.botKey().equals(k)?"":"Ранее: "+memory.message().substring(0,Math.min(240,memory.message().length()))+" / "+memory.reply()+"\n";
         // Every addressed topic is eligible for contextual dialogue, except private location/identity.
         if(topic!=SurvivorChatPolicy.Topic.LOCATION&&topic!=SurvivorChatPolicy.Topic.IDENTITY&&!stressed&&telegramPending.size()<8&&dialogue.offer(k,selected.getEntityId(),uid,id,context,history+"Новое сообщение: "+msg,fallback))telegramPending.put(id,turn);
@@ -1243,6 +1243,7 @@ public final class SurvivorService extends CommandBase {
         }
         if(selected==null)return;
         var fastQuery=SurvivorFastChat.classify(msg);
+        if(direct&&SurvivorFastChat.buildingQuestion(msg)&&faction!=SurvivorChatPolicy.Side.PARASITE){String answer=selected.factualQuestion(msg);if(answer!=null){emit(new ChatTurn(key(selected.getName()),selected.getEntityId(),sender.getUniqueID(),faction,ticks,ticks+200,msg,answer,topic,++dialogueSequence,false),selected,answer);return;}}
         if(direct&&fastQuery!=SurvivorFastChat.Query.NONE&&topic!=SurvivorChatPolicy.Topic.LOCATION&&topic!=SurvivorChatPolicy.Topic.IDENTITY&&faction!=SurvivorChatPolicy.Side.PARASITE){
             var phase=SurvivorSrpPhase.state((WorldServer)selected.world);
             String answer=SurvivorFastChat.answer(fastQuery,selected.spokenStatus(),Math.round(selected.getHealth()),Math.round(selected.getMaxHealth()),phase.phase());
@@ -1279,7 +1280,7 @@ public final class SurvivorService extends CommandBase {
         // combat facts and assistance remain deterministic and grounded in server state.
         boolean social=switch(topic){case CHAT,QUESTION,JOKE,GREETING,FAREWELL,THANKS,YES,NO -> true;default -> false;};
         if(social&&!stressed&&modelPending.size()<2){
-            String context="Ты "+selected.getName()+". Собеседник "+sender.getName()+". "+selected.spokenStatus()+" Фаза SRP "+SurvivorSrpPhase.state((WorldServer)selected.world).phase()+". Не цитируй прошлые реплики." ;
+            String context="Ты "+selected.getName()+". Собеседник "+sender.getName()+". "+selected.dialogueContext()+" Фаза SRP "+SurvivorSrpPhase.state((WorldServer)selected.world).phase()+". Не цитируй прошлые реплики." ;
             if(selected.world instanceof WorldServer world)context+="; "+SurvivorMemory.get(world).recallConversation(selected.getUniqueID(),sender.getUniqueID(),faction);
             String history=memory==null||!continued?"":"Ранее спросили: "+memory.message().substring(0,Math.min(160,memory.message().length()))+"\n";
             if(dialogue.offer(botKey,selected.getEntityId(),sender.getUniqueID(),turn.requestId(),context,history+"Новое сообщение: "+msg,reply)){

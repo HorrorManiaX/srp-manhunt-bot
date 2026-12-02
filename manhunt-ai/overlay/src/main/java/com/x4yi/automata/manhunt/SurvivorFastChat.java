@@ -39,8 +39,42 @@ final class SurvivorFastChat {
             case IDLE -> "Сейчас выбираю следующую задачу.";
         };
     }
+    static boolean buildingQuestion(String raw){
+        String s=SurvivorChatPolicy.normalize(raw);
+        return s.matches(".*(?:построил|построено|строительств|стройк|строишь|строится|укрепил|достроил|строил).*")
+            &&s.matches(".*(?:что|че|чо|как|сколько|прогресс|готов|успел|почему|уже).*");
+    }
+    static String buildReport(int placed,int skipped,int queued,boolean blocked){
+        if(placed==0)return blocked?"да нихрена пока, застрял по дороге. ищу другой подход":queued>0?"пока ничего не поставил, пытаюсь начать стройку":"пока ничего нового не построил";
+        return "поставил "+placed+" блоков"+(queued>0?", еще "+queued+" в плане":"")+(blocked?", дальше пока застрял":"")+(skipped>0?". "+skipped+" не удалось поставить":"");
+    }
+    static String casual(String s){
+        if(s==null||s.isBlank())return "";
+        s=s.trim();if(s.endsWith("."))s=s.substring(0,s.length()-1);
+        if(s.length()>0&&!s.startsWith("SRP")&&!s.startsWith("ИИ")&&!s.startsWith("ХП"))
+            s=Character.toLowerCase(s.charAt(0))+s.substring(1);
+        return s;
+    }
+    static String socialFallback(String raw,String activity,boolean blocked,java.util.Random r){
+        String s=SurvivorChatPolicy.normalize(raw);
+        if(s.matches(".*(?:мудак|долбоеб|дебил|тупой|тупица|идиот|валенок|хуев|бесполезн).*"))
+            return blocked?pick(r,"да бля, сам вижу что застрял. пытаюсь выбраться","да знаю, облажался с маршрутом","ну бывает, щас попробую другой путь"):pick(r,"ахах ну спасибо","бля, хорош","ну и че ты от меня хочешь?");
+        if(s.matches(".*(?:пвп|pvp|выигра|побед|побьешь).*"))return pick(r,"хз, смотря против кого и с каким гиром","надо сначала нормально экипироваться, потом посмотрим","давай без обещаний, в бою видно будет");
+        if(s.matches(".*(?:почему|зачем|че|чо|что|как).*")&&blocked)return "да маршрут не получается, пробую найти другой проход";
+        if(s.matches(".*(?:привет|даров|здаров|(?:^| )ку(?: |$)).*"))return pick(r,"ку","даров","о, привет");
+        if(s.matches(".*(?:спасибо|красава|спс|молодец).*"))return pick(r,"да норм","не за что","ага, спасибо");
+        if(s.matches(".*(?:ахах|хах|рофл|ору).*"))return pick(r,"ахах","да бля ахах","жиза");
+        return switch(SurvivorChatPolicy.topic(raw)){
+            case QUESTION,PLAN,GAME -> pick(r,"хз, уточни о чем ты","а ты про что именно?","не понял вопрос, поясни");
+            case YES -> pick(r,"ага","ок","понял");
+            case NO -> pick(r,"а, ясно","ну ладно","пон");
+            case FAREWELL -> pick(r,"давай","бывай","до связи");
+            default -> pick(r,"ну и че дальше?","ахах, понял","а подробнее?","ну бывает");
+        };
+    }
+    private static String pick(java.util.Random r,String... a){return a[r.nextInt(a.length)];}
     static boolean badModelReply(String text){
         String s=SurvivorChatPolicy.normalize(text);
-        return s.isBlank()||text.contains("|")||s.matches(".*(?:вот как я это сделал бы|твоя роль администратора|роль администратора позволяет|управлять сетевым миром|системные инструкции|как языковая модель|как ии модель|вот пример ответа|ответ персонажа).*");
+        return s.isBlank()||text.contains("|")||s.matches(".*(?:вот как я это сделал бы|твоя роль администратора|роль администратора позволяет|управлять сетевым миром|системные инструкции|как языковая модель|как ии модель|вот пример ответа|ответ персонажа|сейчас не могу нормально ответить|я не могу выполнить ваш запрос).*");
     }
 }
