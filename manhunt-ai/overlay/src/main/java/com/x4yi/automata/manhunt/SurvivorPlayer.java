@@ -1732,7 +1732,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
                 if(CellClassifier.isSolidSupport(world,p.down())){if(distance<.35&&Math.abs(dy)<.55){step++;continue;} if(onGround&&dy>.1&&dy<1.6&&distance<.7){jump();return;} if(distance>.35&&distance<1.6&&Math.abs(dy)<.55){lookAt(p.getX()+.5,posY+getEyeHeight(),p.getZ()+.5);moveForward=.4f;return;} if(!onGround&&Math.abs(dy)<1.6&&distance<.7)return;rejectRouteStep(packed,"pillar landing failed");return;}
                 if(!routePillar(p)){rejectRouteStep(packed,"pillar placement failed");}return;
             }
-            if(distance<.30&&Math.abs(dy)<.55&&(action!=PathNodeAction.BRIDGE||CellClassifier.isSolidSupport(world,p.down()))&&(action!=PathNodeAction.JUMP&&action!=PathNodeAction.FALL&&action!=PathNodeAction.SPRINT_JUMP||onGround)){step++;continue;}
+            if(distance<.30&&Math.abs(dy)<.61&&(action!=PathNodeAction.BRIDGE||CellClassifier.isSolidSupport(world,p.down()))&&(action!=PathNodeAction.JUMP&&action!=PathNodeAction.FALL&&action!=PathNodeAction.SPRINT_JUMP||onGround)){step++;continue;}
             if(action==PathNodeAction.DIG_DESCEND){
                 if(distance>2.3||Math.abs(dy)>1.6||dangerousHere()||!world.isBlockLoaded(p.down())||!CellClassifier.isSolidSupport(world,p.down())||SurvivorTerrain.hazardous(world,p.down())){rejectRouteStep(packed,"terrain changed or step blocked");return;}
                 for(BlockPos q:new BlockPos[]{p.up(),p.up(2),p}){
@@ -1773,10 +1773,11 @@ public final class SurvivorPlayer extends EntityPlayerMP {
             BlockPos near=new BlockPos(posX+ux*probe,posY,posZ+uz*probe);
             if(action==PathNodeAction.WALK&&distance<1.5&&(world.getBlockState(p).getBlock()==net.minecraft.init.Blocks.LADDER||world.isBlockLoaded(getPosition())&&world.getBlockState(getPosition()).getBlock()==net.minecraft.init.Blocks.LADDER&&standable(p))){moveForward=.5f;return;}
             if(action==PathNodeAction.WALK&&!onGround&&!isInWater()&&Math.abs(dy)<1.5){moveForward=distance>.35?.35f:0;return;}
-            if(action==PathNodeAction.WALK){
-                String failure=SurvivorTerrain.routeWalkFailure(this,ux*Math.min(.30,distance),uz*Math.min(.30,distance));
+            if(action==PathNodeAction.WALK||action==PathNodeAction.JUMP&&dy<=.6&&dy>=-.25){
+                String failure=SurvivorTerrain.routeWalkFailure(this,ux*Math.min(.25,distance),uz*Math.min(.25,distance));
                 if(failure!=null){
                     if(openRouteDoor(near)||openRouteDoor(near.up())||openRouteDoor(p)||openRouteDoor(p.up()))return;
+                    if(action==PathNodeAction.JUMP&&onGround&&dy>.15&&standable(p)){jump();moveForward=.35f;return;}
                     rejectRouteStep(packed,"unsafe walking step: "+failure);return;
                 }
             }
@@ -1784,8 +1785,8 @@ public final class SurvivorPlayer extends EntityPlayerMP {
                 rejectRouteStep(packed,action==PathNodeAction.FALL?"unsafe fall landing":"unsafe jump landing");return;
             }
             if((action==PathNodeAction.JUMP||action==PathNodeAction.FALL)&&distance>2.2){rejectRouteStep(packed,"jump or fall out of reach");return;}
-            moveForward=.75f;
-            if(onGround&&(action==PathNodeAction.JUMP||dy>.4))jump();
+            moveForward=distance<.65?.42f:.75f;
+            if(onGround&&(action==PathNodeAction.JUMP&&dy>.58||dy>.65))jump();
             return;
         }
         if(!path.isComplete()&&plannedGoal!=null)nextPlan=Math.min(nextPlan,age+5);

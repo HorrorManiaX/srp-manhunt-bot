@@ -23,7 +23,7 @@ final class SurvivorWork {
     private final SurvivorTaskChain taskChain=new SurvivorTaskChain();
     private final SurvivorNeuralPlanner neural=new SurvivorNeuralPlanner();
     private int nextNeural,neuralDeadline,neuralPhase=-999,neuralFailures,neuralAmmoStart;
-    private boolean neuralFortifyIssued;
+    private boolean neuralFortifyIssued,checkedSavedPlan;
     private SurvivorNeuralPolicy.Goal neuralGoal=SurvivorNeuralPolicy.Goal.DEFAULT;
     private final java.util.EnumMap<SurvivorNeuralPolicy.Goal,Integer> neuralRetry=new java.util.EnumMap<>(SurvivorNeuralPolicy.Goal.class);
     private static final java.util.WeakHashMap<WorldServer,java.util.Map<java.util.UUID,NeuralClaim>> neuralClaims=new java.util.WeakHashMap<>();
@@ -515,7 +515,7 @@ final class SurvivorWork {
     }
     private void finishNeural(boolean success){
         if(neuralGoal==SurvivorNeuralPolicy.Goal.DEFAULT)return;
-        memory().neuralOutcome(bot.getUniqueID(),neuralGoal.name(),success);
+        memory().neuralOutcome(bot.getUniqueID(),neuralGoal.name(),success);memory().clearPlan(bot.getUniqueID());
         if(!success)neuralRetry.put(neuralGoal,age+600);
         var claims=neuralClaims.get(world());if(claims!=null)claims.remove(bot.getUniqueID());
         neuralGoal=SurvivorNeuralPolicy.Goal.DEFAULT;neuralFailures=0;
@@ -559,6 +559,17 @@ final class SurvivorWork {
             if(neuralGoal==SurvivorNeuralPolicy.Goal.DEFAULT)legal.remove(e.getValue().goal());
         }
         legal.removeIf(g->g!=SurvivorNeuralPolicy.Goal.DEFAULT&&neuralRetry.getOrDefault(g,0)>age);
+        if(!checkedSavedPlan){
+            checkedSavedPlan=true;
+            var saved=memory().strategicPlan(bot.getUniqueID());
+            if(now>=saved.tick()&&now-saved.tick()<6000&&saved.phase()==phase.phase()){
+                var restored=SurvivorNeuralPolicy.validate(saved.goal(),legal);
+                if(restored!=SurvivorNeuralPolicy.Goal.DEFAULT&&restored!=SurvivorNeuralPolicy.Goal.RELOCATE&&restored!=SurvivorNeuralPolicy.Goal.FORTIFY){
+                    neuralGoal=restored;neuralPhase=phase.phase();neuralDeadline=age+(int)(6000-(now-saved.tick()));neuralFailures=0;neuralAmmoStart=ammo;
+                    SurvivorTrace.event(bot,"strategy_restored","goal="+restored);
+                }
+            }
+        }
         if(neuralGoal==SurvivorNeuralPolicy.Goal.DEFAULT){
             String observation="routeFailures="+routeRecoveryFailures+" "+bot.navigationEvidence()+" role="+role+" phase="+phase.phase()+" generation="+phase.generation()
                 +" health="+bot.getHealth()+"/"+bot.getMaxHealth()+" hunger="+bot.getFoodStats().getFoodLevel()
@@ -570,8 +581,8 @@ final class SurvivorWork {
                 +" history="+memory().progress(bot.getUniqueID())+" search="+searchStatus;
             var suggestion=neural.decide(observation,legal,phase.phase());
             if(suggestion==SurvivorNeuralPolicy.Goal.DEFAULT)return false;
-            neuralGoal=suggestion;neuralPhase=phase.phase();neuralDeadline=age+2400;neuralFailures=0;neuralFortifyIssued=false;neuralAmmoStart=ammo;
-            memory().rememberNeural(bot.getUniqueID(),suggestion.name(),true);
+            neuralGoal=suggestion;neuralPhase=phase.phase();neuralDeadline=age+6000;neuralFailures=0;neuralFortifyIssued=false;neuralAmmoStart=ammo;
+            memory().rememberNeural(bot.getUniqueID(),suggestion.name(),true);memory().storePlan(bot.getUniqueID(),suggestion.name(),phase.phase(),now);SurvivorTrace.event(bot,"strategy_selected","goal="+suggestion+" role="+role+" peers="+peers);
         }
         claims.put(bot.getUniqueID(),new NeuralClaim(neuralGoal,bot.getPosition(),now+600));
         boolean accepted=switch(neuralGoal){

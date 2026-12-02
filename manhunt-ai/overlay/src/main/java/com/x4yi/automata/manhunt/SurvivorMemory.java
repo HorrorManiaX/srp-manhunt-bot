@@ -154,6 +154,12 @@ public final class SurvivorMemory extends WorldSavedData {
         mission(id,new Mission(v.kind(),v.item(),v.count(),v.priority(),v.issuer(),v.request(),result));
     }
     void clearMission(UUID id){agent(id,false).removeTag("adminMission");markDirty();}
+    record StrategicPlan(String goal,int phase,long tick){}
+    void storePlan(UUID id,String goal,int phase,long now){
+        var a=agent(id,true);var plan=new NBTTagCompound();plan.setString("goal",goal);plan.setInteger("phase",phase);plan.setLong("tick",now);a.setTag("strategicPlan",plan);markDirty();
+    }
+    StrategicPlan strategicPlan(UUID id){var plan=agent(id,false).getCompoundTag("strategicPlan");return new StrategicPlan(plan.getString("goal"),plan.getInteger("phase"),plan.getLong("tick"));}
+    void clearPlan(UUID id){var a=agent(id,false);if(a.hasKey("strategicPlan")){a.removeTag("strategicPlan");markDirty();}}
     void rememberNeural(UUID id,String goal,boolean accepted){
         NBTTagCompound a=agent(id,true);
         a.setString("neuralGoal",goal);a.setBoolean("neuralAccepted",accepted);
