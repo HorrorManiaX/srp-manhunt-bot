@@ -156,7 +156,7 @@ public final class SurvivorService extends CommandBase {
         if(order.kind()==SurvivorAdminPolicy.Kind.REPORT){return bot.factualQuestion("прогресс");}
         if(!SurvivorAdminPolicy.canReplace(level,old.result().startsWith("выполнено")?0:old.priority()))return "Сейчас выполняю задачу администратора с более высоким приоритетом.";
         if(order.kind()==SurvivorAdminPolicy.Kind.CLEAR){
-            if(SurvivorKupolBase.KIND.equals(old.kind()))bot.resetKupolTasks();
+            if(SurvivorKupolBase.KIND.equals(old.kind())||"RECON".equals(old.kind()))bot.resetKupolTasks();
             memory.clearMission(bot.getUniqueID());bot.clearCollect();bot.clearTechGoal();bot.cancelPlanning();
             return "Поручение снял. Продолжаю выживать.";
         }
@@ -166,7 +166,7 @@ public final class SurvivorService extends CommandBase {
             if(item==null||item==net.minecraft.init.Items.AIR)return "Не нашёл такой предмет в сборке: "+order.item();
         }
         String request=msg.substring(0,Math.min(500,msg.length()));
-        if(SurvivorKupolBase.KIND.equals(old.kind()))bot.resetKupolTasks();
+        if(SurvivorKupolBase.KIND.equals(old.kind())||"RECON".equals(old.kind()))bot.resetKupolTasks();
         memory.mission(bot.getUniqueID(),new SurvivorMemory.Mission(order.kind().name(),order.item(),order.count(),level,name,request,"принято; ожидаю безопасной возможности"));
         bot.clearCollect();bot.clearTechGoal();bot.autonomous(true);bot.industry(true);bot.cancelPlanning();
         return switch(order.kind()){
@@ -245,6 +245,31 @@ public final class SurvivorService extends CommandBase {
     private boolean handleKupol(MinecraftServer server,UUID sender,String msg,boolean trustedReport,int level,String commander,EntityPlayerMP player){
         String payload=kupolPayload(msg);
         if(payload==null)return false;
+        if(SurvivorReconPolicy.requested(payload)){
+            String requested=SurvivorReconPolicy.name(payload);
+            if(requested.isEmpty())for(EntityPlayerMP p:server.getPlayerList().getPlayers())
+                if(java.util.regex.Pattern.compile("(?i)(?<![A-Za-z0-9_])"+java.util.regex.Pattern.quote(p.getName())+"(?![A-Za-z0-9_])").matcher(payload).find()){requested=p.getName();break;}
+            EntityPlayerMP observed=requested.isEmpty()?null:server.getPlayerList().getPlayerByUsername(requested);
+            int sector=0;
+            for(var b:bots.values()){
+                if(!b.isEntityAlive())continue;
+                String answer;
+                if(!SurvivorAdminPolicy.authorized(level))answer="Приказы принимаю только от командования.";
+                else if(requested.isEmpty())answer="Назовите ник игрока для наблюдения.";
+                else{
+                    var memory=SurvivorMemory.missions(b);var old=memory.mission(b.getUniqueID());
+                    if(!SurvivorAdminPolicy.canReplace(level,old.result().startsWith("выполнено")?0:old.priority()))answer="Связан приказом старшего командования.";
+                    else{
+                        b.resetKupolTasks();b.autonomous(true);
+                        memory.mission(b.getUniqueID(),new SurvivorMemory.Mission("RECON",requested,sector,level,commander,payload.substring(0,Math.min(500,payload.length())),"назначено наблюдение"));
+                        b.orders().observe(requested,sector++);b.cancelPlanning();
+                        answer="Принял: наблюдение за "+requested+", дистанция 40–75 блоков, огонь по цели не открываю, ближний бой исключён. "+b.orders().reconReport();
+                    }
+                }
+                kupolReply(server,b,SurvivorChatPolicy.radioHeader(b.getName(),commander,SurvivorAdminPolicy.authorized(level),b.getRNG().nextInt(4))+" "+answer);
+            }
+            return true;
+        }
         if(SurvivorKupolBase.matches(payload)){
             if(!SurvivorAdminPolicy.authorized(level)){
                 for(var b:bots.values())if(b.isEntityAlive())kupolReply(server,b,SurvivorChatPolicy.radioHeader(b.getName(),commander,false,0)+" Приказы принимаю только от командования.");

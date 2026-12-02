@@ -35,12 +35,65 @@ final class SurvivorOrders {
     private String mode="idle",status="idle";
     private BlockPos goal;
     private UUID follow;
+    private String reconName="";
+    private int reconSector,reconSeen=-1,reconSeenDim;
+    private BlockPos reconLast;
+    private boolean reconVisible;
+    private int reconDistance;
+    boolean observing(){return "observe".equals(mode);}
+    boolean watched(EntityLivingBase e){return observing()&&e instanceof EntityPlayerMP&&e.getName().equalsIgnoreCase(reconName);}
+    void observe(String name,int sector){
+        clear();mode="observe";reconName=name;reconSector=sector;dim=bot.world.provider.getDimension();status="наблюдение за "+name;
+    }
+    void sampleRecon(){
+        if(!observing())return;
+        EntityPlayerMP p=bot.getServer().getPlayerList().getPlayerByUsername(reconName);
+        reconVisible=p!=null&&p.world==bot.world&&p.isEntityAlive()&&!p.isSpectator()&&bot.getDistanceSq(p)<=10000&&(!p.isInvisible()||bot.getDistanceSq(p)<=16)&&bot.canEntityBeSeen(p);
+        if(reconVisible){reconLast=p.getPosition().toImmutable();reconSeen=bot.ageTicks();reconSeenDim=p.world.provider.getDimension();reconDistance=Math.round(bot.getDistance(p));}
+    }
+    String reconReport(){
+        if(!observing())return "";
+        sampleRecon();
+        EntityPlayerMP p=bot.getServer().getPlayerList().getPlayerByUsername(reconName);
+        String result=p==null?"Цель "+reconName+" вне сети.":p.world!=bot.world?"Цель "+reconName+" в другом измерении.":reconVisible?"Визуальный контакт с "+reconName+", дистанция "+reconDistance+" блоков.":"Цель "+reconName+" онлайн, визуального контакта нет.";
+        if(reconLast!=null)result+=" "+(reconVisible?"Наблюдаемая позиция":"Последняя подтверждённая позиция")+" "+reconLast.getX()+" "+reconLast.getY()+" "+reconLast.getZ()+", измерение "+reconSeenDim+(reconVisible?".":", контакт "+Math.max(0,(bot.ageTicks()-reconSeen)/20)+" сек назад.");
+        return result+" "+status+".";
+    }
+    private BlockPos reconPlan(){
+        sampleRecon();
+        EntityPlayerMP p=bot.getServer().getPlayerList().getPlayerByUsername(reconName);
+        if(p==null||p.isSpectator()||!p.isEntityAlive()){status="жду появления цели";return null;}
+        if(p.world!=bot.world){status="цель в другом измерении; остаюсь на позиции";return null;}
+        // Server-side cue identifies only the target's current chunk. Reports disclose
+        // exact coordinates solely after genuine line-of-sight contact.
+        BlockPos hint=reconVisible?p.getPosition():new BlockPos((p.getPosition().getX()>>4)*16+8,p.getPosition().getY(),(p.getPosition().getZ()>>4)*16+8);
+        double range=bot.getDistance(p);
+        if(reconVisible&&range>=SurvivorReconPolicy.minimum()&&range<=SurvivorReconPolicy.maximum()){status="удерживаю дистанцию и наблюдаю";bot.faceBlock(p.getPosition());return null;}
+        double angle=Math.atan2(bot.posZ-hint.getZ()-.5,bot.posX-hint.getX()-.5);
+        if(!reconVisible&&range>=40&&range<=75)angle+=((reconSector&1)==0?1:-1)*.7;
+        BlockPos best=null;double score=Double.POSITIVE_INFINITY;
+        for(double turn:new double[]{0,.35,-.35,.7,-.7,1.2,-1.2,2,-2}){
+            double a=angle+turn+(reconSector%4-1.5)*.12;
+            BlockPos col=new BlockPos(hint.getX()+.5+Math.cos(a)*56,hint.getY(),hint.getZ()+.5+Math.sin(a)*56);
+            for(int dy:new int[]{0,1,-1,3,-3,6,-6,12,-12}){
+                BlockPos q=col.up(dy);if(!bot.world.getWorldBorder().contains(q)||!SurvivorTerrain.stand(bot.world,q)||q.distanceSq(p.getPosition())<42*42)continue;
+                double d=bot.getDistanceSqToCenter(q)+Math.abs(q.getY()-hint.getY())*4;
+                if(d<score){score=d;best=q;}
+            }
+        }
+        status=range<40?"увеличиваю дистанцию":reconVisible?"выдвигаюсь на позицию наблюдения":"ищу визуальный контакт с безопасного расстояния";
+        if(best!=null)return toward(best);
+        if(range<40)return null; // Never approach through an unverified close-range path.
+        BlockPos far=new BlockPos(hint.getX()+.5+Math.cos(angle)*56,hint.getY(),hint.getZ()+.5+Math.sin(angle)*56);
+        if(!bot.world.getWorldBorder().contains(far))return null;
+        return toward(far);
+    }
     private ItemStack transfer=ItemStack.EMPTY;
     private int remaining,dim,next,failures;
     SurvivorOrders(SurvivorPlayer bot){this.bot=bot;farm=new SurvivorFarmProcess(bot);explore=new SurvivorExploreProcess(bot);excavation=new SurvivorExcavation(bot);}
     String status(){return status;}
     boolean active(){return !"idle".equals(mode);}
-    void clear(){atlas.clear();excavation.clear();courierDestination=null;courierLoaded=0;explore.clear();farm.clear();farmRadius=0;customGoal=null;customOrigin=null;customSpec="";mode="idle";status="idle";goal=null;follow=null;transfer=ItemStack.EMPTY;remaining=0;failures=0;next=0;lastDestination=null;}
+    void clear(){reconName="";reconSector=0;reconLast=null;reconSeen=-1;reconVisible=false;atlas.clear();excavation.clear();courierDestination=null;courierLoaded=0;explore.clear();farm.clear();farmRadius=0;customGoal=null;customOrigin=null;customSpec="";mode="idle";status="idle";goal=null;follow=null;transfer=ItemStack.EMPTY;remaining=0;failures=0;next=0;lastDestination=null;}
     void go(BlockPos pos){clear();mode="goto";goal=pos;dim=bot.world.provider.getDimension();status="moving to "+pos;}
     boolean follow(EntityLivingBase entity){
         if(entity==null||entity==bot||entity.world!=bot.world||!entity.isEntityAlive()||ManhuntCompat.isHostile(entity))return false;
@@ -115,10 +168,11 @@ final class SurvivorOrders {
     private BlockPos lastDestination;
     BlockPos plan(int age){
         if(!active())return null;
-        if(dim!=bot.world.provider.getDimension()){status="waiting in assigned dimension "+dim;return null;}
+        if(!observing()&&dim!=bot.world.provider.getDimension()){status="waiting in assigned dimension "+dim;return null;}
         if(customGoal!=null&&customGoal.predicate().isInGoal(cell(bot.getPosition()))){clear();status="custom goal reached";return null;}
         if(age<next)return lastDestination;
         next=age+10;lastDestination=null;
+        if(observing())return lastDestination=reconPlan();
         if("follow".equals(mode)){
             Entity e=((WorldServer)bot.world).getEntityFromUuid(follow);
             if(!(e instanceof EntityLivingBase living)||!living.isEntityAlive()||ManhuntCompat.isHostile(living)){status="follow target unavailable";return null;}
@@ -215,6 +269,7 @@ final class SurvivorOrders {
         if(follow!=null)n.setString("orderFollow",follow.toString());
         if(!transfer.isEmpty())n.setTag("orderStack",transfer.writeToNBT(new NBTTagCompound()));
         n.setInteger("orderRemaining",remaining);
+        if(observing()){n.setString("reconName",reconName);n.setInteger("reconSector",reconSector);}
         if("farm".equals(mode)){n.setInteger("orderFarmRadius",farmRadius);n.setBoolean("orderFarmFertilize",farmFertilize);}
         if("explore".equals(mode))explore.save(n);
         if("excavate".equals(mode))excavation.save(n);
@@ -223,9 +278,10 @@ final class SurvivorOrders {
     }
     void load(NBTTagCompound n){
         if(!n.hasKey("orderMode"))return;
-        mode=n.getString("orderMode");if(!java.util.Set.of("goto","follow","take","store","farm","custom","explore","excavate","courierTake","courierStore").contains(mode)){clear();return;}
+        mode=n.getString("orderMode");if(!java.util.Set.of("goto","follow","take","store","farm","custom","explore","excavate","courierTake","courierStore","observe").contains(mode)){clear();return;}
         dim=n.getInteger("orderDimension");if(n.hasKey("orderGoal"))goal=BlockPos.fromLong(n.getLong("orderGoal"));
         if(n.hasKey("orderFollow"))try{follow=UUID.fromString(n.getString("orderFollow"));}catch(IllegalArgumentException e){clear();return;}
+        if(observing()){reconName=n.getString("reconName");reconSector=n.getInteger("reconSector");if(!reconName.matches("[A-Za-z0-9_]{1,16}")){clear();return;}}
         if(n.hasKey("orderStack"))transfer=new ItemStack(n.getCompoundTag("orderStack"));
         if("excavate".equals(mode)&&(goal==null||!excavation.load(n))){clear();return;}
         if(mode.startsWith("courier")){if(goal==null||!n.hasKey("courierDestination")||transfer.isEmpty()){clear();return;}courierDestination=BlockPos.fromLong(n.getLong("courierDestination"));courierLoaded=Math.max(0,Math.min(64,n.getInteger("courierLoaded")));}

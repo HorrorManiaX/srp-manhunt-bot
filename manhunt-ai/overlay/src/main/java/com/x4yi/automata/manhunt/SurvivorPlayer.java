@@ -385,6 +385,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
     }
     String factualQuestion(String raw){
         String q=SurvivorChatPolicy.normalize(raw);
+        if(orders.observing()&&q.matches(".*(?:прогресс|доложи|обстановк|задач|наблюден|контакт).*"))return orders.reconReport()+" "+spokenStatus();
         if(SurvivorFastChat.elapsedQuestion(raw))return work.elapsedReport();
         if(SurvivorFastChat.diagnosticQuestion(raw))return developerReport();
         if(q.matches(".*(?:что (?:нужно|надо) (?:в тебе |в коде )?(?:улучшить|исправить)|как тебя улучшить|промт|промпт|самодиагностик|в чем трудност|какие трудност|что мешает|на что жалуешься|есть ли проблемы|что не так|что сломалось|почему застрял|что не получается|какие проблемы).*"))return developerReport();
@@ -418,7 +419,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
             case SUPPORT -> "Помогаю союзнику.";
             case SEASON -> "Двигаюсь к цели финальной битвы.";
             case BUILD,SCHEMATIC -> "Занят строительством.";
-            case ORDER -> "Выполняю игровое поручение.";
+            case ORDER -> orders.observing()?orders.status():"Выполняю игровое поручение.";
             case JOURNEY -> "В пути, ищу нужные материалы.";
             case FURNACE -> "Занят переплавкой материалов.";
             case INFRASTRUCTURE -> "Работаю над оборудованием и обороной.";
@@ -430,6 +431,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         int variant=getRNG().nextInt(12);
         String header=SurvivorChatPolicy.radioHeader(getName(),commander,trusted,variant);
         if(!trusted)return header+" Подробности только командованию. Приём.";
+        if(orders.observing())return header+" "+orders.reconReport()+" "+spokenStatus()+" Приём.";
         String activity=SurvivorFastChat.casual(spokenStatus());
         if(!activity.isEmpty())activity=Character.toUpperCase(activity.charAt(0))+activity.substring(1);
         String ending=switch(variant%4){case 0 -> " Приём.";case 1 -> " Доклад окончен.";case 2 -> " Остаюсь на связи.";default -> "";};
@@ -1094,6 +1096,14 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         if(loot!=null && (loot.isDead || loot.cannotPickup() || !canAcceptLoot(loot.getItem()) || getDistanceSq(loot)>144)) loot=null;
         if(target==null)closeEnemies=0;
         if (target != null && (target.world != world || !target.isEntityAlive() || !ManhuntCompat.isHostile(target) || getDistanceSq(target) > (target instanceof net.minecraft.entity.player.EntityPlayer?110*110:!SurvivorParasiteTactics.path(target).isEmpty()?48*48:24*24))) target = null;
+        var reconMission=SurvivorMemory.missions(this).mission(getUniqueID());
+        if("RECON".equals(reconMission.kind())&&!orders.observing()&&!orders.active()&&reconMission.item().matches("[A-Za-z0-9_]{1,16}"))orders.observe(reconMission.item(),reconMission.count());
+        if(orders.observing()){
+            // Keep emergency withdrawal for a watched hostile at close range. At a
+            // safe range it is a reconnaissance contact, not a combat target.
+            if(target!=null&&orders.watched(target)&&getDistanceSq(target)>=40*40){target=null;distantVagrant=null;}
+            if(target==null&&vagrantDanger!=null&&age<vagrantEvadeUntil&&getDistanceSqToCenter(vagrantDanger)>=40*40){vagrantEvadeUntil=0;vagrantDanger=null;}
+        }
         boolean visible=target!=null && canEntityBeSeen(target);
         if(visible && age>=explosionUntil) {lastThreat=target.getPosition();lastThreatTick=age;}
         if(target!=null&&world.provider.getDimension()==1&&autonomousEnabled()&&target instanceof net.minecraft.entity.boss.EntityDragon){target=null;closeEnemies=0;}
@@ -1136,8 +1146,10 @@ public final class SurvivorPlayer extends EntityPlayerMP {
             else if(visible&&d<=8&&findMelee()>=0)action=SurvivorBrain.Action.MELEE;
             else action=SurvivorBrain.Action.APPROACH;
         }
+        if(orders.observing()&&target!=null&&orders.watched(target)&&action!=SurvivorBrain.Action.EVADE)action=SurvivorBrain.Action.RETREAT;
+        if(orders.observing()&&action==SurvivorBrain.Action.MELEE)action=SurvivorBrain.Action.RETREAT;
         if(action==SurvivorBrain.Action.RANGED&&gunSlot<0&&target!=null&&getDistanceSq(target)<9)action=findMelee()>=0&&target.getHealth()<=getMaxHealth()*2?SurvivorBrain.Action.MELEE:SurvivorBrain.Action.RETREAT;
-        if(target==null&&age<vagrantEvadeUntil&&vagrantDanger!=null&&getDistanceSqToCenter(vagrantDanger)<100*100&&action!=SurvivorBrain.Action.EVADE)action=SurvivorBrain.Action.RETREAT;
+        if(target==null&&age<vagrantEvadeUntil&&vagrantDanger!=null&&getDistanceSqToCenter(vagrantDanger)<(orders.observing()?40*40:100*100)&&action!=SurvivorBrain.Action.EVADE)action=SurvivorBrain.Action.RETREAT;
         if(age<srpRetreatUntil&&srpDanger!=null&&getDistanceSqToCenter(srpDanger)<64*64&&action!=SurvivorBrain.Action.EVADE)action=SurvivorBrain.Action.RETREAT;
         boolean retreat=action==SurvivorBrain.Action.RETREAT || action==SurvivorBrain.Action.EVADE;
         activity=retreat?"retreat":action==SurvivorBrain.Action.EAT?"eat":target!=null?"combat":action==SurvivorBrain.Action.BUILD?"build":action==SurvivorBrain.Action.SCAVENGE?"scavenge":action==SurvivorBrain.Action.EAT?"eat":"patrol";
