@@ -1020,7 +1020,10 @@ public final class SurvivorService extends CommandBase {
         if(!SurvivorRoster.get((WorldServer)bot.world).park(key(bot.getName()),bot))return false;
         remove(server,bot);return true;
     }
+    private boolean shuttingDown;
     public void shutdown(MinecraftServer server){
+        if(shuttingDown)return;
+        shuttingDown=true;
         if(server!=null)for(SurvivorPlayer bot:new ArrayList<>(bots.values())){
             try{if(!park(server,bot))AutomataMod.LOGGER.warn("Could not park AI "+bot.getName());}
             catch(RuntimeException ex){AutomataMod.LOGGER.error("AI snapshot failure",ex);}
@@ -1086,7 +1089,7 @@ public final class SurvivorService extends CommandBase {
         else{
             respawningProfiles.remove(k);
             broadcast(server,new SPacketPlayerListItem(SPacketPlayerListItem.Action.REMOVE_PLAYER,bot));
-            if(announce&&announcedSessions.remove(k)){SurvivorTelemetry.event("leave",bot,"");announceLifecycle(server,bot,false);}
+            if(announce&&announcedSessions.remove(k)&&!shuttingDown){SurvivorTelemetry.event("leave",bot,"");announceLifecycle(server,bot,false);}
         }
         updateAgentStatus(server);
     }

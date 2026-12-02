@@ -26,6 +26,7 @@ public final class ManhuntLiveBridge {
     private static final ExecutorService io=Executors.newSingleThreadExecutor(r->{Thread t=new Thread(r,"Manhunt-live-bridge");t.setDaemon(true);return t;});
     private static volatile WebSocket socket;
     private static volatile boolean connecting,configured,stopping;
+    private static final java.util.concurrent.atomic.AtomicBoolean stopSent=new java.util.concurrent.atomic.AtomicBoolean();
     private static volatile long nextConnect;
     private static volatile MinecraftServer owner;
     private static String url="",token="";
@@ -112,7 +113,7 @@ public final class ManhuntLiveBridge {
     static boolean enabled(){config();return true;}
     static void event(String type,String player,String text,boolean ai){
         if(!enabled())return;
-        JsonObject j=new JsonObject();j.addProperty("kind","event");j.addProperty("id",BOOT+":"+ ++sequence);j.addProperty("type",type);
+        JsonObject j=new JsonObject();j.addProperty("kind","event");j.addProperty("id",BOOT+":"+ ++sequence);j.addProperty("type",type);j.addProperty("boot",BOOT);j.addProperty("emitted_at",System.currentTimeMillis());j.addProperty("lifecycle_version",2);
         j.addProperty("player",player);j.addProperty("text",SurvivorChatBridge.clean(text));j.addProperty("ai",ai);
         synchronized(pending){if(pending.size()>=4096){AutomataMod.LOGGER.warn("Live bridge outbox full; oldest event evicted");pending.remove(pending.keySet().iterator().next());}pending.put(j.get("id").getAsString(),j);}
         send(j);
@@ -248,6 +249,7 @@ public final class ManhuntLiveBridge {
         if(id.equals(archiveWorld)){archivePlayers=rows;ready=true;}
     }
     static void stop(){
+        if(!stopSent.compareAndSet(false,true))return;
         if(enabled())event("server_stopping","","",false);
         stopping=true;owner=null;WebSocket s=socket;
         if(fileMode){try{io.submit(()->{try{Files.deleteIfExists(mailbox.resolve("snapshot.json"));}catch(Exception ignored){}}).get(2,TimeUnit.SECONDS);}catch(Exception ignored){}}
