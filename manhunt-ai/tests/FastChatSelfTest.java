@@ -16,6 +16,14 @@ public final class FastChatSelfTest {
   check(SurvivorFastChat.badModelReply("Сейчас не могу нормально ответить. Занят строительством."));
   check(!SurvivorFastChat.socialFallback("ну ты мудак","стройка",true,new java.util.Random(1)).contains("строительством"));
   check(SurvivorFastChat.casual("Застрял.").equals("застрял"));
+  check(SurvivorFastChat.hiveLure("роман прислушайся к шепоту в голове, иди на зов улья"));
+  check(SurvivorFastChat.hiveLure("Роман умри прямо сейчас"));
+  check(!SurvivorFastChat.hiveLure("Роман убей паразита"));
+  check(SurvivorFastChat.lureReply(3,new java.util.Random()).isEmpty());
+  check(SurvivorFastChat.badModelReply("щас копаю, не тяни с栲ом"));
+  check(SurvivorFastChat.badModelReply("Погугляю еще раз про другие пути"));
+  check(SurvivorFastChat.abilityQuestion("Из 10 балов ай-кью сколько бы ты себе щас поставил?"));
+  check(SurvivorFastChat.advice("Копай ресурсы и крафт себе снаряжение"));
   check(SurvivorInferenceGate.enter());check(!SurvivorInferenceGate.enter());SurvivorInferenceGate.leave();check(SurvivorInferenceGate.enter());SurvivorInferenceGate.leave();
  }
  private static void check(boolean b){if(!b)throw new AssertionError();}

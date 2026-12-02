@@ -377,6 +377,10 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         if(q.matches(".*(?:план|что будешь делать дальше|что дальше|какие планы|следующ).*"))return work.factualPlan();
         return null;
     }
+    String abilityReport(){
+        var c=SurvivorMemory.get((WorldServer)world).counters(getUniqueID());
+        return (navigationBlocked()?"с маршрутами пока хреново":"с движением сейчас получше")+". добыл "+c.mined()+", скрафтил "+c.crafted()+". IQ тут не измеряется";
+    }
     boolean navigationBlocked(){return navigationFailures>=3||recoveringNavigation;}
     String spokenStatus(){
         if(revival.downed())return "Я сейчас ранен и не могу нормально двигаться.";

@@ -39,6 +39,33 @@ final class SurvivorFastChat {
             case IDLE -> "Сейчас выбираю следующую задачу.";
         };
     }
+    // Hostile in-game persuasion is a social event, never a gameplay instruction.
+    static boolean hiveLure(String raw){
+        String s=SurvivorChatPolicy.normalize(raw);
+        return s.matches(".*(?:улей|улья|улью|шепот|шепоту|паразит).*")&&s.matches(".*(?:зовет|зов|иди|отдай|прислуш|слушай|присоедин|убить тебя|убей себя|дай.*убить|умри|сдайся).*")
+            ||s.matches(".*(?:умри|сдохни|убей себя|дай себя убить|не слушай остальных|они лгут).*");
+    }
+    static boolean advice(String raw){
+        return SurvivorChatPolicy.normalize(raw).matches(".*(?:добудь|дабудь|добывай|копай|крафти|скрафти|построй|строй|готовься|иди в шахт|убей|экипируйся|вооружись|собери|иди.*ресурс).*");
+    }
+    static boolean abilityQuestion(String raw){
+        return SurvivorChatPolicy.normalize(raw).matches(".*(?:ай кью|айкью|iq|интеллект|умный|умнее|уровень развития|из 10 бал|по десятибалль).*")&&SurvivorChatPolicy.normalize(raw).matches(".*(?:как|сколько|оцени|поставил|уровень|из 10|какой).*");
+    }
+    static String lureReply(int attempts,java.util.Random r){
+        if(attempts>=3)return "";
+        return attempts==2?pick(r,"не, хорош уже, я за людей","не дождешься","да отстань уже"):pick(r,"сами туда идите, я еще пожить хочу","не, я за людей","хорошая попытка, но нет","ага щас, к вам побегу умирать");
+    }
+    static String groundedAdvice(String raw,boolean authorized,java.util.Random r){
+        if(!authorized)return pick(r,"совет понял, но сам решу по обстановке","не буду обещать, пока не проверю","посмотрю по ситуации, у меня свои задачи");
+        return "такую задачу пока не могу принять, уточни что именно нужно добыть или сделать";
+    }
+    static boolean unsafeClaim(String raw){
+        String s=SurvivorChatPolicy.normalize(raw);
+        return s.matches(".*(?:погугл|загугл|гуглить|интернет|в браузер|в голове круж|ружу рубл|пойду.*(?:постро|убью|копа|провер|руб|на шахт)|начну.*стро|давай.*постро|пошли дальше|согласен.*(?:улей|паразит)|иди к паразит).*");
+    }
+    static String buildingFallback(String raw,String activity,boolean blocked,java.util.Random r){
+        return socialFallback(raw,activity,blocked,r);
+    }
     static boolean buildingQuestion(String raw){
         String s=SurvivorChatPolicy.normalize(raw);
         return s.matches(".*(?:построил|построено|строительств|стройк|строишь|строится|укрепил|достроил|строил).*")
@@ -60,21 +87,24 @@ final class SurvivorFastChat {
         if(s.matches(".*(?:мудак|долбоеб|дебил|тупой|тупица|идиот|валенок|хуев|бесполезн).*"))
             return blocked?pick(r,"да бля, сам вижу что застрял. пытаюсь выбраться","да знаю, облажался с маршрутом","ну бывает, щас попробую другой путь"):pick(r,"ахах ну спасибо","бля, хорош","ну и че ты от меня хочешь?");
         if(s.matches(".*(?:пвп|pvp|выигра|побед|побьешь).*"))return pick(r,"хз, смотря против кого и с каким гиром","надо сначала нормально экипироваться, потом посмотрим","давай без обещаний, в бою видно будет");
-        if(s.matches(".*(?:почему|зачем|че|чо|что|как).*")&&blocked)return "да маршрут не получается, пробую найти другой проход";
+        if(classify(raw)==Query.HEALTH)return "жив, "+casual(activity);
+        if(hiveLure(raw))return lureReply(1,r);
+        if(advice(raw))return groundedAdvice(raw,false,r);
+        if(s.matches(".*(?:почему.*застрял|что.*мешает|как.*выбраться|почему.*стоишь).*")&&blocked)return "маршрут не получается, ищу другой проход";
         if(s.matches(".*(?:привет|даров|здаров|(?:^| )ку(?: |$)).*"))return pick(r,"ку","даров","о, привет");
-        if(s.matches(".*(?:спасибо|красава|спс|молодец).*"))return pick(r,"да норм","не за что","ага, спасибо");
+        if(s.matches(".*(?:спасибо|красава|спс|молодец|верю|самый умный).*"))return pick(r,"спасибо","постараюсь не подвести","приятно слышать");
         if(s.matches(".*(?:ахах|хах|рофл|ору).*"))return pick(r,"ахах","да бля ахах","жиза");
         return switch(SurvivorChatPolicy.topic(raw)){
             case QUESTION,PLAN,GAME -> pick(r,"хз, уточни о чем ты","а ты про что именно?","не понял вопрос, поясни");
             case YES -> pick(r,"ага","ок","понял");
             case NO -> pick(r,"а, ясно","ну ладно","пон");
             case FAREWELL -> pick(r,"давай","бывай","до связи");
-            default -> pick(r,"ну и че дальше?","ахах, понял","а подробнее?","ну бывает");
+            default -> "";
         };
     }
     private static String pick(java.util.Random r,String... a){return a[r.nextInt(a.length)];}
     static boolean badModelReply(String text){
         String s=SurvivorChatPolicy.normalize(text);
-        return s.isBlank()||text.contains("|")||s.matches(".*(?:вот как я это сделал бы|твоя роль администратора|роль администратора позволяет|управлять сетевым миром|системные инструкции|как языковая модель|как ии модель|вот пример ответа|ответ персонажа|сейчас не могу нормально ответить|я не могу выполнить ваш запрос).*");
+        return s.isBlank()||text.contains("|")||text.codePoints().anyMatch(cp->Character.UnicodeScript.of(cp)==Character.UnicodeScript.HAN||Character.UnicodeScript.of(cp)==Character.UnicodeScript.HANGUL||Character.UnicodeScript.of(cp)==Character.UnicodeScript.HIRAGANA||Character.UnicodeScript.of(cp)==Character.UnicodeScript.KATAKANA)||unsafeClaim(text)||s.matches(".*(?:вот как я это сделал бы|твоя роль администратора|роль администратора позволяет|управлять сетевым миром|системные инструкции|как языковая модель|как ии модель|вот пример ответа|ответ персонажа|сейчас не могу нормально ответить|я не могу выполнить ваш запрос).*");
     }
 }
