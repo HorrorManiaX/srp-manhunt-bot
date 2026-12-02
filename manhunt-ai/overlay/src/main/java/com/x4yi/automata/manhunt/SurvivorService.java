@@ -150,7 +150,7 @@ public final class SurvivorService extends CommandBase {
         if(!SurvivorAdminPolicy.authorized(level))return null;
         var order=SurvivorAdminPolicy.parse(msg);
         if(order.kind()==SurvivorAdminPolicy.Kind.NONE)return null;
-        if(order.kind()==SurvivorAdminPolicy.Kind.FORTIFY&&!order.item().isEmpty())return "понял: база из обсидиана. полноценная стройка из заданного материала, приват Clans и лавовый периметр пока не подключены к этому поручению. обычное укрепление могу выполнить отдельно." ;
+        if(SurvivorKupolBase.matches(msg))return SurvivorKupolBase.assign(java.util.List.of(bot),level,name,msg).getOrDefault(bot,"Не удалось назначить проект.");
         var memory=SurvivorMemory.missions(bot);
         var old=memory.mission(bot.getUniqueID());
         if(order.kind()==SurvivorAdminPolicy.Kind.REPORT){return bot.factualQuestion("прогресс");}

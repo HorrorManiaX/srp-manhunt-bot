@@ -1151,7 +1151,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
             if(!urgentFood||foodRecovery.destination()==null){
                 if(age%10==0)rescueGoal=revival.rescueDestination();
                 support=rescueGoal;if(support==null)support=helpDestination();if(support==null)support=humanHelpDestination();
-                if(support==null)seasonGoal=SurvivorFinalBattle.rendezvous(this);
+                if(support==null&&!SurvivorKupolBase.active(this))seasonGoal=SurvivorFinalBattle.rendezvous(this);
             }
         }
         boolean foodReady=urgentFood&&foodRecovery.destination()!=null;

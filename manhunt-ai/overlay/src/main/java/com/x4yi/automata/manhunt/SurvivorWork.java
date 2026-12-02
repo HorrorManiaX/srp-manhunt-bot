@@ -129,7 +129,7 @@ final class SurvivorWork {
     private boolean inRange(BlockPos p){return p.distanceSq(bot.getPosition())<=128*128;}
     boolean wantsIngredient(ItemStack stack){
         if(stack.isEmpty())return false;
-        for(ItemStack need:new ItemStack[]{technology.missingResource(),bot.seasonMissingResource(),bot.journey().supplyNeed(),collectGoal,bot.schematic().need(),catalogueCraft.missingResource(),gather.wanted()})if(!need.isEmpty()&&need.getItem()==stack.getItem()&&(need.getMetadata()==32767||need.getMetadata()==stack.getMetadata()))return true;
+        for(ItemStack need:new ItemStack[]{technology.missingResource(),bot.seasonMissingResource(),bot.journey().supplyNeed(),collectGoal,bot.schematic().need(),bot.projectTurretNeed(),catalogueCraft.missingResource(),gather.wanted()})if(!need.isEmpty()&&need.getItem()==stack.getItem()&&(need.getMetadata()==32767||need.getMetadata()==stack.getMetadata()))return true;
         return false;
     }
     String searchStatus(){var mission=SurvivorMemory.missions(bot).mission(bot.getUniqueID());return searchStatus+" | mission="+mission.kind()+":"+mission.result()+" | neural="+neural.status()+" | acquisition="+acquisition+" | tasks="+taskChain.status()+" | wood seen="+woodSeen+" denied="+woodDenied+" unreachable="+woodUnreachable+(target==null?"":" target="+target+" progress="+Math.round(progress*100)+"%");}

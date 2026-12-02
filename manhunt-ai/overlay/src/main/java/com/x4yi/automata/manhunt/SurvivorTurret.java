@@ -82,8 +82,8 @@ final class SurvivorTurret {
             for(EnumFacing f:EnumFacing.HORIZONTALS){BlockPos q=p.offset(f,2);if(SurvivorTerrain.stand(bot.world,q)&&bot.getDistanceSqToCenter(q)<best){best=bot.getDistanceSqToCenter(q);approach=q;}}
             status="approaching assigned turret site";return;
         }
-        approach=null;
-        plan(age);
+        // Preserve the currently selected service approach across rate-limited ticks.
+        if(age>=next){approach=null;plan(age);}
     }
     private void approachBase(){
         approach=null;double best=Double.MAX_VALUE;

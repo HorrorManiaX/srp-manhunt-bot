@@ -77,9 +77,15 @@ final class SurvivorLavaTrap {
     boolean request(BlockPos p,int age){
         if(target!=null||bucket()<0||!contained(p))return false;
         BlockPos best=null;double distance=Double.MAX_VALUE;
-        for(EnumFacing f:EnumFacing.HORIZONTALS)for(int dy=0;dy<=2;dy++){
-            BlockPos q=p.offset(f,2).up(dy);
-            if(SurvivorTerrain.stand(bot.world,q)&&bot.getDistanceSqToCenter(q)<distance){best=q;distance=bot.getDistanceSqToCenter(q);}
+        for(EnumFacing f:EnumFacing.HORIZONTALS)for(int r=1;r<=3;r++)for(int dy=-1;dy<=2;dy++){
+            BlockPos q=p.offset(f,r).up(dy);
+            if(!SurvivorTerrain.stand(bot.world,q))continue;
+            Vec3d eye=new Vec3d(q).add(.5,bot.getEyeHeight(),.5);
+            Vec3d point=new Vec3d(p.down()).add(.5,.999,.5);
+            if(eye.squareDistanceTo(point)>16)continue;
+            var hit=bot.world.rayTraceBlocks(eye,point,false,true,false);
+            if(hit==null||!p.down().equals(hit.getBlockPos())||hit.sideHit!=EnumFacing.UP)continue;
+            if(bot.getDistanceSqToCenter(q)<distance){best=q;distance=bot.getDistanceSqToCenter(q);}
         }
         if(best==null)return false;
         target=p.toImmutable();approach=best;expires=age+600;status="queued";return true;
