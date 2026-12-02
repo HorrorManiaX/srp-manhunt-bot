@@ -32,7 +32,7 @@ final class SurvivorKupolBase {
     }
     private static SurvivorMemory.Mission mission(SurvivorPlayer bot){return SurvivorMemory.missions(bot).mission(bot.getUniqueID());}
     static boolean active(SurvivorPlayer bot){var m=mission(bot);return KIND.equals(m.kind())&&!m.result().startsWith("выполнено");}
-    static BlockPos center(SurvivorPlayer bot){var m=mission(bot);var p=KIND.equals(m.kind())?Plan.decode(m.item()):null;return p!=null&&p.dim()==bot.world.provider.getDimension()?p.center():null;}
+    static BlockPos center(SurvivorPlayer bot){var m=mission(bot);var p=KIND.equals(m.kind())?Plan.decode(m.item()):null;return p!=null&&p.center().getY()>0&&p.dim()==bot.world.provider.getDimension()?p.center():null;}
     static boolean matches(String raw){
         String s=SurvivorChatPolicy.normalize(raw);
         return s.contains("обсидиан")&&(s.contains("баз")||s.contains("убежищ")||s.contains("крепост"))
@@ -72,14 +72,27 @@ final class SurvivorKupolBase {
         BlockPos c=p.center();if(c.getY()<5||c.getY()>245)return false;
         if(!w.isBlockLoaded(c)||!SurvivorTerrain.stand(w,c))return false;
         if(p.clan()){UUID owner=ClanBridge.owner(w,c);if(owner!=null&&!owner.equals(clan))return false;}
-        // No demolition or terrain edits. A site must have clear floor and access.
-        for(int x=-6;x<=6;x++)for(int z=-6;z<=6;z++){
+        // Only the actual structure footprint and access need to be level, not the entire chunk.
+        for(int x=-2;x<=2;x++)for(int z=-2;z<=2;z++){
             BlockPos q=c.add(x,0,z);
             if(!available(w,q)||!w.isBlockLoaded(q.down())||!w.getBlockState(q.down()).isFullCube()||!available(w,q.up()))return false;
             if(!p.clan()&&!SurvivorPermissions.allowed(leader,q,true))return false;
         }
+        for(int z=-5;z<-2;z++)if(!SurvivorTerrain.stand(w,c.add(0,0,z)))return false;
         for(BlockPos q:shell(p))if(!available(w,q))return false;
-        if(p.lava())for(BlockPos q:basin(p))if(!available(w,q))return false;
+        if(p.lava()){
+            for(BlockPos q:basin(p))if(!available(w,q)||q.getY()==c.getY()&&(!w.isBlockLoaded(q.down())||!w.getBlockState(q.down()).isFullCube()))return false;
+            for(BlockPos q:lavaSites(p)){
+                if(!available(w,q))return false;
+                for(BlockPos near:BlockPos.getAllInBoxMutable(q.add(-2,-1,-2),q.add(2,3,2)))
+                    if(!w.isBlockLoaded(near)||w.getBlockState(near).getMaterial().getCanBurn())return false;
+            }
+        }
+        if(p.turret())for(BlockPos q:turretSites(p)){
+            if(!available(w,q)||!available(w,q.up())||!w.isBlockLoaded(q.down())||!w.getBlockState(q.down()).isFullCube())return false;
+            boolean approach=false;for(EnumFacing f:EnumFacing.HORIZONTALS)if(SurvivorTerrain.stand(w,q.offset(f))){approach=true;break;}
+            if(!approach)return false;
+        }
         return true;
     }
     private static Plan findSite(SurvivorPlayer leader,List<SurvivorPlayer> team,int flags,UUID clan)throws ReflectiveOperationException{
@@ -122,7 +135,11 @@ final class SurvivorKupolBase {
                 if((flags&1)!=0&&!Loader.isModLoaded("clans")){for(var b:team)replies.put(b,"Clans не установлен, приват поставить не могу.");return replies;}
                 plan=findSite(leader,team,flags,clan);
             }
-            if(plan==null){for(var b:team)replies.put(b,"Не нашёл свободную ровную площадку в загруженных чанках. Нужна подходящая местность для общей базы.");return replies;}
+            if(plan==null){
+                SurvivorPlayer leader=team.stream().filter(b->b.world.provider.getDimension()==0).findFirst().orElse(team.get(0));
+                BlockPos here=leader.getPosition();
+                plan=new Plan(new BlockPos(here.getX(),-1,here.getZ()),leader.world.provider.getDimension(),flags,UUID.randomUUID().toString());
+            }
             int i=0;
             for(var b:team){
                 var old=mission(b);
@@ -131,7 +148,7 @@ final class SurvivorKupolBase {
                 }
                 b.resetKupolTasks();b.autonomous(true);b.industry(true);
                 SurvivorMemory.missions(b).mission(b.getUniqueID(),new SurvivorMemory.Mission(KIND,plan.encode(),i++,level,issuer,raw.substring(0,Math.min(500,raw.length())),"назначена общая база; сбор отряда"));
-                replies.put(b,b.world.provider.getDimension()!=plan.dim()?"Принял общую задачу. Сейчас в другом измерении, буду искать путь к отряду.":"Принял общую задачу. Работаем по единому плану, буду докладывать фактический прогресс.");
+                replies.put(b,plan.center().getY()<0?"Принял. Свободной площадки пока нет, начинаю разведку для общей базы.":b.world.provider.getDimension()!=plan.dim()?"Принял общую задачу. Сейчас в другом измерении, буду искать путь к отряду.":"Принял общую задачу. Работаем по единому плану, буду докладывать фактический прогресс.");
             }
         }catch(ReflectiveOperationException|RuntimeException|LinkageError e){
             AutomataMod.LOGGER.warn("Kupol project setup failed",e);
@@ -154,7 +171,11 @@ final class SurvivorKupolBase {
         }
         b.journey().deferForRecovery(2400);
         if(b.getDistanceSqToCenter(p.center())>24*24){go(b,p.center());result(b,"двигаюсь к общей базе");return false;}
-        if(b.orders().active())b.orders().clear();
+        if(b.orders().active()){
+            // Do not cancel the clan leader's approach every coordinator tick.
+            if(!sameChunk(b.getPosition(),p.center())){result(b,"двигаюсь к участку общей базы");return false;}
+            b.orders().clear();
+        }
         return true;
     }
     static void tick(Collection<SurvivorPlayer> bots){
@@ -163,7 +184,39 @@ final class SurvivorKupolBase {
         for(var e:groups.entrySet()){
             Plan p=Plan.decode(e.getKey());if(p==null){status(e.getValue(),"ошибка сохранённого плана");continue;}
             List<SurvivorPlayer> team=e.getValue();team.sort(Comparator.comparingInt(b->mission(b).count()));
-            try{advance(p,team);}catch(ReflectiveOperationException|RuntimeException|LinkageError ex){status(team,"этап остановлен: "+ex.getClass().getSimpleName());AutomataMod.LOGGER.warn("Kupol project stage failed",ex);}
+            try{
+                if(p.center().getY()<0){scout(p,team);continue;}
+                advance(p,team);
+            }catch(ReflectiveOperationException|RuntimeException|LinkageError ex){status(team,"этап остановлен: "+ex.getClass().getSimpleName());AutomataMod.LOGGER.warn("Kupol project stage failed",ex);}
+        }
+    }
+    private static void scout(Plan p,List<SurvivorPlayer> team)throws ReflectiveOperationException{
+        UUID clan=p.clan()?ClanBridge.named():null;
+        // Bound survey frequency and rotate scouts; natural movement reveals more loaded chunks.
+        int elapsed=team.get(0).ageTicks();
+        if(Math.floorMod(elapsed/40,5)!=0)return;
+        List<SurvivorPlayer> scouts=team.stream().filter(b->b.world.provider.getDimension()==p.dim()).toList();
+        if(scouts.isEmpty()){for(var b:team){if(b.journey().desired()==Integer.MIN_VALUE)b.journey().request(p.dim());result(b,"ищу путь в измерение общей базы");}return;}
+        SurvivorPlayer scout=scouts.get(Math.floorMod(elapsed/200,scouts.size()));
+        Plan found=findSite(scout,team,p.flags(),clan);
+        if(found!=null){
+            for(var b:team){
+                var old=mission(b);b.orders().clear();b.cancelPlanning();
+                SurvivorMemory.missions(b).mission(b.getUniqueID(),new SurvivorMemory.Mission(KIND,found.encode(),old.count(),old.priority(),old.issuer(),old.request(),"площадка найдена; сбор отряда"));
+            }
+            return;
+        }
+        for(var b:scouts){
+            result(b,"разведка: ищу свободную площадку под общую базу");
+            if(b.orders().active()||!b.calmForSupply())continue;
+            BlockPos here=b.getPosition();
+            for(int i=0;i<8;i++){
+                double angle=(i+elapsed/200+mission(b).count())*Math.PI/4;
+                BlockPos col=here.add(Math.round(Math.cos(angle)*24),0,Math.round(Math.sin(angle)*24));
+                if(!b.world.isBlockLoaded(col))continue;
+                BlockPos q=b.world.getHeight(col);
+                if(SurvivorTerrain.stand(b.world,q)&&b.world.getWorldBorder().contains(q)&&SurvivorPermissions.allowed(b,q,true)){go(b,q);break;}
+            }
         }
     }
     private static void advance(Plan p,List<SurvivorPlayer> all)throws ReflectiveOperationException{
@@ -216,20 +269,23 @@ final class SurvivorKupolBase {
             if(!Loader.isModLoaded("openmodularturrets")){status(ready,"база готова; Open Modular Turrets отсутствует");return;}
             List<BlockPos> sites=turretSites(p);int built=0;
             for(BlockPos q:sites)if(turretPlaced(w,q))built++;
-            if(built<sites.size()){
-                int i=0;
-                for(var b:ready){
-                    if(i>=sites.size()){result(b,"турели "+built+"/4; охрана");continue;}
-                    BlockPos q=sites.get(i++);
-                    if(turretPlaced(w,q)){result(b,"мой сектор установлен; общая готовность "+built+"/4");continue;}
-                    if(b.calmForSupply())b.projectTurret(q);
-                    result(b,"турели "+built+"/4; "+b.projectTurretStatus());
-                }
+            Set<BlockPos> assigned=new HashSet<>();
+            // Retain already owned, unfinished emplacements across deaths and changes in team size.
+            for(var b:ready){
+                BlockPos q=null;
+                for(BlockPos site:sites)if(!assigned.contains(site)&&b.projectTurretOwns(site)&&!b.projectTurretReady(site)){q=site;break;}
+                if(q==null)for(BlockPos site:sites)if(!assigned.contains(site)&&!turretPlaced(w,site)&&w.isBlockLoaded(site)&&w.isAirBlock(site)){q=site;break;}
+                if(q==null)for(BlockPos site:sites)if(!assigned.contains(site)&&b.projectTurretOwns(site)){q=site;break;}
+                if(q!=null){assigned.add(q);if(b.calmForSupply())b.projectTurret(q);}
+                result(b,"турели "+built+"/4; "+b.projectTurretStatus());
+            }
+            int operational=0;
+            for(BlockPos q:sites)for(var b:ready)if(b.projectTurretReady(q)){operational++;break;}
+            if(built<sites.size()||operational<sites.size()){
+                status(ready,"турели установлены "+built+"/4; с подтверждённым питанием и боезапасом "+operational+"/4");
                 return;
             }
-            // Placement is verified separately from energy/ammunition readiness.
-            for(int i=0;i<Math.min(4,ready.size());i++)if(ready.get(i).calmForSupply())ready.get(i).projectTurret(sites.get(i));
-            status(ready,"выполнено: обсидиановая база, "+(p.clan()?"приват Clans, ":"")+(p.lava()?"4 лавовые ловушки, ":"")+"4 турели установлены; питание и боезапас обслуживаются отдельно");
+            status(ready,"выполнено: обсидиановая база, "+(p.clan()?"приват Clans, ":"")+(p.lava()?"4 лавовые ловушки, ":"")+"4 турели с подтверждённым питанием и боезапасом");
         }else status(ready,"выполнено: общая обсидиановая база"+(p.clan()?", приват Clans":"")+(p.lava()?", 4 лавовые ловушки":""));
     }
     private static boolean turretPlaced(WorldServer w,BlockPos p){

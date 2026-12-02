@@ -427,7 +427,7 @@ final class SurvivorWork {
         }
         ItemStack schematicNeed=bot.schematic().need();
         if(!schematicNeed.isEmpty()&&acquire(schematicNeed))return;
-        if(SurvivorKupolBase.active(bot)){
+        if(SurvivorKupolBase.active(bot)&&SurvivorKupolBase.center(bot)!=null){
             ItemStack turretNeed=bot.projectTurretNeed();
             if(!turretNeed.isEmpty()&&acquire(turretNeed))return;
             if(!stock().bench()&&stock().planks()>=4)ensureBench();

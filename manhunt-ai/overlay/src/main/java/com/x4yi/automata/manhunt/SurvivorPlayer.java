@@ -12,6 +12,7 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.item.ItemFood;
 import net.minecraft.item.ItemBlock;
 import net.minecraft.util.EnumFacing;
+import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.EnumActionResult;
 import com.x4yi.automata.ai.jobs.SrpTacticalClassifier;
 import com.x4yi.automata.ai.jobs.AdaptiveThreatAnalyzer;
@@ -278,6 +279,8 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         lavaTrap.cancel();autoTurret.cancelProject();clearCollect();clearTechGoal();cancelPlanning();
     }
     boolean projectLavaBusy(){return lavaTrap.destination()!=null;}
+    boolean projectTurretOwns(BlockPos p){return autoTurret.owns(p);}
+    boolean projectTurretReady(BlockPos p){return autoTurret.operational(p);}
     void projectTurret(BlockPos p){autoTurret.planAt(age,p);}
     String projectTurretStatus(){return autoTurret.status();}
     ItemStack projectTurretNeed(){return autoTurret.missingResource();}

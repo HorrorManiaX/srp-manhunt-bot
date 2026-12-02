@@ -25,6 +25,30 @@ final class SurvivorTurret {
     String status(){return status;}
     BlockPos destination(){return approach;}
     ItemStack missingResource(){return projectSite==null?ItemStack.EMPTY:recipes.missingResource();}
+    private TileEntity ownAt(BlockPos p){
+        if(!bot.world.isBlockLoaded(p)||!BASE.equals(bot.world.getBlockState(p).getBlock().getRegistryName()))return null;
+        TileEntity tile=bot.world.getTileEntity(p);
+        if(tile==null||tile.isInvalid())return null;
+        if(p.equals(base)&&tile==owned)return tile;
+        try{
+            Object owner=tile.getClass().getMethod("getOwner").invoke(tile);
+            java.util.UUID uuid=owner instanceof com.mojang.authlib.GameProfile profile?profile.getId():owner instanceof java.util.UUID u?u:null;
+            return bot.getUniqueID().equals(uuid)?tile:null;
+        }catch(ReflectiveOperationException|RuntimeException|LinkageError ignored){return null;}
+    }
+    boolean owns(BlockPos p){return ownAt(p)!=null;}
+    boolean operational(BlockPos p){
+        TileEntity tile=ownAt(p);
+        if(tile==null||!bot.world.isBlockLoaded(p.up())||!HEAD.equals(bot.world.getBlockState(p.up()).getBlock().getRegistryName()))return false;
+        try{
+            var type=tile.getClass();int rf=((Number)type.getMethod("getEnergyStored",EnumFacing.class).invoke(tile,EnumFacing.DOWN)).intValue();
+            if(rf<=0)return false;
+            Object inv=type.getMethod("getInventory").invoke(tile);
+            IItemHandler ammo=(IItemHandler)inv.getClass().getMethod("getAmmoSlots").invoke(inv);
+            for(int i=0;i<Math.min(9,ammo.getSlots());i++)if(!ammo.getStackInSlot(i).isEmpty())return true;
+        }catch(ReflectiveOperationException|RuntimeException|LinkageError ignored){}
+        return false;
+    }
     void cancelProject(){projectSite=null;approach=null;}
     private boolean build(BlockPos p,ResourceLocation id){return projectSite==null?bot.requestBuild(p,id):bot.requestProjectBuild(p,id);}
     void planAt(int age,BlockPos p){
@@ -38,15 +62,7 @@ final class SurvivorTurret {
             status="approaching assigned turret site";return;
         }
         approach=null;
-        if(base==null&&bot.world.isBlockLoaded(p)&&BASE.equals(bot.world.getBlockState(p).getBlock().getRegistryName())){
-            // On restore, adopt only a base whose actual ownership is this AI.
-            TileEntity tile=bot.world.getTileEntity(p);
-            if(tile!=null)try{
-                Object owner=tile.getClass().getMethod("getOwner").invoke(tile);
-                java.util.UUID uuid=owner instanceof com.mojang.authlib.GameProfile profile?profile.getId():owner instanceof java.util.UUID u?u:null;
-                if(bot.getUniqueID().equals(uuid)){base=p.toImmutable();owned=tile;}
-            }catch(ReflectiveOperationException|RuntimeException|LinkageError ignored){}
-        }
+        if(base==null){TileEntity tile=ownAt(p);if(tile!=null){base=p.toImmutable();owned=tile;}}
         plan(age);
     }
     private void approachBase(){
