@@ -24,6 +24,11 @@ public final class FastChatSelfTest {
   check(SurvivorFastChat.badModelReply("Погугляю еще раз про другие пути"));
   check(SurvivorFastChat.abilityQuestion("Из 10 балов ай-кью сколько бы ты себе щас поставил?"));
   check(SurvivorFastChat.advice("Копай ресурсы и крафт себе снаряжение"));
+  check(SurvivorFastChat.followup("Ты пока что самый умный из всех ботов"));
+  check(SurvivorFastChat.followup("А что ты построил?"));
+  check(!SurvivorFastChat.followup("аж на китайском забазарил"));
+  check(!SurvivorFastChat.followup("улей проникает в его ебало"));
+  check(!SurvivorFastChat.followup("Дабуть там ресов и потмл убей @Darknessris4s"));
   check(SurvivorInferenceGate.enter());check(!SurvivorInferenceGate.enter());SurvivorInferenceGate.leave();check(SurvivorInferenceGate.enter());SurvivorInferenceGate.leave();
  }
  private static void check(boolean b){if(!b)throw new AssertionError();}

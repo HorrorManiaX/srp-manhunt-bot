@@ -45,6 +45,13 @@ final class SurvivorFastChat {
         return s.matches(".*(?:улей|улья|улью|шепот|шепоту|паразит).*")&&s.matches(".*(?:зовет|зов|иди|отдай|прислуш|слушай|присоедин|убить тебя|убей себя|дай.*убить|умри|сдайся).*")
             ||s.matches(".*(?:умри|сдохни|убей себя|дай себя убить|не слушай остальных|они лгут).*");
     }
+    static boolean followup(String raw){
+        String s=SurvivorChatPolicy.normalize(raw);
+        if(s.isEmpty()||s.contains("@"))return false;
+        return s.endsWith("?")||s.matches(".*(?:ты|тебя|тебе|тобой|твой|твоя|твое|твои|у тебя|самый умный|из 10|ай кью|айкью|верю в тебя).*")
+            ||hiveLure(raw)||advice(raw)||buildingQuestion(raw)
+            ||classify(raw)!=Query.NONE||s.matches("^(?:а |и )?(?:что|че|чо|как|почему|зачем|когда|сколько|где|куда|ну ты).*");
+    }
     static boolean advice(String raw){
         return SurvivorChatPolicy.normalize(raw).matches(".*(?:добудь|дабудь|добывай|копай|крафти|скрафти|построй|строй|готовься|иди в шахт|убей|экипируйся|вооружись|собери|иди.*ресурс).*");
     }
@@ -53,7 +60,7 @@ final class SurvivorFastChat {
     }
     static String lureReply(int attempts,java.util.Random r){
         if(attempts>=3)return "";
-        return attempts==2?pick(r,"не, хорош уже, я за людей","не дождешься","да отстань уже"):pick(r,"сами туда идите, я еще пожить хочу","не, я за людей","хорошая попытка, но нет","ага щас, к вам побегу умирать");
+        return attempts==2?pick(r,"не, хорош уже, я за людей","не дождешься","да отстань уже"):pick(r,"сами туда идите, я еще пожить хочу","не, я за людей","хорошая попытка, но нет","своих заманивай, я не пойду");
     }
     static String groundedAdvice(String raw,boolean authorized,java.util.Random r){
         if(!authorized)return pick(r,"совет понял, но сам решу по обстановке","не буду обещать, пока не проверю","посмотрю по ситуации, у меня свои задачи");
@@ -62,9 +69,6 @@ final class SurvivorFastChat {
     static boolean unsafeClaim(String raw){
         String s=SurvivorChatPolicy.normalize(raw);
         return s.matches(".*(?:погугл|загугл|гуглить|интернет|в браузер|в голове круж|ружу рубл|пойду.*(?:постро|убью|копа|провер|руб|на шахт)|начну.*стро|давай.*постро|пошли дальше|согласен.*(?:улей|паразит)|иди к паразит).*");
-    }
-    static String buildingFallback(String raw,String activity,boolean blocked,java.util.Random r){
-        return socialFallback(raw,activity,blocked,r);
     }
     static boolean buildingQuestion(String raw){
         String s=SurvivorChatPolicy.normalize(raw);

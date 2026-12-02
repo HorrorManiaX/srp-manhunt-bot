@@ -44,7 +44,7 @@ jobs:
           java -cp /tmp/manhunt-ai-test com.x4yi.automata.manhunt.StrongholdSelfTest
           javac -encoding UTF-8 -cp /tmp/manhunt-ai-test -d /tmp/manhunt-ai-test manhunt-ai/overlay/src/main/java/com/x4yi/automata/manhunt/SurvivorChatPolicy.java manhunt-ai/tests/ChatSelfTest.java
           java -cp /tmp/manhunt-ai-test com.x4yi.automata.manhunt.ChatSelfTest
-          javac -encoding UTF-8 -cp /tmp/manhunt-ai-test -d /tmp/manhunt-ai-test manhunt-ai/overlay/src/main/java/com/x4yi/automata/manhunt/SurvivorAdminPolicy.java manhunt-ai/tests/AdminSelfTest.java
+          javac -encoding UTF-8 -cp /tmp/manhunt-ai-test -d /tmp/manhunt-ai-test manhunt-ai/overlay/src/main/java/com/x4yi/automata/manhunt/SurvivorAdminPolicy.java manhunt-ai/overlay/src/main/java/com/x4yi/automata/manhunt/SurvivorFastChat.java manhunt-ai/tests/AdminSelfTest.java
           java -cp /tmp/manhunt-ai-test com.x4yi.automata.manhunt.AdminSelfTest
           javac -encoding UTF-8 -cp /tmp/manhunt-ai-test -d /tmp/manhunt-ai-test manhunt-ai/overlay/src/main/java/com/x4yi/automata/manhunt/SurvivorFastChat.java manhunt-ai/overlay/src/main/java/com/x4yi/automata/manhunt/SurvivorInferenceGate.java manhunt-ai/tests/FastChatSelfTest.java
           java -cp /tmp/manhunt-ai-test com.x4yi.automata.manhunt.FastChatSelfTest

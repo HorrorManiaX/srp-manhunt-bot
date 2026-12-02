@@ -203,7 +203,7 @@ public final class SurvivorService extends CommandBase {
             boolean named=SurvivorChatPolicy.addressed(msg,bot.getName());
             boolean continued=recentAddress!=null?recentAddress.equals(key(bot.getName())):memory!=null&&ticks-memory.tick()<1200&&memory.botKey().equals(key(bot.getName()));
             boolean group=SurvivorChatPolicy.group(msg)&&SurvivorChatPolicy.relevant(topic);
-            if(namedAny&&!named||!named&&!continued&&!group&&!order)continue;
+            if(namedAny&&!named||!named&&!group&&!(continued&&(SurvivorFastChat.followup(msg)||order)))continue;
             int score=named?100:continued?50:10;
             if(score>best){best=score;selected=bot;}
         }
@@ -1265,7 +1265,8 @@ public final class SurvivorService extends CommandBase {
             if(score>best){selected=bot;best=score;direct=named;}
         }
         if(selected==null)return;
-        if(SurvivorFastChat.hiveLure(msg)){String answer=SurvivorFastChat.lureReply(1,selected.getRNG());emit(new ChatTurn(key(selected.getName()),selected.getEntityId(),sender.getUniqueID(),faction,ticks,ticks+200,msg,answer,topic,++dialogueSequence,false),selected,answer);return;}
+        if(SurvivorFastChat.hiveLure(msg)){String lureKey=sender.getUniqueID()+":"+key(selected.getName());LureCounter old=lureCounts.get(lureKey);int count=old==null||ticks-old.tick()>2400?1:old.count()+1;if(lureCounts.size()>=128&&!lureCounts.containsKey(lureKey))lureCounts.remove(lureCounts.keySet().iterator().next());lureCounts.put(lureKey,new LureCounter(count,ticks));String answer=SurvivorFastChat.lureReply(count,selected.getRNG());if(answer.isEmpty())return;emit(new ChatTurn(key(selected.getName()),selected.getEntityId(),sender.getUniqueID(),faction,ticks,ticks+200,msg,answer,topic,++dialogueSequence,false),selected,answer);return;}
+        if(direct&&SurvivorFastChat.advice(msg)&&faction!=SurvivorChatPolicy.Side.PARASITE){String answer=SurvivorFastChat.groundedAdvice(msg,false,selected.getRNG());emit(new ChatTurn(key(selected.getName()),selected.getEntityId(),sender.getUniqueID(),faction,ticks,ticks+200,msg,answer,topic,++dialogueSequence,false),selected,answer);return;}
         if(direct&&SurvivorFastChat.abilityQuestion(msg)){String answer=selected.abilityReport();emit(new ChatTurn(key(selected.getName()),selected.getEntityId(),sender.getUniqueID(),faction,ticks,ticks+200,msg,answer,topic,++dialogueSequence,false),selected,answer);return;}
         var fastQuery=SurvivorFastChat.classify(msg);
         if(direct&&SurvivorFastChat.buildingQuestion(msg)&&faction!=SurvivorChatPolicy.Side.PARASITE){String answer=selected.factualQuestion(msg);if(answer!=null){emit(new ChatTurn(key(selected.getName()),selected.getEntityId(),sender.getUniqueID(),faction,ticks,ticks+200,msg,answer,topic,++dialogueSequence,false),selected,answer);return;}}

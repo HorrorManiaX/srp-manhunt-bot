@@ -379,7 +379,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
     }
     String abilityReport(){
         var c=SurvivorMemory.get((WorldServer)world).counters(getUniqueID());
-        return (navigationBlocked()?"с маршрутами пока хреново":"с движением сейчас получше")+". добыл "+c.mined()+", скрафтил "+c.crafted()+". IQ тут не измеряется";
+        return (navigationBlocked()?"с маршрутами пока хреново":"по одному IQ тут ничего не скажешь")+". добыл "+c.mined()+", скрафтил "+c.crafted()+", поставил "+c.placed()+" блоков. IQ тут не измеряется";
     }
     boolean navigationBlocked(){return navigationFailures>=3||recoveringNavigation;}
     String spokenStatus(){
