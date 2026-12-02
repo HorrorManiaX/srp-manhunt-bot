@@ -27,30 +27,57 @@ final class SurvivorTrace {
         j.addProperty("detail",detail==null?"":detail.substring(0,Math.min(12000,detail.length())));
         if(!QUEUE.offer(j.toString()))DROPPED.incrementAndGet();
     }
+    private static Object fileKey() throws IOException{
+        return Files.readAttributes(FILE,java.nio.file.attribute.BasicFileAttributes.class).fileKey();
+    }
     private static void writeLoop(){
         BufferedWriter out=null;
+        String line=null;
+        long size=0,nextCheck=0,nextWarning=0;
+        Object key=null;
         try{
-            Files.createDirectories(FILE.getParent());
-            long size=Files.exists(FILE)?Files.size(FILE):0;
-            out=Files.newBufferedWriter(FILE,StandardCharsets.UTF_8,StandardOpenOption.CREATE,StandardOpenOption.APPEND);
-            while(running||!QUEUE.isEmpty()){
-                String line=QUEUE.poll(500,TimeUnit.MILLISECONDS);
-                if(line==null){out.flush();continue;}
-                if(size>=LIMIT){
-                    out.close();out=null;
-                    for(int i=3;i>=1;i--){
-                        Path from=i==1?FILE:Paths.get(FILE+"."+(i-1));
-                        Path to=Paths.get(FILE+"."+i);
-                        if(Files.exists(from))Files.move(from,to,StandardCopyOption.REPLACE_EXISTING);
+            while(running||!QUEUE.isEmpty()||line!=null){
+                try{
+                    long now=System.nanoTime();
+                    if(out==null||now-nextCheck>=0){
+                        nextCheck=now+TimeUnit.MILLISECONDS.toNanos(500);
+                        boolean exists=Files.isRegularFile(FILE);
+                        Object actual=exists?fileKey():null;
+                        if(out==null||!exists||!java.util.Objects.equals(key,actual)){
+                            if(out!=null){try{out.close();}catch(IOException ignored){}out=null;}
+                            Files.createDirectories(FILE.getParent());
+                            out=Files.newBufferedWriter(FILE,StandardCharsets.UTF_8,StandardOpenOption.CREATE,StandardOpenOption.APPEND);
+                            key=fileKey();size=Files.size(FILE);
+                        }else{
+                            out.flush();
+                            size=Files.size(FILE); // also handle external truncation
+                        }
                     }
-                    out=Files.newBufferedWriter(FILE,StandardCharsets.UTF_8,StandardOpenOption.CREATE,StandardOpenOption.APPEND);size=0;
+                    if(line==null)line=QUEUE.poll(500,TimeUnit.MILLISECONDS);
+                    if(line==null){out.flush();continue;}
+                    if(size>=LIMIT){
+                        out.close();out=null;
+                        for(int i=3;i>=1;i--){
+                            Path from=i==1?FILE:Paths.get(FILE+"."+(i-1));
+                            Path to=Paths.get(FILE+"."+i);
+                            if(Files.exists(from))Files.move(from,to,StandardCopyOption.REPLACE_EXISTING);
+                        }
+                        out=Files.newBufferedWriter(FILE,StandardCharsets.UTF_8,StandardOpenOption.CREATE,StandardOpenOption.APPEND);
+                        size=0;key=fileKey();
+                    }
+                    int dropped=DROPPED.getAndSet(0);
+                    if(dropped>0){String warning="{\"type\":\"trace_queue_overflow\",\"dropped\":"+dropped+"}";out.write(warning);out.newLine();size+=warning.length()+1;}
+                    out.write(line);out.newLine();size+=line.getBytes(StandardCharsets.UTF_8).length+1;line=null;
+                    if(QUEUE.isEmpty())out.flush();
+                }catch(IOException e){
+                    if(out!=null){try{out.close();}catch(IOException ignored){}out=null;}
+                    long now=System.nanoTime();
+                    if(now-nextWarning>=0){nextWarning=now+TimeUnit.SECONDS.toNanos(30);com.x4yi.automata.AutomataMod.LOGGER.warn("ManhuntAI trace temporarily unavailable; retrying",e);}
+                    if(!running)break;
+                    Thread.sleep(1000);
                 }
-                int dropped=DROPPED.getAndSet(0);
-                if(dropped>0){String warning="{\"type\":\"trace_queue_overflow\",\"dropped\":"+dropped+"}";out.write(warning);out.newLine();size+=warning.length()+1;}
-                out.write(line);out.newLine();size+=line.getBytes(StandardCharsets.UTF_8).length+1;
-                if(QUEUE.isEmpty())out.flush();
             }
-        }catch(Exception e){com.x4yi.automata.AutomataMod.LOGGER.warn("ManhuntAI trace writer failed",e);}
+        }catch(InterruptedException e){Thread.currentThread().interrupt();}
         finally{if(out!=null)try{out.close();}catch(IOException ignored){}running=false;}
     }
     static void stop(){
