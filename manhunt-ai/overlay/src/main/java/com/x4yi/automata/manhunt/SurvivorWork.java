@@ -63,10 +63,13 @@ final class SurvivorWork {
     void afterPhysicalRecovery(){routeRecoveryFailures=Math.max(5,routeRecoveryFailures);recoveryRetry=age;}
     private boolean relocate(){
         BlockPos here=bot.getPosition();BlockPos best=null;double score=Double.MAX_VALUE;
-        for(int i=0;i<24;i++){
-            int a=(i+expeditionIndex)%8,r=SurvivorCityTerrain.active(world())?12+8*(i/8):4+2*(i/8);
+        boolean city=SurvivorCityTerrain.active(world());long limit=System.nanoTime()+2_000_000L;
+        int visited=0;
+        for(int i=0;i<24&&(i==0||System.nanoTime()<limit);i++){
+            int index=Math.floorMod(expeditionIndex+i,24);visited++;
+            int a=index%8,r=city?12+8*(index/8):4+2*(index/8);
             BlockPos column=here.add(Math.round(Math.cos(a*Math.PI/4)*r),0,Math.round(Math.sin(a*Math.PI/4)*r));
-            for(int dy:SurvivorCityTerrain.active(world())?new int[]{0,-1,1,-4,4,-8,8,-16,16,-24,24}:new int[]{0,1,-1,2,-2}){
+            for(int dy:city?new int[]{0,-1,1,-4,4,-8,8,-16,16,-24,24}:new int[]{0,1,-1,2,-2}){
                 BlockPos pos=column.up(dy);
                 if(!rejected(pos)&&standable(pos)&&SurvivorTerrain.safeExits(world(),pos)>=2){
                     double value=areaPenalty(pos)*2+Math.abs(dy)*1.5+here.distanceSq(pos)*.025+SurvivorCityTerrain.preference(world(),pos);
@@ -74,7 +77,8 @@ final class SurvivorWork {
                 }
             }
         }
-        if(best!=null){clear();requestedOre=null;recoveryGoal=best;destination=best;recoveryDeadline=age+1200;expeditionIndex+=3;
+        expeditionIndex+=Math.max(1,visited);
+        if(best!=null){clear();requestedOre=null;recoveryGoal=best;destination=best;recoveryDeadline=age+1200;
             searchStatus="recovery relocation "+best;SurvivorTrace.event(bot,"recovery_goal","destination="+best+" failedRoutes="+routeRecoveryFailures+" areaPenalty="+areaPenalty(best));return true;}
         recoveryRetry=age+100;return false;
     }
@@ -384,7 +388,17 @@ final class SurvivorWork {
         age++;
         if(!enabled||stressed&&age%10!=0)return;
         if(recoveryGoal!=null){
-            // Resume useful work immediately on finding a valid nearby resource instead of circling the city.
+            // A nearby legal wood source is more valuable than finishing relocation when basic supplies are missing.
+            if(age>=nextCloseWood&&stock().logs()==0&&stock().planks()<4){
+                nextCloseWood=age+10;task=SurvivorProgression.Task.WOOD;requestedOre=null;
+                BlockPos here=bot.getPosition();long limit=System.nanoTime()+450_000L;
+                for(int i=0;i<96&&System.nanoTime()<limit;i++){
+                    int[] o=SurvivorExplorationPolicy.scanOffset(Math.floorMod(closeCursor++,512));BlockPos q=here.add(o[0],o[1],o[2]);
+                    if(bot.getDistanceSqToCenter(q)<=16&&matches(q,task)&&visible(q)&&selectResource(q)){
+                        recoveryGoal=null;routeRecoveryFailures=0;finishNeural(false);SurvivorTrace.event(bot,"recovery_resource_found","target="+q);return;
+                    }
+                }
+            }
             if(bot.getPosition().equals(recoveryGoal)){SurvivorTrace.event(bot,"recovery_complete","reached="+recoveryGoal);rememberArea(recoveryGoal,false);recoveryGoal=null;clear();routeRecoveryFailures=0;finishNeural(true);recoveryRetry=age+100;}
             else if(age>=recoveryDeadline){rememberArea(recoveryGoal,true);reject(recoveryGoal);recoveryGoal=null;clear();finishNeural(false);recoveryRetry=age+100;}
             else{destination=recoveryGoal;return;}
