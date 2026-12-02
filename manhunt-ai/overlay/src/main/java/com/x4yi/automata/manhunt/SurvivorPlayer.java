@@ -1215,7 +1215,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
                     if(taskArbiter.current()==SurvivorTaskArbiter.Chain.RESOURCE&&work.adoptNavigationGoal(goal,getPosition())){jobGoal=getPosition();plannedGoal=jobGoal;submittedGoal=jobGoal;path=PathResult.EMPTY;step=0;navigation="valid mining stance";}
                     submittedSearchGoal=null;
                 }else pending = PathfindingExecutor.submitServerGoal(world, getPosition(), goal, 1,
-                        new PathfindingSettings(!retreat&&!stressed&&autonomousEnabled()&&hasMiningToolForExpedition(),getFoodStats().getFoodLevel()>8,!stressed&&constructionStock()>4,SurvivorSpatialPolicy.nodeBudget(stressed,searchDifficulty),2,Math.max(0,Math.min(8,constructionStock()-4)),SurvivorSpatialPolicy.timeBudget(stressed,searchDifficulty),true),cancelled,new it.unimi.dsi.fastutil.longs.Long2FloatOpenHashMap(routeFailures),submittedSearchGoal,new SurvivorContinuousPhysics.Pose(posX,posY,posZ));
+                        new PathfindingSettings(!retreat&&!stressed&&autonomousEnabled()&&hasMiningToolForExpedition(),getFoodStats().getFoodLevel()>8,!stressed&&constructionStock()>4,SurvivorSpatialPolicy.nodeBudget(stressed,searchDifficulty),2,Math.max(0,Math.min(8,constructionStock()-4)),SurvivorSpatialPolicy.timeBudget(stressed,searchDifficulty),true),cancelled,new it.unimi.dsi.fastutil.longs.Long2FloatOpenHashMap(routeFailures),submittedSearchGoal,new SurvivorContinuousPhysics.Pose(posX,posY,posZ),navigationPhysicsProfile());
             }
         }
         moveForward = 0; moveStrafing = 0;
@@ -1753,6 +1753,14 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         if(taskArbiter.current()==SurvivorTaskArbiter.Chain.RESOURCE)work.routeFailed(failed);
         else if(taskArbiter.current()==SurvivorTaskArbiter.Chain.ORDER)orders.routeFailed(failed,age);
         invalidateRoute();navigation=reason;nextPlan=age+5;
+    }
+    private SurvivorTickPhysics.Profile navigationPhysicsProfile(){
+        double speed=getEntityAttribute(net.minecraft.entity.SharedMonsterAttributes.MOVEMENT_SPEED).getAttributeValue();
+        if(isSprinting())speed/=1.3;
+        var jumpEffect=getActivePotionEffect(net.minecraft.init.MobEffects.JUMP_BOOST);
+        var levitate=getActivePotionEffect(net.minecraft.init.MobEffects.LEVITATION);
+        return new SurvivorTickPhysics.Profile(speed,jumpEffect==null?0:jumpEffect.getAmplifier()+1,
+            levitate==null?0:levitate.getAmplifier()+1,net.minecraft.enchantment.EnchantmentHelper.getDepthStriderModifier(this));
     }
     private void followPath() {
         while(step<path.length()){

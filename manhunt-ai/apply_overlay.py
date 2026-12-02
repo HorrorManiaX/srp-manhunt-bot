@@ -207,7 +207,7 @@ patch('navigation/WorldCacheManager.java', [
     ('budget -= refreshStartChunk(world, cache, start.getX() >> 4, start.getZ() >> 4, minSy, maxSy, nowTick, budget);','budget -= refreshStartChunk(world, cache, start.getX() >> 4, start.getZ() >> 4, Math.max(minSy,(start.getY()>>4)-1), Math.min(maxSy,(start.getY()>>4)+1), nowTick, budget);')
 ])
 patch('navigation/PathfindingExecutor.java', [
-    ('INavigationWorldView snapshot = WorldCacheManager.createCorridorSnapshotView(world, start, goal, cacheChunkRadius);','INavigationWorldView snapshot = WorldCacheManager.createCorridorSnapshotView(world, start, goal, cacheChunkRadius);\n        if(settings.allowClimbing())snapshot=com.x4yi.automata.manhunt.SurvivorPhysicsSnapshot.wrap(world,snapshot,start,goal);')
+    ('INavigationWorldView snapshot = WorldCacheManager.createCorridorSnapshotView(world, start, goal, cacheChunkRadius);','INavigationWorldView snapshot = WorldCacheManager.createCorridorSnapshotView(world, start, goal, cacheChunkRadius);\n        if(settings.allowClimbing())snapshot=com.x4yi.automata.manhunt.SurvivorPhysicsSnapshot.wrap(world,snapshot,start,goal,physicsProfile);')
 ])
 patch('navigation/PathResult.java', [
     ('private final long elapsedNanos;','private final long elapsedNanos;\n    private double[] feetHeights;'),
@@ -218,7 +218,7 @@ patch('navigation/PathResult.java', [
 patch('navigation/PathfindingExecutor.java', [
     ('''            com.x4yi.automata.manhunt.SurvivorGoals.Goal searchGoal) {
         if (world.isRemote) {''','''            com.x4yi.automata.manhunt.SurvivorGoals.Goal searchGoal) {
-        return submitServerGoal(world,start,goal,cacheChunkRadius,settings,cancelled,nodePenalties,searchGoal,null);
+        return submitServerGoal(world,start,goal,cacheChunkRadius,settings,cancelled,nodePenalties,searchGoal,null,null);
     }
 
     public static CompletableFuture<PathResult> submitServerGoal(
@@ -226,7 +226,8 @@ patch('navigation/PathfindingExecutor.java', [
             PathfindingSettings settings, AtomicBoolean cancelled,
             it.unimi.dsi.fastutil.longs.Long2FloatMap nodePenalties,
             com.x4yi.automata.manhunt.SurvivorGoals.Goal searchGoal,
-            com.x4yi.automata.manhunt.SurvivorContinuousPhysics.Pose initial) {
+            com.x4yi.automata.manhunt.SurvivorContinuousPhysics.Pose initial,
+            com.x4yi.automata.manhunt.SurvivorTickPhysics.Profile physicsProfile) {
         if (world.isRemote) {'''),
     ('new PathTask(snapshot, start, goal, settings, cancelled, future, nodePenalties, searchGoal)','new PathTask(snapshot, start, goal, settings, cancelled, future, nodePenalties, searchGoal, initial)'),
     ('private final com.x4yi.automata.manhunt.SurvivorGoals.Goal searchGoal;','private final com.x4yi.automata.manhunt.SurvivorGoals.Goal searchGoal;\n        private final com.x4yi.automata.manhunt.SurvivorContinuousPhysics.Pose initial;'),

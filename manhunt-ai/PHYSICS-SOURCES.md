@@ -9,3 +9,5 @@ The tick model is not a full reproduction of Forge player travel: potion effects
 
 * [Mineflayer Pathfinder](https://github.com/PrismarineJS/mineflayer-pathfinder/tree/0eb15c14c441df8a93501430ff42c2130cc11ec9), MIT. Bounded closed-loop movement trials and live braking, adapted without a client/protocol runtime. License bundled.
 * ParkourCalculatorMod is GPL-3.0; only its independently documented simulation architecture is considered, not copied into the existing distribution.
+
+Per-agent movement speed, jump boost, levitation and depth strider are captured on the server thread and included in immutable navigation snapshots. Live movement remains Minecraft's own player physics; no ghost entity is ticked inside the production world. The simulator still omits arbitrary Forge callbacks, fluid currents and exact client/vehicle state.

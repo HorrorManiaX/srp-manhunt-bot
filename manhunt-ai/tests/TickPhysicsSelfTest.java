@@ -44,5 +44,11 @@ public final class TickPhysicsSelfTest {
         State bounce=tick(slime,new State(new Pose(.5,1.1,.5),0,-.3,0,false,false),new Input(0,0,false,false,false));
         check(bounce.vy()>0,"slime rebound");
         check(steerPower(.3,.2)<0,"braking uses momentum");
+        Ground boosted=new Ground(){
+            public Box[] boxes(int x,int y,int z){return y==0?FULL:EMPTY;}
+            public Profile profile(){return new Profile(.15,1,0,0);}
+        };
+        State boost=tick(boosted,s,new Input(1,0,true,false,false));
+        check(boost.feet().y()>1.51&&boost.feet().x()>.64,"attributes and jump boost");
     }
 }

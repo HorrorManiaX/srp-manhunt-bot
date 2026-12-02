@@ -22,9 +22,10 @@ public final class SurvivorPhysicsSnapshot implements INavigationWorldView, Surv
     private static final Map<World,LinkedHashMap<Long,Section>> CACHE=new WeakHashMap<>();
     private final Map<Long,Section> sections;
     private final INavigationWorldView coarse;
+    private final SurvivorTickPhysics.Profile profile;
     private long lastKey=Long.MIN_VALUE;
     private Section last;
-    private SurvivorPhysicsSnapshot(INavigationWorldView coarse,Map<Long,Section> sections){this.coarse=coarse;this.sections=sections;}
+    private SurvivorPhysicsSnapshot(INavigationWorldView coarse,Map<Long,Section> sections,SurvivorTickPhysics.Profile profile){this.coarse=coarse;this.sections=sections;this.profile=profile;}
     private static int index(int x,int y,int z){return ((y&15)<<8)|((z&15)<<4)|(x&15);}
     public static boolean cached(World world,long key){var m=CACHE.get(world);return m!=null&&m.containsKey(key);}
     public static void invalidate(World world,BlockPos p){
@@ -34,7 +35,7 @@ public final class SurvivorPhysicsSnapshot implements INavigationWorldView, Surv
     }
     public static void unload(World world){CACHE.remove(world);}
     public static void unloadChunk(World world,int x,int z){var m=CACHE.get(world);if(m!=null)m.keySet().removeIf(k->PackedPos.unpackX(k)==x&&PackedPos.unpackZ(k)==z);}
-    public static INavigationWorldView wrap(World world,INavigationWorldView coarse,BlockPos start,BlockPos goal){
+    public static INavigationWorldView wrap(World world,INavigationWorldView coarse,BlockPos start,BlockPos goal,SurvivorTickPhysics.Profile profile){
         var m=CACHE.get(world);
         Map<Long,Section> copy=new HashMap<>();
         if(m!=null){
@@ -44,7 +45,7 @@ public final class SurvivorPhysicsSnapshot implements INavigationWorldView, Surv
             for(var e:m.entrySet()){long k=e.getKey();int x=PackedPos.unpackX(k),y=PackedPos.unpackY(k),z=PackedPos.unpackZ(k);
                 if(x>=minX&&x<=maxX&&z>=minZ&&z<=maxZ&&y>=minY&&y<=maxY)copy.put(k,e.getValue());}
         }
-        return new SurvivorPhysicsSnapshot(coarse,copy);
+        return new SurvivorPhysicsSnapshot(coarse,copy,profile==null?SurvivorTickPhysics.Profile.VANILLA:profile);
     }
     public static void capture(World world,Chunk chunk,int sy,ExtendedBlockStorage storage){
         long key=PackedPos.packSection(chunk.x,sy,chunk.z);
@@ -113,6 +114,7 @@ public final class SurvivorPhysicsSnapshot implements INavigationWorldView, Surv
     @Override public Box[] boxes(int x,int y,int z){return geometry(x,y,z).closed;}
     @Override public double slipperiness(int x,int y,int z){return geometry(x,y,z).slip;}
     @Override public byte material(int x,int y,int z){return geometry(x,y,z).medium;}
+    @Override public SurvivorTickPhysics.Profile profile(){return profile;}
     private boolean reachableButton(int x,int y,int z,Pose from){
         Pose eyes=new Pose(from.x(),from.y()+1.62,from.z());
         for(int by=y-2;by<=y+2;by++)for(int bx=x-2;bx<=x+2;bx++)for(int bz=z-2;bz<=z+2;bz++){
@@ -149,6 +151,7 @@ public final class SurvivorPhysicsSnapshot implements INavigationWorldView, Surv
             public Box[] boxes(int xx,int yy,int zz){Geometry g=geometry(xx,yy,zz);return g.opened!=null&&selected.contains(PackedPos.pack(xx,yy,zz))?g.opened:g.closed;}
             public double slipperiness(int xx,int yy,int zz){return SurvivorPhysicsSnapshot.this.slipperiness(xx,yy,zz);}
             public byte material(int xx,int yy,int zz){return SurvivorPhysicsSnapshot.this.material(xx,yy,zz);}
+            public SurvivorTickPhysics.Profile profile(){return SurvivorPhysicsSnapshot.this.profile;}
         };
     }
     public boolean ladder(int x,int y,int z){return coarse.isLadder(x,y,z)||material(x,y,z)==SurvivorTickPhysics.LADDER;}

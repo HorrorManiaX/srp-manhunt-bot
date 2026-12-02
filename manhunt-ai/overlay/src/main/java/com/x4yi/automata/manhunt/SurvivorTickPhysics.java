@@ -149,13 +149,14 @@ public final class SurvivorTickPhysics {
      * only accept a landing on the intended support. No teleport or position snapping. */
     public static boolean reaches(Space space,Pose start,Pose target,boolean jump,boolean sprint,boolean drop){
         double delta=target.y()-start.y();
-        if(delta>1.26||delta< -2.25)return false;
+        Profile profile=space instanceof Ground g?g.profile():Profile.VANILLA;
+        if(delta>1.26+Math.min(3,Math.max(0,profile.jumpBoost()))*.6||delta< -2.25)return false;
         for(int delay=0;delay<=(jump?3:0);delay++){
             State state=new State(start,0,-.0784,0,true,false);
             boolean launched=false,air=false;
             for(int i=0;i<30;i++){
                 double dx=target.x()-state.feet.x(),dz=target.z()-state.feet.z(),d=Math.hypot(dx,dz);
-                if(i>0&&state.grounded()&&d<.30&&Math.abs(target.y()-state.feet.y())<.08&&(!jump||air))return true;
+                if(i>0&&state.grounded()&&d<.30&&Math.abs(target.y()-state.feet.y())<.08&&(!jump||air)&&(!drop||air))return true;
                 if(state.feet.y()<Math.min(start.y(),target.y())-.35)break;
                 boolean takeoff=jump&&!launched&&i>=delay&&state.grounded();
                 if(takeoff)launched=true;

@@ -96,8 +96,11 @@ final class SurvivorPhysicsGraph implements Graph {
                     continue;
                 }
                 double rise=to.y()-from.y();
-                if(rise>1.26||rise< -2.25)continue;
-                boolean walked=Math.abs(rise)<=STEP+.001&&(shaft(p)?swept(motion,from,to):walk(motion,from,to)||SurvivorTickPhysics.reaches(motion,from,to,false,false,false));
+                if(rise>1.26+Math.min(3,Math.max(0,world.profile().jumpBoost()))*.6||rise< -2.25)continue;
+                boolean altered=world.profile().levitation()>0||Math.abs(world.profile().speed()-.1)>.015
+                    ||Math.abs(world.slipperiness(x,y-1,z)-.6)>.02||Math.abs(world.slipperiness(nx,q.y()-1,nz)-.6)>.02;
+                boolean walked=Math.abs(rise)<=STEP+.001&&(shaft(p)?swept(motion,from,to):
+                    (!altered&&walk(motion,from,to))||SurvivorTickPhysics.reaches(motion,from,to,false,false,false));
                 if(!walked&&Math.abs(rise)<=STEP+.001&&motion==world){
                     Space door=opened(from,p,q);
                     if(door!=world){
