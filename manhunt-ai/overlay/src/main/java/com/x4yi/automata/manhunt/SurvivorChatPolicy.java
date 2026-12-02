@@ -9,12 +9,36 @@ public final class SurvivorChatPolicy {
     private SurvivorChatPolicy(){}
     public static String normalize(String s){return s==null?"":s.toLowerCase(Locale.ROOT).replace('ё','е').replaceAll("[^\\p{L}\\p{N}_@? ]"," ").replaceAll("\\s+"," ").trim();}
     private static boolean any(String s,String... words){for(String w:words)if(s.contains(w))return true;return false;}
+    private static boolean nameToken(String message,String expression){
+        return Pattern.compile("(?<![\\p{L}\\p{N}_])@?(?:"+expression+")(?![\\p{L}\\p{N}_])").matcher(message).find();
+    }
     public static boolean addressed(String msg,String name){
         String m=normalize(msg),n=normalize(name);
+        if(n.startsWith("ai_"))n=n.substring(3);
         if(n.isEmpty())return false;
-        if(Pattern.compile("(?<![\\p{L}\\p{N}_])@?"+Pattern.quote(n)+"(?![\\p{L}\\p{N}_])").matcher(m).find())return true;
-        String alias=switch(n){case "alex"->"алекс";case "boris"->"борис|боря";case "mira"->"мира";case "viktor"->"виктор|витя";case "lena"->"лена";case "denis"->"денис|дэн";default->"";};
-        return !alias.isEmpty()&&Pattern.compile("(?<![\\p{L}\\p{N}_])(?:"+alias+")(?![\\p{L}\\p{N}_])").matcher(m).find();
+        if(nameToken(m,"(?:ai_)?"+Pattern.quote(n)))return true;
+        String base=n,suffix="";
+        String[] known={"alex","boris","mira","viktor","lena","denis","roman","oleg","maxim","anna","nikita","daria","kirill","sofia","ilya","artem","pavel","irina","mikhail","nina","anton","vera"};
+        for(String candidate:known)if(n.startsWith(candidate)){
+            String rest=n.substring(candidate.length());
+            if(rest.isEmpty()||rest.matches("[a-z0-9]{1,3}")){base=candidate;suffix=rest;break;}
+        }
+        String alias=switch(base){
+            case "alex"->"алекс|александр|саша|саня";
+            case "boris"->"борис|боря";case "mira"->"мира|мирка";
+            case "viktor"->"виктор|витя|витек";case "lena"->"лена|елена";
+            case "denis"->"денис|дэн|ден";case "roman"->"роман|рома|ромка";
+            case "oleg"->"олег|олежа";case "maxim"->"максим|макс";
+            case "anna"->"анна|аня";case "nikita"->"никита|никитос";
+            case "daria"->"дарья|дария|даша";case "kirill"->"кирилл|киря";
+            case "sofia"->"софия|софья|соня";case "ilya"->"илья|илюха";
+            case "artem"->"артем|тема|артемка";case "pavel"->"павел|паша";
+            case "irina"->"ирина|ира";case "mikhail"->"михаил|миша|миха";
+            case "nina"->"нина";case "anton"->"антон|антоха";case "vera"->"вера";
+            default->"";
+        };
+        if(alias.isEmpty())return false;
+        return nameToken(m,"(?:"+alias+")"+Pattern.quote(suffix));
     }
     public static Topic topic(String message){
         String s=normalize(message);

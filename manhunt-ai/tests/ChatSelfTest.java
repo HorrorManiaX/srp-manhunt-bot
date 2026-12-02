@@ -9,6 +9,14 @@ public final class ChatSelfTest {
         require(SurvivorChatPolicy.addressed("боря, помоги","Boris"),"Russian nickname");
         require(SurvivorChatPolicy.addressed("а @Alex че делаешь?","Alex"),"mid-message mention");
         require(!SurvivorChatPolicy.addressed("Alex123","Alex"),"boundary");
+        require(SurvivorChatPolicy.addressed("Роман, как дела?","Roman"),"new Russian name");
+        require(SurvivorChatPolicy.addressed("Рома, чем занят?","Roman"),"new nickname");
+        require(SurvivorChatPolicy.addressed("Витя, ты жив?","AI_Viktor"),"prefixed identity");
+        require(SurvivorChatPolicy.addressed("@Рома1, привет","Roman1"),"generated name");
+        require(!SurvivorChatPolicy.addressed("Рома1, привет","Roman"),"suffix boundary");
+        require(!SurvivorChatPolicy.addressed("Роман, привет","Roman1"),"no ambiguous suffix");
+        require(SurvivorChatPolicy.addressed("Соня, привет","Sofia"),"new female name");
+        require(SurvivorChatPolicy.addressed("Артём, что делаешь?","Artem"),"yo normalization");
         require(SurvivorChatPolicy.topic("БЛЯТЬ ПОМОГИ СУКА ТУТ ПИЗДЕЦ")==SurvivorChatPolicy.Topic.HELP,"distress");
         require(SurvivorChatPolicy.topic("Братан дай мне че нибудь пожрать")==SurvivorChatPolicy.Topic.FOOD,"food");
         require(SurvivorChatPolicy.topic("ты знаешь как на этом сервере вообще че делать?")==SurvivorChatPolicy.Topic.GAME,"game");
