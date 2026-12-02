@@ -29,6 +29,53 @@ public final class ManhuntLiveBridge {
     private static volatile long nextConnect;
     private static volatile MinecraftServer owner;
     private static String url="",token="";
+    private static boolean fileMode;
+    private static final Path mailbox=Path.of("config","manhunt-live");
+    private static final java.util.concurrent.atomic.AtomicBoolean scanning=new java.util.concurrent.atomic.AtomicBoolean();
+    private static void writeAtomic(Path target,String raw)throws java.io.IOException{
+        Files.createDirectories(target.getParent());
+        Path temp=Files.createTempFile(target.getParent(),".bridge-",".tmp");
+        try{Files.writeString(temp,raw);try{Files.move(temp,target,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);}
+        catch(AtomicMoveNotSupportedException ex){Files.move(temp,target,StandardCopyOption.REPLACE_EXISTING);}}
+        finally{Files.deleteIfExists(temp);}
+    }
+    private static void fileSend(JsonObject j){
+        String kind=str(j,"kind"),id=str(j,"id");
+        try{
+            if(kind.equals("snapshot"))writeAtomic(mailbox.resolve("snapshot.json"),j.toString());
+            else if(kind.equals("event")){
+                String filename=String.format(Locale.ROOT,"%019d-%s.json",System.currentTimeMillis(),id.replace(':','-'));
+                writeAtomic(mailbox.resolve("events").resolve(filename),j.toString());
+                synchronized(pending){pending.remove(id);}
+            }else if(kind.equals("reply")&&id.matches("[A-Za-z0-9_-]{1,80}"))
+                writeAtomic(mailbox.resolve("replies").resolve(id+".json"),j.toString());
+        }catch(Exception e){AutomataMod.LOGGER.warn("Manhunt mailbox write failed: "+e.getClass().getSimpleName());}
+    }
+    private static void scanMailbox(){
+        if(!scanning.compareAndSet(false,true))return;
+        io.execute(()->{
+            try{
+                Path dir=mailbox.resolve("commands");Files.createDirectories(dir);
+                Files.createDirectories(mailbox.resolve("events"));Files.createDirectories(mailbox.resolve("replies"));
+                try(var paths=Files.list(dir)){
+                    for(Path path:paths.filter(p->p.getFileName().toString().matches("[A-Za-z0-9_-]{1,80}\\.json")).limit(32).toList()){
+                        try{
+                            if(!Files.isRegularFile(path,LinkOption.NOFOLLOW_LINKS)||Files.size(path)>65536){Files.deleteIfExists(path);continue;}
+                            JsonObject j=new JsonParser().parse(Files.readString(path)).getAsJsonObject();
+                            String id=str(j,"id");
+                            if(!path.getFileName().toString().equals(id+".json")||!BOOT.equals(str(j,"boot"))||!j.has("expires")||j.get("expires").getAsLong()<System.currentTimeMillis()){Files.deleteIfExists(path);continue;}
+                            // Claim by removing the input before execution. An ambiguous timeout is never automatically replayed.
+                            Files.delete(path);receive(j);
+                        }catch(Exception e){Files.deleteIfExists(path);AutomataMod.LOGGER.warn("Manhunt mailbox command rejected: "+e.getClass().getSimpleName());}
+                    }
+                }
+                // Retry only outgoing events that could not be persisted previously.
+                List<JsonObject> retry; synchronized(pending){retry=new ArrayList<>(pending.values());}
+                for(JsonObject j:retry)fileSend(j);
+            }catch(Exception e){AutomataMod.LOGGER.warn("Manhunt mailbox scan failed: "+e.getClass().getSimpleName());}
+            finally{scanning.set(false);}
+        });
+    }
     private static int ticks;
     private static String previous="";
     private static volatile long sequence;
@@ -55,11 +102,14 @@ public final class ManhuntLiveBridge {
         try{Path path=Path.of("config","manhunt-live-bridge.properties");if(Files.exists(path))try(var in=Files.newInputStream(path)){p.load(in);}}catch(Exception e){AutomataMod.LOGGER.warn("Live bridge config unreadable",e);}
         url=System.getenv().getOrDefault("MANHUNT_BRIDGE_URL",p.getProperty("url","")).trim();
         token=System.getenv().getOrDefault("MANHUNT_BRIDGE_TOKEN",p.getProperty("token","")).trim();
+        if(url.contains("YOUR-BOT-HOST")||token.startsWith("REPLACE_WITH_")){url="";token="";}
         if(!url.isEmpty()&&(!url.startsWith("wss://")&&!url.startsWith("ws://127.0.0.1:")&&!url.startsWith("ws://localhost:")||token.length()<32)){
             AutomataMod.LOGGER.error("Live bridge requires wss:// (or loopback ws://) and token >=32 chars");url="";
         }
+        fileMode=url.isEmpty();
+        if(fileMode)AutomataMod.LOGGER.info("Manhunt live bridge: automatic SFTP mailbox (no RCON or public bot URL required)");
     }
-    static boolean enabled(){config();return !url.isEmpty();}
+    static boolean enabled(){config();return true;}
     static void event(String type,String player,String text,boolean ai){
         if(!enabled())return;
         JsonObject j=new JsonObject();j.addProperty("kind","event");j.addProperty("id",BOOT+":"+ ++sequence);j.addProperty("type",type);
@@ -68,6 +118,7 @@ public final class ManhuntLiveBridge {
         send(j);
     }
     private static void send(JsonObject j){
+        if(fileMode){io.execute(()->fileSend(j));return;}
         if(socket==null)return;
         String raw=j.toString();
         io.execute(()->{WebSocket s=socket;if(s==null)return;try{s.sendText(raw,true).get(5,TimeUnit.SECONDS);}catch(Exception e){if(socket==s){socket=null;s.abort();}}});
@@ -134,9 +185,9 @@ public final class ManhuntLiveBridge {
     }
     static void tick(MinecraftServer server,Collection<SurvivorPlayer> bots){
         if(!enabled()||server==null||server.getWorld(0)==null)return;
-        owner=server;stopping=false;connect();
+        owner=server;stopping=false;if(fileMode){if(ticks%4==0)scanMailbox();}else connect();
         if(!startAnnounced){startAnnounced=true;event("server_started","","",false);}
-        if(++ticks%20!=0||socket==null)return;
+        if(++ticks%20!=0||!fileMode&&socket==null)return;
         WorldServer w=server.getWorld(0);
         String worldId=identity(w).id;
         if(!worldId.equals(archiveWorld)){
@@ -145,7 +196,7 @@ public final class ManhuntLiveBridge {
             io.execute(()->loadArchive(dir,worldId));
         }
         JsonObject j=new JsonObject();j.addProperty("kind","snapshot");j.addProperty("boot",BOOT);j.addProperty("world_id",worldId);
-        j.addProperty("world_root",w.getSaveHandler().getWorldDirectory().getName());j.addProperty("world_time",w.getTotalWorldTime());
+        j.addProperty("world_root",w.getSaveHandler().getWorldDirectory().getName());j.addProperty("world_time",w.getTotalWorldTime());j.addProperty("sent_at",System.currentTimeMillis());
         j.addProperty("max_count",server.getPlayerList().getMaxPlayers());
         JsonArray names=new JsonArray(),players=new JsonArray();JsonObject kills=new JsonObject(),deaths=new JsonObject(),phases=new JsonObject(),teams=new JsonObject();
         Set<String> onlineNames=new HashSet<>();
@@ -199,6 +250,7 @@ public final class ManhuntLiveBridge {
     static void stop(){
         if(enabled())event("server_stopping","","",false);
         stopping=true;owner=null;WebSocket s=socket;
+        if(fileMode){try{io.submit(()->{try{Files.deleteIfExists(mailbox.resolve("snapshot.json"));}catch(Exception ignored){}}).get(2,TimeUnit.SECONDS);}catch(Exception ignored){}}
         if(s!=null)io.execute(()->{try{s.sendClose(1000,"server stopping").get(2,TimeUnit.SECONDS);}catch(Exception e){s.abort();}finally{if(socket==s)socket=null;}});
     }
 }
