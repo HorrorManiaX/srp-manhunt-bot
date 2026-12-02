@@ -196,3 +196,20 @@ patch('navigation/PathfindingExecutor.java', [
     ('if (result.isEmpty() && !cancelled.get()) result = AutomatonPathfinder.findPath(',
      'if (!settings.allowClimbing() && searchGoal == null && result.isEmpty() && !cancelled.get()) result = AutomatonPathfinder.findPath(')
 ])
+
+# Capture exact multi-box geometry alongside the bounded upstream section cache.
+patch('navigation/WorldCacheManager.java', [
+    ('if (cache.needsRefresh(key, nowTick, refreshInterval)) {','if (cache.needsRefresh(key, nowTick, refreshInterval) || !com.x4yi.automata.manhunt.SurvivorPhysicsSnapshot.cached(world,key)) {'),
+    ('ExtendedBlockStorage storage = storageArray[sectionY];','ExtendedBlockStorage storage = storageArray[sectionY];\n        com.x4yi.automata.manhunt.SurvivorPhysicsSnapshot.capture(world,chunk,sectionY,storage);'),
+    ('public static void invalidateBlock(World world, BlockPos pos) {','public static void invalidateBlock(World world, BlockPos pos) {\n        if(!world.isRemote)com.x4yi.automata.manhunt.SurvivorPhysicsSnapshot.invalidate(world,pos);'),
+    ('Chunk chunk = event.getChunk();','Chunk chunk = event.getChunk();\n        com.x4yi.automata.manhunt.SurvivorPhysicsSnapshot.unloadChunk(world,chunk.x,chunk.z);'),
+    ('DIMENSION_CACHES.remove(world.provider.getDimension());','DIMENSION_CACHES.remove(world.provider.getDimension());\n            com.x4yi.automata.manhunt.SurvivorPhysicsSnapshot.unload(world);'),
+    ('budget -= refreshStartChunk(world, cache, start.getX() >> 4, start.getZ() >> 4, minSy, maxSy, nowTick, budget);','budget -= refreshStartChunk(world, cache, start.getX() >> 4, start.getZ() >> 4, Math.max(minSy,(start.getY()>>4)-1), Math.min(maxSy,(start.getY()>>4)+1), nowTick, budget);')
+])
+patch('navigation/PathfindingExecutor.java', [
+    ('INavigationWorldView snapshot = WorldCacheManager.createCorridorSnapshotView(world, start, goal, cacheChunkRadius);','INavigationWorldView snapshot = WorldCacheManager.createCorridorSnapshotView(world, start, goal, cacheChunkRadius);\n        if(settings.allowClimbing())snapshot=com.x4yi.automata.manhunt.SurvivorPhysicsSnapshot.wrap(world,snapshot,start,goal);')
+])
+patch('navigation/PathResult.java', [
+    ('private final long elapsedNanos;','private final long elapsedNanos;\n    private double[] feetHeights;'),
+    ('    public boolean isEmpty() {','    public PathResult(long[] steps,byte[] actions,boolean complete,int expanded,long elapsed,double[] heights){\n        this(steps,actions,complete,expanded,elapsed);this.feetHeights=heights.clone();\n    }\n    public double getFeetY(int index){return feetHeights==null?Double.NaN:feetHeights[index];}\n\n    public boolean isEmpty() {')
+])
