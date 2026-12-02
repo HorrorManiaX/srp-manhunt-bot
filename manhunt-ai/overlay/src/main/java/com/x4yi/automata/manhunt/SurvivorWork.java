@@ -51,7 +51,7 @@ final class SurvivorWork {
     private BlockPos scanOrigin, expedition;
     private int expeditionDeadline, expeditionIndex, failedScans, nextExpedition;
     private String searchStatus="idle";
-    private int woodSeen,woodDenied,woodUnreachable,nextCloseWood;
+    private int woodSeen,woodDenied,woodUnreachable,nextCloseWood,closeCursor;
     private BlockPos failedRouteGoal;
     private int failedRouteCount,routeRecoveryFailures,recoveryRetry,journeyNeedSince;
     private String journeyNeedKey="";
@@ -59,20 +59,22 @@ final class SurvivorWork {
     private int recoveryDeadline;
     private int areaPenalty(BlockPos p){return memory().areaPenalty(bot.getUniqueID(),world().provider.getDimension(),p,world().getTotalWorldTime());}
     private void rememberArea(BlockPos p,boolean failed){if(p!=null)memory().visitRegion(bot.getUniqueID(),world().provider.getDimension(),p,world().getTotalWorldTime(),failed);}
+    boolean relocating(){return recoveryGoal!=null;}
+    void afterPhysicalRecovery(){routeRecoveryFailures=Math.max(5,routeRecoveryFailures);recoveryRetry=age;}
     private boolean relocate(){
         BlockPos here=bot.getPosition();BlockPos best=null;double score=Double.MAX_VALUE;
         for(int i=0;i<24;i++){
-            int a=(i+expeditionIndex)%8,r=4+2*(i/8);
+            int a=(i+expeditionIndex)%8,r=SurvivorCityTerrain.active(world())?12+8*(i/8):4+2*(i/8);
             BlockPos column=here.add(Math.round(Math.cos(a*Math.PI/4)*r),0,Math.round(Math.sin(a*Math.PI/4)*r));
-            for(int dy:new int[]{0,1,-1,2,-2}){
+            for(int dy:SurvivorCityTerrain.active(world())?new int[]{0,-1,1,-4,4,-8,8,-16,16,-24,24}:new int[]{0,1,-1,2,-2}){
                 BlockPos pos=column.up(dy);
                 if(!rejected(pos)&&standable(pos)&&SurvivorTerrain.safeExits(world(),pos)>=2){
-                    double value=areaPenalty(pos)+Math.abs(dy)*3+here.distanceSq(pos)*.1;
+                    double value=areaPenalty(pos)*2+Math.abs(dy)*1.5+here.distanceSq(pos)*.025+SurvivorCityTerrain.preference(world(),pos);
                     if(value<score){score=value;best=pos;}
                 }
             }
         }
-        if(best!=null){clear();requestedOre=null;recoveryGoal=best;destination=best;recoveryDeadline=age+360;expeditionIndex+=3;
+        if(best!=null){clear();requestedOre=null;recoveryGoal=best;destination=best;recoveryDeadline=age+1200;expeditionIndex+=3;
             searchStatus="recovery relocation "+best;SurvivorTrace.event(bot,"recovery_goal","destination="+best+" failedRoutes="+routeRecoveryFailures+" areaPenalty="+areaPenalty(best));return true;}
         recoveryRetry=age+100;return false;
     }
@@ -282,7 +284,7 @@ final class SurvivorWork {
         if(rejected(p)||!matches(p,task))return false;
         boolean wood=task==SurvivorProgression.Task.WOOD&&requestedOre==null;
         if(wood)woodSeen++;
-        if(!SurvivorPermissions.allowed(bot,p,false)){if(wood)woodDenied++;return false;}
+        if(!SurvivorPermissions.allowed(bot,p,false)){if(wood){woodDenied++;if(woodDenied%16==1)SurvivorTrace.event(bot,"resource_permission_denied","target="+p+" spawnProtected="+bot.getServer().isBlockProtected(world(),p,bot));}reject(p);return false;}
         if(!visible(p)&&p.distanceSq(bot.getPosition())>12*12)return false;
         // Salvage city planks, not the immediate camp structure or a player claim.
         if(world().getBlockState(p).getBlock()==Blocks.PLANKS&&p.distanceSq(home)<64)return false;
@@ -306,9 +308,9 @@ final class SurvivorWork {
         }
         // Opportunistically harvest a visible, permitted block within reach even during an expedition.
         if((task==SurvivorProgression.Task.WOOD||task==SurvivorProgression.Task.STONE)&&age>=nextCloseWood){
-            nextCloseWood=age+40;BlockPos here=bot.getPosition();long until=System.nanoTime()+350_000L;
+            nextCloseWood=age+10;BlockPos here=bot.getPosition();long until=System.nanoTime()+450_000L;
             for(int i=0;i<96&&System.nanoTime()<until;i++){
-                int[] o=SurvivorExplorationPolicy.scanOffset(i);BlockPos p=here.add(o[0],o[1],o[2]);
+                int[] o=SurvivorExplorationPolicy.scanOffset(Math.floorMod(closeCursor++,512));BlockPos p=here.add(o[0],o[1],o[2]);
                 if(bot.getDistanceSqToCenter(p)<=16&&matches(p,task)&&visible(p)&&selectResource(p))return true;
             }
         }
@@ -348,7 +350,7 @@ final class SurvivorWork {
             for(int dy:new int[]{0,1,-1,3,-3,5,-5,8,-8,12,-12,16,-16,24,-24}){
                 BlockPos p=column.up(dy);
                 if(rejected(p)||!standable(p)||SurvivorTerrain.safeExits(world(),p)==0)continue; // Moving is not a block placement.
-                double score=areaPenalty(p)+Math.abs(dy)*2+here.distanceSq(p)*.015;
+                double score=areaPenalty(p)*2+Math.abs(dy)*1.5+here.distanceSq(p)*.015+SurvivorCityTerrain.preference(world(),p);
                 if(score<bestWaypointScore){bestWaypointScore=score;bestWaypoint=p;}
             }
         }
@@ -382,6 +384,7 @@ final class SurvivorWork {
         age++;
         if(!enabled||stressed&&age%10!=0)return;
         if(recoveryGoal!=null){
+            // Resume useful work immediately on finding a valid nearby resource instead of circling the city.
             if(bot.getPosition().equals(recoveryGoal)){SurvivorTrace.event(bot,"recovery_complete","reached="+recoveryGoal);rememberArea(recoveryGoal,false);recoveryGoal=null;clear();routeRecoveryFailures=0;finishNeural(true);recoveryRetry=age+100;}
             else if(age>=recoveryDeadline){rememberArea(recoveryGoal,true);reject(recoveryGoal);recoveryGoal=null;clear();finishNeural(false);recoveryRetry=age+100;}
             else{destination=recoveryGoal;return;}
@@ -399,8 +402,8 @@ final class SurvivorWork {
         ItemStack schematicNeed=bot.schematic().need();
         if(!schematicNeed.isEmpty()&&acquire(schematicNeed))return;
         if(routeRecoveryFailures>=3&&age>=recoveryRetry&&collectGoal.isEmpty()&&!bot.schematic().active()&&!hasAdminMission()){
-            if(neuralWork())return;
             if(routeRecoveryFailures>=5){if(neuralGoal!=SurvivorNeuralPolicy.Goal.DEFAULT)finishNeural(false);if(relocate())return;}
+            if(neuralWork())return;
         }
         ItemStack journeyNeed=bot.journey().supplyNeed();
         if(!journeyNeed.isEmpty()){

@@ -109,7 +109,7 @@ public final class SurvivorServerNavigation {
         SurvivorPhysicsGraph physics=w instanceof SurvivorPhysicsSnapshot snapshot?new SurvivorPhysicsGraph(snapshot,settings,penalties,new Cell(sx,sy,sz),initial):null;
         Graph graph=physics==null?p->edges(w,p,penalties,settings):physics;
         Route route=SurvivorRouteSearch.find(graph,new Cell(sx,sy,sz),goal,
-            Math.min(8192,settings.maxExpandedNodes()),Math.min(24_000_000L,settings.maxDurationNanos()),()->cancelled!=null&&cancelled.get(),settings.allowScaffolding()?settings.availableScaffoldBlocks():0);
+            Math.min(8192,settings.maxExpandedNodes()),Math.min(48_000_000L,settings.maxDurationNanos()),()->cancelled!=null&&cancelled.get(),settings.allowScaffolding()?settings.availableScaffoldBlocks():0);
         if(cancelled!=null&&cancelled.get())return PathResult.EMPTY;
         if(route.steps().isEmpty())return PathResult.EMPTY;
         long[] positions=new long[route.steps().size()];byte[] actions=new byte[positions.length];double[] heights=new double[positions.length];

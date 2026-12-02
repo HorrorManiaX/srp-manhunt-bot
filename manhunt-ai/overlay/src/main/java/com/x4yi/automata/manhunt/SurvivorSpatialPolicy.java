@@ -23,5 +23,5 @@ public final class SurvivorSpatialPolicy {
         return !blocksExit(from,dx,dz)&&!blocksExit(to,-dx,-dz);
     }
     public static int nodeBudget(boolean stressed,int failures){return stressed?2048:Math.min(8192,4096+Math.max(0,failures)*1024);}
-    public static long timeBudget(boolean stressed,int failures){return stressed?10_000_000L:Math.min(24_000_000L,12_000_000L+Math.max(0,failures)*3_000_000L);}
+    public static long timeBudget(boolean stressed,int failures){return stressed?10_000_000L:Math.min(48_000_000L,16_000_000L+Math.max(0,failures)*8_000_000L);}
 }
