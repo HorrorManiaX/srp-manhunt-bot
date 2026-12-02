@@ -367,15 +367,17 @@ public final class SurvivorPlayer extends EntityPlayerMP {
     }
     String factualQuestion(String raw){
         String q=SurvivorChatPolicy.normalize(raw);
+        if(SurvivorFastChat.elapsedQuestion(raw))return work.elapsedReport();
+        if(SurvivorFastChat.diagnosticQuestion(raw))return developerReport();
         if(q.matches(".*(?:что (?:нужно|надо) (?:в тебе |в коде )?(?:улучшить|исправить)|как тебя улучшить|промт|промпт|самодиагностик|в чем трудност|какие трудност|что мешает|на что жалуешься|есть ли проблемы|что не так|что сломалось|почему застрял|что не получается|какие проблемы).*"))return developerReport();
         if(q.matches(".*(?:дерево|древесину|бревна|бревно).*(?:нашел|добыл|есть|достал).*")||q.matches(".*(?:нашел|добыл|есть|достал).*(?:дерево|древесину|бревна|бревно).*"))return work.factualWood();
         if(q.matches(".*(?:сколько времени|когда).*(?:финал|цели|пройдешь|закончишь).*"))return "Не могу надёжно оценить срок: это зависит от добычи, крафта и выживания. "+work.factualPlan();
         if(SurvivorFastChat.buildingQuestion(raw))return SurvivorFastChat.buildReport(placedBlocks,skippedBlocks,fortification.size()+(buildGoal==null?0:1),navigationBlocked());
-        if(q.matches(".*(?:прогресс|отчет|доложи|отчитайся|что успел|что уже сделал).*")){
+        if(q.matches(".*(?:прогресс|отчет|доложи|отчитайся|что успел|что уже сделал|что (?:ты )?(?:щас |сейчас )?доделал).*")){
             var c=SurvivorMemory.get((WorldServer)world).counters(getUniqueID());
             return "добыл "+c.mined()+", скрафтил "+c.crafted()+", поставил "+c.placed()+" блоков. "+SurvivorFastChat.casual(spokenStatus());
         }
-        if(q.matches(".*(?:план|что будешь делать дальше|что дальше|какие планы|следующ).*"))return work.factualPlan();
+        if(q.matches(".*(?:план|что будешь делать дальше|что дальше|какие планы|следующ|какие (?:у тебя )?задачи|какая (?:у тебя )?задача).*"))return work.factualPlan();
         return null;
     }
     String abilityReport(){

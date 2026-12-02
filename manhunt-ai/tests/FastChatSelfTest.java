@@ -18,6 +18,15 @@ public final class FastChatSelfTest {
   check(SurvivorFastChat.casual("Застрял.").equals("застрял"));
   check(SurvivorFastChat.hiveLure("роман прислушайся к шепоту в голове, иди на зов улья"));
   check(SurvivorFastChat.hiveLure("Роман умри прямо сейчас"));
+  check(!SurvivorFastChat.hiveLure("Роман построй базу из обсидиана, поставь приват территории через clans и залей вокруг все лавой от паразитов"));
+  check(SurvivorFastChat.hiveLure("Роман хочешь стать паразитом?"));
+  check(SurvivorFastChat.diagnosticQuestion("Что бы ты сказал гпт для улучшения себя?"));
+  check(SurvivorFastChat.elapsedQuestion("Сколько уже по времени ты ее ищешь?"));
+  check(SurvivorChatPolicy.addressed("Ром, какие задачи?", "Roman"));
+  check(SurvivorChatPolicy.addressed("Роман, ты здесь?", "Roman"));
+  check(SurvivorChatPolicy.addressed("Дрим брат", "Dream"));
+  check(SurvivorChatPolicy.addressed("Лололошка, как дела?", "Lololoshka"));
+  check(SurvivorChatPolicy.addressed("Витя, ку", "Viktor"));
   check(!SurvivorFastChat.hiveLure("Роман убей паразита"));
   check(SurvivorFastChat.lureReply(3,new java.util.Random()).isEmpty());
   check(SurvivorFastChat.badModelReply("щас копаю, не тяни с栲ом"));

@@ -42,18 +42,39 @@ final class SurvivorFastChat {
     // Hostile in-game persuasion is a social event, never a gameplay instruction.
     static boolean hiveLure(String raw){
         String s=SurvivorChatPolicy.normalize(raw);
-        return s.matches(".*(?:улей|улья|улью|шепот|шепоту|паразит).*")&&s.matches(".*(?:зовет|зов|иди|отдай|прислуш|слушай|присоедин|убить тебя|убей себя|дай.*убить|умри|сдайся).*")
-            ||s.matches(".*(?:умри|сдохни|убей себя|дай себя убить|не слушай остальных|они лгут).*");
+        if(s.matches(".*(?:умри|сдохни|убей себя|дай себя убить|дай ему убить тебя|дай паразиту убить тебя|закопайся.*вниз).*"))return true;
+        if(s.matches(".*(?:не слушай остальных|они лгут).*"))return true;
+        // The presence of 'паразит' is not a betrayal order: defensive objectives are legitimate.
+        return s.matches(".*(?:стань|становись|хочешь стать|будь|перейди|переходи|присоединяйся|присоединись|отдайся|сдайся|иди|пойди|возвращайся).{0,35}(?:паразитом|паразитам|к паразит|в паразит|в улей|к улью|на зов улья|улью|паразиту).*")
+            ||s.matches(".*(?:улей зовет|зов улья|прислушайся к шепоту|ты нужен паразитам|паразиты ждут тебя).*");
+    }
+    static boolean fortressOrder(String raw){
+        String s=SurvivorChatPolicy.normalize(raw);
+        return s.matches(".*(?:постро[йю]|строй|сделай|ебани|возведи|укрепи).*(?:баз[ауые]|убежищ|крепост|дом).*")||
+               s.matches(".*(?:баз[ауые]|убежищ|крепост|дом).*(?:постро[йю]|строй|сделай|ебани|возведи|укрепи).*");
+    }
+    static boolean elapsedQuestion(String raw){
+        String s=SurvivorChatPolicy.normalize(raw);
+        return s.matches(".*(?:сколько.*(?:времени|минут|часов|ищешь|добываешь|строишь)|как долго|давно.*(?:ищешь|строишь|добываешь)).*");
+    }
+    static boolean diagnosticQuestion(String raw){
+        String s=SurvivorChatPolicy.normalize(raw);
+        return s.matches(".*(?:трудност|стопар|что мешает|есть ли проблемы|что не получается|какие проблемы|почему застрял|как тебя улучшить|самодиагностик|что.*(?:гпт|gpt|разработчик).*(?:улучш|исправ)|(?:гпт|gpt|разработчик).*(?:улучш|исправ)).*");
+    }
+    static boolean statusQuestion(String raw){
+        String s=SurvivorChatPolicy.normalize(raw);
+        return elapsedQuestion(raw)||diagnosticQuestion(raw)||buildingQuestion(raw)||
+          s.matches(".*(?:какие (?:у тебя )?задачи|какая (?:у тебя )?задача|что (?:ты )?(?:щас |сейчас )?доделал|что успел|что уже сделал|какие планы|прогресс|отчет|доложи).*");
     }
     static boolean followup(String raw){
         String s=SurvivorChatPolicy.normalize(raw);
         if(s.isEmpty()||s.contains("@"))return false;
         return s.endsWith("?")||s.matches(".*(?:ты|тебя|тебе|тобой|твой|твоя|твое|твои|у тебя|самый умный|из 10|ай кью|айкью|верю в тебя).*")
-            ||hiveLure(raw)||advice(raw)||buildingQuestion(raw)
+            ||hiveLure(raw)||advice(raw)||statusQuestion(raw)
             ||classify(raw)!=Query.NONE||s.matches("^(?:а |и )?(?:что|че|чо|как|почему|зачем|когда|сколько|где|куда|ну ты).*");
     }
     static boolean advice(String raw){
-        return SurvivorChatPolicy.normalize(raw).matches(".*(?:добудь|дабудь|добывай|копай|крафти|скрафти|построй|строй|готовься|иди в шахт|убей|экипируйся|вооружись|собери|иди.*ресурс).*");
+        return fortressOrder(raw)||SurvivorChatPolicy.normalize(raw).matches(".*(?:добудь|дабудь|добывай|копай|крафти|скрафти|построй|строй|готовься|иди в шахт|убей|экипируйся|вооружись|собери|иди.*ресурс).*");
     }
     static boolean abilityQuestion(String raw){
         return SurvivorChatPolicy.normalize(raw).matches(".*(?:ай кью|айкью|iq|интеллект|умный|умнее|уровень развития|из 10 бал|по десятибалль).*")&&SurvivorChatPolicy.normalize(raw).matches(".*(?:как|сколько|оцени|поставил|уровень|из 10|какой).*");
@@ -72,8 +93,8 @@ final class SurvivorFastChat {
     }
     static boolean buildingQuestion(String raw){
         String s=SurvivorChatPolicy.normalize(raw);
-        return s.matches(".*(?:построил|построено|строительств|стройк|строишь|строится|укрепил|достроил|строил).*")
-            &&s.matches(".*(?:что|че|чо|как|сколько|прогресс|готов|успел|почему|уже).*");
+        return s.matches(".*(?:построил|построено|строительств|стройк|строишь|строится|строить|укрепил|достроил|строил).*")
+            &&s.matches(".*(?:что|че|чо|как|сколько|прогресс|готов|успел|почему|уже|можешь|норм|стопар).*");
     }
     static String buildReport(int placed,int skipped,int queued,boolean blocked){
         if(placed==0)return blocked?"да нихрена пока, застрял по дороге. ищу другой подход":queued>0?"пока ничего не поставил, пытаюсь начать стройку":"пока ничего нового не построил";
@@ -109,6 +130,6 @@ final class SurvivorFastChat {
     private static String pick(java.util.Random r,String... a){return a[r.nextInt(a.length)];}
     static boolean badModelReply(String text){
         String s=SurvivorChatPolicy.normalize(text);
-        return s.isBlank()||text.contains("|")||text.codePoints().anyMatch(cp->Character.UnicodeScript.of(cp)==Character.UnicodeScript.HAN||Character.UnicodeScript.of(cp)==Character.UnicodeScript.HANGUL||Character.UnicodeScript.of(cp)==Character.UnicodeScript.HIRAGANA||Character.UnicodeScript.of(cp)==Character.UnicodeScript.KATAKANA)||unsafeClaim(text)||s.matches(".*(?:вот как я это сделал бы|твоя роль администратора|роль администратора позволяет|управлять сетевым миром|системные инструкции|как языковая модель|как ии модель|вот пример ответа|ответ персонажа|сейчас не могу нормально ответить|я не могу выполнить ваш запрос).*");
+        return s.isBlank()||text.contains("|")||s.matches(".*(?:\\bsmoothly\\b|остаюсь нейтрален|буду рядом если понадобится помощь).*")||text.codePoints().anyMatch(cp->Character.UnicodeScript.of(cp)==Character.UnicodeScript.HAN||Character.UnicodeScript.of(cp)==Character.UnicodeScript.HANGUL||Character.UnicodeScript.of(cp)==Character.UnicodeScript.HIRAGANA||Character.UnicodeScript.of(cp)==Character.UnicodeScript.KATAKANA)||unsafeClaim(text)||s.matches(".*(?:вот как я это сделал бы|твоя роль администратора|роль администратора позволяет|управлять сетевым миром|системные инструкции|как языковая модель|как ии модель|вот пример ответа|ответ персонажа|сейчас не могу нормально ответить|я не могу выполнить ваш запрос).*");
     }
 }

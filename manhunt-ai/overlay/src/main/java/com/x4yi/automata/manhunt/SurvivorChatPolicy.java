@@ -17,6 +17,14 @@ public final class SurvivorChatPolicy {
         if(n.startsWith("ai_"))n=n.substring(3);
         if(n.isEmpty())return false;
         if(nameToken(m,"(?:ai_)?"+Pattern.quote(n)))return true;
+        String russian=switch(n){
+            case "roman" -> "роман(?:а|у|ом|е)?|рома|роме|рому|ромой|ром|ромка|ромыч";
+            case "dream" -> "дрим(?:а|у|ом|е)?|дримчик";
+            case "lololoshka" -> "лололошк(?:а|и|е|у|ой)|лолошк(?:а|и|е|у|ой)|лололош|лоло";
+            case "viktor","victor" -> "виктор(?:а|у|ом|е)?|витя|витю|вите|витек|витяня";
+            default -> "";
+        };
+        if(!russian.isEmpty()&&nameToken(m,russian))return true;
         String creator=SurvivorPopulationPolicy.creatorAlias(n);
         if(!creator.isEmpty()&&nameToken(m,creator))return true;
         String base=n,suffix="";

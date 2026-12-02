@@ -154,6 +154,10 @@ final class SurvivorWork {
         if(task==SurvivorProgression.Task.WOOD&&target!=null)return "Нашёл цель для добычи древесины, но в инвентаре её пока нет.";
         return "В инвентаре древесины пока нет. "+spokenStatus();
     }
+    private String timedTask="";
+    private int timedTaskSince;
+    private void updateTaskClock(){String key=task.name()+":"+(requestedOre==null?"":requestedOre.getRegistryName());if(!key.equals(timedTask)){timedTask=key;timedTaskSince=bot.ageTicks();}}
+    String elapsedReport(){updateTaskClock();int sec=Math.max(0,bot.ageTicks()-timedTaskSince)/20;return "текущую задачу выполняю "+(sec>=60?sec/60+" мин "+sec%60+" сек":sec+" сек")+" игрового времени. "+SurvivorFastChat.casual(spokenStatus());}
     String factualPlan(){
         var s=stock();
         if(!s.bench())return "Следующая цель — верстак; нужны доски.";
@@ -161,7 +165,7 @@ final class SurvivorWork {
         if(!s.sword())return "Следующая цель — оружие ближнего боя.";
         var mission=SurvivorMemory.missions(bot).mission(bot.getUniqueID());
         if(!mission.kind().isEmpty())return "Поручение: "+mission.kind()+". "+mission.result();
-        return "Следующий шаг по плану: "+SurvivorFastChat.work(SurvivorProgression.choose(s,role),enabled,false,false,false,"");
+        return "сейчас: "+SurvivorFastChat.casual(spokenStatus())+". дальше: "+SurvivorFastChat.casual(SurvivorFastChat.work(SurvivorProgression.choose(s,role),enabled,false,false,false,""));
     }
     String factualStock(){
         var s=stock();
@@ -393,6 +397,7 @@ final class SurvivorWork {
     }
     void plan(boolean stressed){
         age++;
+        updateTaskClock();
         if(!enabled||stressed&&age%10!=0)return;
         if(recoveryGoal!=null){
             // A nearby legal wood source is more valuable than finishing relocation when basic supplies are missing.

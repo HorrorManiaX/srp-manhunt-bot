@@ -13,7 +13,7 @@ final class SurvivorAdminPolicy {
         if(SurvivorFastChat.hiveLure(raw)||s.isEmpty()||s.matches(".*(?:не надо|не нужно|не делай|не добывай|не крафти|не строй|не выполняй|не проходи).*"))return NONE;
         if(s.matches(".*(?:отмени|сбрось|отменить) (?:задачу|поручение|миссию).*"))return new Order(Kind.CLEAR,"",0);
         if(s.matches(".*(?:отчет|доложи|отчитайся|как продвигается|какой прогресс).*"))return new Order(Kind.REPORT,"",0);
-        boolean imperative=s.matches(".*(?:хочу чтобы|нужно|надо|обязан|приказываю|поручаю|задание|задача|добудь|собери|скрафти|сделай|построй|укрепи|пройди|подготовь|вооружись|экипируйся|крафти|добывай|копай|готовься|развивайся|убей|победи|прохождение).*");
+        boolean imperative=SurvivorFastChat.fortressOrder(raw)||s.matches(".*(?:хочу чтобы|нужно|надо|обязан|приказываю|поручаю|задание|задача|добудь|собери|скрафти|сделай|построй|укрепи|пройди|подготовь|вооружись|экипируйся|крафти|добывай|копай|готовься|развивайся|убей|победи|прохождение).*");
         if(!imperative)return NONE;
         if(s.matches(".*(?:финальн|пройти сборку|пройди сборку|прошел сборку|прохождение|победи паразит|пройди модпак).*"))return new Order(Kind.CAMPAIGN,"",0);
         Matcher id=Pattern.compile("(?i)([a-z0-9_]+:[a-z0-9_./-]+)").matcher(raw);
@@ -24,7 +24,7 @@ final class SurvivorAdminPolicy {
             boolean craft=s.matches(".*(?:крафт|скрафти|сделай).*");
             return new Order(craft?Kind.TECH:Kind.COLLECT,item,craft&&!qty.reset().find()?1:count);
         }
-        if(s.matches(".*(?:укреп|построй|строй|защит).*(?:баз|стен|убеж|дом).*")||s.matches(".*(?:баз|стен|убеж|дом).*(?:укреп|построй|строй|защит).*"))return new Order(Kind.FORTIFY,"",0);
+        if(SurvivorFastChat.fortressOrder(raw)||s.matches(".*(?:укреп|построй|строй|защит).*(?:баз|стен|убеж|дом).*")||s.matches(".*(?:баз|стен|убеж|дом).*(?:укреп|построй|строй|защит).*"))return new Order(Kind.FORTIFY,s.contains("обсидиан")||s.matches(".*(?:из обсы|из обси).*")?"minecraft:obsidian":"",0);
         if(s.matches(".*(?:пушк|оруж|ствол|брон|патрон|вооруж|экипир|снаряжен).*"))return new Order(Kind.EQUIP,"",0);
         String item=s.matches(".*(?:желез).*")?"minecraft:iron_ingot":s.matches(".*(?:алмаз).*")?"minecraft:diamond":s.matches(".*(?:древес|дерев|брев).*")?"minecraft:log":s.matches(".*(?:булыж|камн|камень).*")?"minecraft:cobblestone":s.matches(".*(?:уголь|угля).*")?"minecraft:coal":s.matches(".*(?:золот).*")?"minecraft:gold_ingot":s.matches(".*(?:редстоун).*")?"minecraft:redstone":s.matches(".*(?:обсидиан).*")?"minecraft:obsidian":"";
         if(!item.isEmpty())return new Order(Kind.COLLECT,item,count);
