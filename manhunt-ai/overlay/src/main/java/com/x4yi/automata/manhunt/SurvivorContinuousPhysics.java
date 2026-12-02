@@ -60,7 +60,7 @@ public final class SurvivorContinuousPhysics {
         return top;
     }
     public static Pose stance(Space s,int x,int y,int z){
-        double px=x+.5,pz=z+.5,h=floorAt(s,px,pz,y,y+.99999);
+        double px=x+.5,pz=z+.5,h=floorAt(s,px,pz,y,y+.999);
         if(!Double.isFinite(h))return null;
         Pose p=new Pose(px,h,pz);
         return free(s,p)?p:null;

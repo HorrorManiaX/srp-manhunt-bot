@@ -110,7 +110,7 @@ public final class SurvivorPhysicsSnapshot implements INavigationWorldView, Spac
             if(!poweredNear(x,y,z,bx,by,bz,sx,sy,sz))continue;
             double dx=bx+.5-eyes.x(),dy=by+.5-eyes.y(),dz=bz+.5-eyes.z();
             if(dx*dx+dy*dy+dz*dz>16)continue;
-            Pose point=new Pose(bx+.5+face.getXOffset()*.49,by+.5+face.getYOffset()*.49,bz+.5+face.getZOffset()*.49);
+            Pose point=new Pose(bx+.5-face.getXOffset()*.38,by+.5-face.getYOffset()*.38,bz+.5-face.getZOffset()*.38);
             final int fx=bx,fy=by,fz=bz;
             Space sight=(xx,yy,zz)->xx==fx&&yy==fy&&zz==fz?EMPTY:boxes(xx,yy,zz);
             if(ray(sight,eyes,point))return true;

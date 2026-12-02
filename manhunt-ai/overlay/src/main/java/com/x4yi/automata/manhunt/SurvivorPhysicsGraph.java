@@ -72,6 +72,10 @@ final class SurvivorPhysicsGraph implements Graph {
             for(int dy:new int[]{0,1,-1,-2,-3}){
                 Cell q=new Cell(nx,y+dy,nz);
                 if(!safe(q))continue;
+                if(water(q)||water(p)){
+                    if(!diagonal&&Math.abs(dy)<=1){Pose swim=water(q)?center(q):normal(q);if(swim!=null&&swept(src,from,swim))add(out,q,swim,PathNodeAction.SWIM,4);}
+                    continue;
+                }
                 Pose to=normal(q);
                 Space motion=src;boolean operate=false;
                 if(to==null||src!=world){
@@ -124,6 +128,14 @@ final class SurvivorPhysicsGraph implements Graph {
                     }
                 }
             }
+        }
+        if(settings.allowBreakThrough()&&!water(p)&&y>5)for(int[] d:DIR){
+            if(d[0]!=0&&d[1]!=0)continue;int nx=x+d[0],nz=z+d[1];
+            if(!world.isSolidSupport(nx,y-2,nz))continue;
+            boolean valid=true,cutNeeded=false;for(int yy=y-1;yy<=y+1;yy++){byte c=world.getCellType(nx,yy,nz);if(c!=BlockCellType.SOLID&&c!=BlockCellType.AIR){valid=false;break;}cutNeeded|=c==BlockCellType.SOLID;}
+            Cell q=new Cell(nx,y-1,nz);if(!valid||!cutNeeded||!safe(q))continue;
+            Space cut=withBlock(withBlock(withBlock(src,nx,y-1,nz,EMPTY),nx,y,nz,EMPTY),nx,y+1,nz,EMPTY);
+            Pose to=physical(cut,q);if(to!=null&&drop(cut,from,to))add(out,q,to,PathNodeAction.DIG_DESCEND,24);
         }
         for(int dy:new int[]{1,-1}){
             Cell q=new Cell(x,y+dy,z);

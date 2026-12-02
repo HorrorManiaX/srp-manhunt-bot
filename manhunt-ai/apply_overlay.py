@@ -245,3 +245,23 @@ patch('navigation/PathfindingExecutor.java', [
                             settings, cancelled, nodePenalties,initial)
                         : PathResult.EMPTY;''')
 ])
+
+# Doors, hatches and redstone can change collision geometry without a block place/break event.
+patch('navigation/WorldCacheManager.java', [
+    ('    @SubscribeEvent\n    public static void onBlockBreak(','''    @SubscribeEvent
+    public static void onDynamicGeometry(BlockEvent.NeighborNotifyEvent event) {
+        World world=event.getWorld();
+        if(world.isRemote)return;
+        BlockPos p=event.getPos();
+        for(net.minecraft.util.EnumFacing f:net.minecraft.util.EnumFacing.values()){
+            BlockPos q=p.offset(f);
+            if(!world.isBlockLoaded(q))continue;
+            net.minecraft.block.Block b=world.getBlockState(q).getBlock();
+            if(b instanceof net.minecraft.block.BlockDoor||b instanceof net.minecraft.block.BlockTrapDoor||b instanceof net.minecraft.block.BlockFenceGate)
+                com.x4yi.automata.manhunt.SurvivorPhysicsSnapshot.invalidate(world,q);
+        }
+    }
+
+    @SubscribeEvent
+    public static void onBlockBreak(''')
+])
