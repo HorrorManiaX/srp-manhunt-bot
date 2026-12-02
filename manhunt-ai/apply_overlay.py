@@ -146,7 +146,7 @@ tasks.register('manhuntExtractClasspath') {
 """
 gradle.write_text(s,encoding='utf-8')
 
-patch('navigation/WorldCacheManager.java', [('byte base = com.x4yi.automata.movement.CellClassifier.classify(world, pos, state);','byte base = com.x4yi.automata.manhunt.SurvivorTerrain.snapshotCell(state, com.x4yi.automata.movement.CellClassifier.classify(world, pos, state));')])
+patch('navigation/WorldCacheManager.java', [('byte base = com.x4yi.automata.movement.CellClassifier.classify(world, pos, state);','byte base = com.x4yi.automata.manhunt.SurvivorTerrain.snapshotCell(world, pos, state, com.x4yi.automata.movement.CellClassifier.classify(world, pos, state));')])
 
 # Per-survivor server path engine: no client Baritone bootstrap or Fabric mixins.
 # Use the ported search first on immutable snapshots, with legacy parkour fallback.

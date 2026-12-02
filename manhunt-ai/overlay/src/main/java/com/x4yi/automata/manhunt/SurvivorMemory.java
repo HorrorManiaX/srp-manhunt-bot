@@ -7,7 +7,7 @@ import net.minecraft.world.storage.WorldSavedData;
 /** Persistent, bounded knowledge. Stored with the world, not player chat or API services. */
 public final class SurvivorMemory extends WorldSavedData {
     private static final String KEY="manhunt_ai_memory_v1";
-    private NBTTagCompound agents=new NBTTagCompound(), sharedThreats=new NBTTagCompound();
+    private NBTTagCompound agents=new NBTTagCompound(), sharedThreats=new NBTTagCompound(), structures=new NBTTagCompound();
     public SurvivorMemory() { super(KEY); }
     public SurvivorMemory(String name) { super(name); }
     static SurvivorMemory get(WorldServer world) {
@@ -24,6 +24,37 @@ public final class SurvivorMemory extends WorldSavedData {
         }
         return agents.getCompoundTag(key);
     }
+    private static String spatialKey(int dim,BlockPos p){return dim+":"+p.toLong();}
+    private static void bounded(NBTTagCompound tag,int cap){
+        while(tag.getKeySet().size()>cap){String oldest=null;long time=Long.MAX_VALUE;for(String k:tag.getKeySet()){long t=tag.getCompoundTag(k).getLong("tick");if(t<time){oldest=k;time=t;}}if(oldest==null)break;tag.removeTag(oldest);}
+    }
+    void routeFailure(UUID id,int dim,BlockPos pos,long now){
+        var a=agent(id,true);var routes=a.getCompoundTag("routeMemory");String k=spatialKey(dim,pos);var n=routes.getCompoundTag(k);
+        int prior=now-n.getLong("tick")>24000?0:n.getInteger("count");
+        n.setInteger("count",Math.min(3,prior+1));n.setLong("tick",now);n.setLong("pos",pos.toLong());n.setInteger("dim",dim);routes.setTag(k,n);bounded(routes,192);a.setTag("routeMemory",routes);markDirty();
+    }
+    void routePenalties(UUID id,int dim,long now,it.unimi.dsi.fastutil.longs.Long2FloatOpenHashMap out){
+        var r=agent(id,false).getCompoundTag("routeMemory");
+        for(String k:r.getKeySet()){var n=r.getCompoundTag(k);long elapsed=now-n.getLong("tick");if(n.getInteger("dim")!=dim||elapsed<0||elapsed>24000)continue;
+            BlockPos p=BlockPos.fromLong(n.getLong("pos"));long packed=com.x4yi.automata.navigation.PackedPos.pack(p.getX(),p.getY(),p.getZ());
+            float penalty=Math.max(0,n.getInteger("count")*55-(elapsed/1200)*8);if(penalty>0)out.put(packed,Math.max(out.get(packed),penalty));
+        }
+    }
+    private static BlockPos region(BlockPos p){return new BlockPos(Math.floorDiv(p.getX(),8)*8,Math.floorDiv(p.getY(),4)*4,Math.floorDiv(p.getZ(),8)*8);}
+    void visitRegion(UUID id,int dim,BlockPos p,long now,boolean failed){
+        var a=agent(id,true);var r=a.getCompoundTag("areas");String k=spatialKey(dim,region(p));var n=r.getCompoundTag(k);
+        n.setLong("tick",now);n.setInteger("count",Math.min(8,(now-n.getLong("previous")>12000?0:n.getInteger("count"))+(failed?3:1)));n.setLong("previous",now);
+        r.setTag(k,n);bounded(r,192);a.setTag("areas",r);markDirty();
+    }
+    int areaPenalty(UUID id,int dim,BlockPos p,long now){
+        var n=agent(id,false).getCompoundTag("areas").getCompoundTag(spatialKey(dim,region(p)));long elapsed=now-n.getLong("tick");
+        return elapsed<0||elapsed>24000?0:Math.max(0,n.getInteger("count")*12-(int)(elapsed/1200)*3);
+    }
+    void protectStructure(int dim,BlockPos p,long now){
+        var n=new NBTTagCompound();n.setLong("tick",now);structures.setTag(spatialKey(dim,p),n);bounded(structures,8192);markDirty();
+    }
+    boolean protectedStructure(int dim,BlockPos p){return structures.hasKey(spatialKey(dim,p),10);}
+    void forgetStructure(int dim,BlockPos p){String k=spatialKey(dim,p);if(structures.hasKey(k)){structures.removeTag(k);markDirty();}}
     void note(UUID id,String type,BlockPos pos,long tick) {
         if(!type.equals("wood")&&!type.equals("stone")&&!type.equals("danger")&&!type.equals("bench")) return;
         NBTTagCompound a=agent(id,true), entry=new NBTTagCompound();
@@ -145,6 +176,6 @@ public final class SurvivorMemory extends WorldSavedData {
         }
         return result.toString();
     }
-    @Override public void readFromNBT(NBTTagCompound nbt) {agents=nbt.getCompoundTag("agents");sharedThreats=nbt.getCompoundTag("sharedThreats");}
-    @Override public NBTTagCompound writeToNBT(NBTTagCompound nbt) {nbt.setTag("agents",agents);nbt.setTag("sharedThreats",sharedThreats);return nbt;}
+    @Override public void readFromNBT(NBTTagCompound nbt) {agents=nbt.getCompoundTag("agents");sharedThreats=nbt.getCompoundTag("sharedThreats");structures=nbt.getCompoundTag("structures");}
+    @Override public NBTTagCompound writeToNBT(NBTTagCompound nbt) {nbt.setTag("agents",agents);nbt.setTag("sharedThreats",sharedThreats);nbt.setTag("structures",structures);return nbt;}
 }

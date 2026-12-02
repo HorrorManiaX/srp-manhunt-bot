@@ -27,6 +27,23 @@ public final class SurvivorService extends CommandBase {
     public static final SurvivorService INSTANCE = new SurvivorService();
     private static final int MAX = 6;
     private final Map<String, SurvivorPlayer> bots = new LinkedHashMap<>();
+    boolean nearCamp(SurvivorPlayer bot,BlockPos p){
+        for(SurvivorPlayer ally:bots.values())if(ally.world==bot.world&&ally.homePosition().distanceSq(p)<=64)return true;
+        return bot.homePosition().distanceSq(p)<=64;
+    }
+    @net.minecraftforge.fml.common.eventhandler.SubscribeEvent(priority=net.minecraftforge.fml.common.eventhandler.EventPriority.LOWEST)
+    public void rememberPlacedStructure(net.minecraftforge.event.world.BlockEvent.PlaceEvent event){
+        if(event.getWorld().isRemote||event.isCanceled()||!(event.getWorld() instanceof WorldServer world))return;
+        var s=event.getPlacedBlock();var b=s.getBlock();
+        if(s.isFullCube()||b instanceof net.minecraft.block.BlockDoor||b instanceof net.minecraft.block.BlockTrapDoor||b instanceof net.minecraft.block.BlockFence||b instanceof net.minecraft.block.BlockSlab||b instanceof net.minecraft.block.BlockStairs||b instanceof net.minecraft.block.BlockPane){
+            SurvivorMemory.get(world).protectStructure(world.provider.getDimension(),event.getPos(),world.getTotalWorldTime());
+        }
+    }
+    @net.minecraftforge.fml.common.eventhandler.SubscribeEvent(priority=net.minecraftforge.fml.common.eventhandler.EventPriority.LOWEST)
+    public void forgetBrokenStructure(net.minecraftforge.event.world.BlockEvent.BreakEvent event){
+        if(!event.getWorld().isRemote&&!event.isCanceled()&&event.getWorld() instanceof WorldServer world)
+            SurvivorMemory.get(world).forgetStructure(world.provider.getDimension(),event.getPos());
+    }
     private final java.util.Set<String> announcedSessions=new java.util.HashSet<>();
     // Dead entity handles are retained only for vanilla TAB packet metadata,
     // never ticked or reinserted into the world.

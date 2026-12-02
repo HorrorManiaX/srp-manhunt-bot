@@ -57,30 +57,35 @@ final class SurvivorWork {
     private String journeyNeedKey="";
     private BlockPos recoveryGoal;
     private int recoveryDeadline;
+    private int areaPenalty(BlockPos p){return memory().areaPenalty(bot.getUniqueID(),world().provider.getDimension(),p,world().getTotalWorldTime());}
+    private void rememberArea(BlockPos p,boolean failed){if(p!=null)memory().visitRegion(bot.getUniqueID(),world().provider.getDimension(),p,world().getTotalWorldTime(),failed);}
     private boolean relocate(){
-        BlockPos here=bot.getPosition();
+        BlockPos here=bot.getPosition();BlockPos best=null;double score=Double.MAX_VALUE;
         for(int i=0;i<24;i++){
             int a=(i+expeditionIndex)%8,r=4+2*(i/8);
             BlockPos column=here.add(Math.round(Math.cos(a*Math.PI/4)*r),0,Math.round(Math.sin(a*Math.PI/4)*r));
             for(int dy:new int[]{0,1,-1,2,-2}){
                 BlockPos pos=column.up(dy);
                 if(!rejected(pos)&&standable(pos)&&SurvivorTerrain.safeExits(world(),pos)>=2){
-                    clear();requestedOre=null;recoveryGoal=pos;destination=pos;recoveryDeadline=age+240;expeditionIndex+=3;
-                    searchStatus="recovery relocation "+pos;SurvivorTrace.event(bot,"recovery_goal","destination="+pos+" failedRoutes="+routeRecoveryFailures);return true;
+                    double value=areaPenalty(pos)+Math.abs(dy)*3+here.distanceSq(pos)*.1;
+                    if(value<score){score=value;best=pos;}
                 }
             }
         }
+        if(best!=null){clear();requestedOre=null;recoveryGoal=best;destination=best;recoveryDeadline=age+360;expeditionIndex+=3;
+            searchStatus="recovery relocation "+best;SurvivorTrace.event(bot,"recovery_goal","destination="+best+" failedRoutes="+routeRecoveryFailures+" areaPenalty="+areaPenalty(best));return true;}
         recoveryRetry=age+100;return false;
     }
     void routeFailed(BlockPos p){
         if(p==null)return;
-        if(p.equals(recoveryGoal)){reject(p);recoveryGoal=null;clear();finishNeural(false);recoveryRetry=age+40;return;}
+        if(p.equals(recoveryGoal)){rememberArea(p,true);reject(p);recoveryGoal=null;clear();finishNeural(false);recoveryRetry=age+40;return;}
         if(p.equals(gather.destination())){routeRecoveryFailures=Math.min(20,routeRecoveryFailures+1);gather.routeFailed(p);if(routeRecoveryFailures>=3){bot.journey().deferForRecovery(1200);neural.requestRecovery();}return;}
         if(destination==null||!p.equals(destination))return;
         routeRecoveryFailures=Math.min(20,routeRecoveryFailures+1);
         if(routeRecoveryFailures>=3){bot.journey().deferForRecovery(1200);neural.requestRecovery();}
         if(!p.equals(failedRouteGoal)){failedRouteGoal=p;failedRouteCount=0;}
         if(++failedRouteCount<3)return;
+        rememberArea(p,true);
         reject(p);reject(target);reject(expedition);reject(salvage);clear();failedRouteGoal=null;failedRouteCount=0;searchStatus="route rejected";
     }
     private BlockPos salvage;
@@ -254,7 +259,7 @@ final class SurvivorWork {
         return hit!=null&&p.equals(hit.getBlockPos());
     }
     private boolean matches(BlockPos p,SurvivorProgression.Task kind){
-        if(!world().isBlockLoaded(p)||!inRange(p))return false;
+        if(!world().isBlockLoaded(p)||!inRange(p)||SurvivorPermissions.protectedBuild(bot,p)||p.equals(bot.getPosition().down()))return false;
         var block=world().getBlockState(p).getBlock();
         if(requestedOre!=null){
             if(block!=requestedOre)return false;
@@ -274,7 +279,7 @@ final class SurvivorWork {
         if(!SurvivorPermissions.allowed(bot,p,false)){if(wood)woodDenied++;return false;}
         if(!visible(p)&&p.distanceSq(bot.getPosition())>12*12)return false;
         // Salvage city planks, not the immediate camp structure or a player claim.
-        if(world().getBlockState(p).getBlock()==Blocks.PLANKS&&p.distanceSq(home)<4)return false;
+        if(world().getBlockState(p).getBlock()==Blocks.PLANKS&&p.distanceSq(home)<64)return false;
         BlockPos stand=bot.getDistanceSqToCenter(p)<=16&&visible(p)?bot.getPosition():adjacent(p);
         if(stand==null||rejected(stand)){if(wood)woodUnreachable++;return false;}
         if(!reserve(p))return false;
@@ -302,8 +307,8 @@ final class SurvivorWork {
             }
         }
         if(expedition!=null){
-            if(bot.getDistanceSqToCenter(expedition)<9){expedition=null;destination=null;scanOrigin=null;scanCursor=0;memory().count(bot.getUniqueID(),"explored");}
-            else if(age>=expeditionDeadline){reject(expedition);expedition=null;destination=null;scanOrigin=null;scanCursor=0;}
+            if(bot.getDistanceSqToCenter(expedition)<9){expedition=null;destination=null;scanOrigin=null;scanCursor=0;memory().count(bot.getUniqueID(),"explored");rememberArea(bot.getPosition(),false);}
+            else if(age>=expeditionDeadline){rememberArea(expedition,true);reject(expedition);expedition=null;destination=null;scanOrigin=null;scanCursor=0;}
             else{destination=expedition;searchStatus="exploring "+task+" at "+expedition;return true;}
         }
         if(scanOrigin==null){scanOrigin=bot.getPosition();scanCursor=0;}
@@ -329,6 +334,7 @@ final class SurvivorWork {
         nextExpedition=age+100;
         // Bounded, staged waypoints within the existing 48-block path planner.
         BlockPos here=bot.getPosition();
+        BlockPos bestWaypoint=null;double bestWaypointScore=Double.MAX_VALUE;
         for(int i=0;i<12;i++){
             int k=expeditionIndex++;
             int[] offset=SurvivorExplorationPolicy.waypoint(k);
@@ -336,9 +342,11 @@ final class SurvivorWork {
             for(int dy:new int[]{0,1,-1,3,-3,5,-5,8,-8,12,-12,16,-16,24,-24}){
                 BlockPos p=column.up(dy);
                 if(rejected(p)||!standable(p)||SurvivorTerrain.safeExits(world(),p)==0)continue; // Moving is not a block placement.
-                expedition=p;destination=p;expeditionDeadline=age+600;searchStatus="expedition "+task;return true;
+                double score=areaPenalty(p)+Math.abs(dy)*2+here.distanceSq(p)*.015;
+                if(score<bestWaypointScore){bestWaypointScore=score;bestWaypoint=p;}
             }
         }
+        if(bestWaypoint!=null){expedition=bestWaypoint;destination=bestWaypoint;expeditionDeadline=age+800;searchStatus="expedition "+task;return true;}
         // No reachable loaded waypoint: retry from the current location, not one fixed home volume.
         scanOrigin=null;scanCursor=0;searchStatus="blocked "+task;return false;
     }
@@ -368,8 +376,8 @@ final class SurvivorWork {
         age++;
         if(!enabled||stressed)return;
         if(recoveryGoal!=null){
-            if(bot.getDistanceSqToCenter(recoveryGoal)<2.25){SurvivorTrace.event(bot,"recovery_complete","reached="+recoveryGoal);recoveryGoal=null;clear();routeRecoveryFailures=0;finishNeural(true);recoveryRetry=age+100;}
-            else if(age>=recoveryDeadline){reject(recoveryGoal);recoveryGoal=null;clear();finishNeural(false);recoveryRetry=age+100;}
+            if(bot.getDistanceSqToCenter(recoveryGoal)<2.25){SurvivorTrace.event(bot,"recovery_complete","reached="+recoveryGoal);rememberArea(recoveryGoal,false);recoveryGoal=null;clear();routeRecoveryFailures=0;finishNeural(true);recoveryRetry=age+100;}
+            else if(age>=recoveryDeadline){rememberArea(recoveryGoal,true);reject(recoveryGoal);recoveryGoal=null;clear();finishNeural(false);recoveryRetry=age+100;}
             else{destination=recoveryGoal;return;}
         }
         if(salvage!=null){if(age>=deadline||!naturalChest(salvage)){reject(salvage);clear();}else return;}
@@ -546,7 +554,7 @@ final class SurvivorWork {
         long now=world().getTotalWorldTime();claims.entrySet().removeIf(e->e.getValue().expiry()<=now);
         StringBuilder peers=new StringBuilder();
         for(var e:claims.entrySet()){
-            if(e.getKey().equals(bot.getUniqueID())||e.getValue().home().distanceSq(home)>64*64)continue;
+            if(e.getKey().equals(bot.getUniqueID())||e.getValue().home().distanceSq(bot.getPosition())>96*96)continue;
             peers.append(e.getValue().goal()).append(' ');
             if(neuralGoal==SurvivorNeuralPolicy.Goal.DEFAULT)legal.remove(e.getValue().goal());
         }
@@ -556,15 +564,16 @@ final class SurvivorWork {
                 +" health="+bot.getHealth()+"/"+bot.getMaxHealth()+" hunger="+bot.getFoodStats().getFoodLevel()
                 +" stock="+s+" coal="+coal+" iron="+iron+" arrows="+arrows+" armor="+bot.getTotalArmorValue()+" gun="+gun+" gunAmmo="+ammo
                 +" techNeed="+(tech.isEmpty()?"none":tech.getItem().getRegistryName())
-                +" nearby allied strategic objectives="+peers
+                +" role specialization="+switch(role){case ENGINEER -> "industry, equipment, ammunition";case SCOUT -> "exploration, relocate, resources";case GUARD -> "defense, armor, ammunition";case BUILDER -> "shelter, wood, stone";case SUPPLIER -> "wood, coal, iron, arrows";case MEDIC -> "survival stocks and defense";}
+                +" local area cost="+areaPenalty(bot.getPosition())+" nearby allied strategic objectives="+peers
                 +" admin objective="+SurvivorMemory.missions(bot).mission(bot.getUniqueID()).kind()+" prior objective outcomes="+memory().neuralHistory(bot.getUniqueID())
                 +" history="+memory().progress(bot.getUniqueID())+" search="+searchStatus;
             var suggestion=neural.decide(observation,legal,phase.phase());
             if(suggestion==SurvivorNeuralPolicy.Goal.DEFAULT)return false;
-            neuralGoal=suggestion;neuralPhase=phase.phase();neuralDeadline=age+1200;neuralFailures=0;neuralFortifyIssued=false;neuralAmmoStart=ammo;
+            neuralGoal=suggestion;neuralPhase=phase.phase();neuralDeadline=age+2400;neuralFailures=0;neuralFortifyIssued=false;neuralAmmoStart=ammo;
             memory().rememberNeural(bot.getUniqueID(),suggestion.name(),true);
         }
-        claims.put(bot.getUniqueID(),new NeuralClaim(neuralGoal,home,now+200));
+        claims.put(bot.getUniqueID(),new NeuralClaim(neuralGoal,bot.getPosition(),now+600));
         boolean accepted=switch(neuralGoal){
             case WOOD -> acquire(new ItemStack(Item.getItemFromBlock(Blocks.LOG),8,32767));
             case STONE -> mineOre(Blocks.STONE);
@@ -762,7 +771,7 @@ final class SurvivorWork {
             BlockPos p=target;boolean natural=tree.natural(p,state);resetMining();
             boolean harvested=bot.interactionManager.tryHarvestBlock(p);
             if(harvested){
-                memory().count(bot.getUniqueID(),"mined");tree.harvested(p,state,natural);bot.resourceHarvested(p);
+                routeRecoveryFailures=Math.max(0,routeRecoveryFailures-1);memory().count(bot.getUniqueID(),"mined");tree.harvested(p,state,natural);bot.resourceHarvested(p);
                 if(requestedOre!=null&&com.x4yi.automata.ai.jobs.ModdedOreCatalog.isOreBlock(world(),p,state)){
                     veinBlock=requestedOre;veinMeta=requestedMeta;
                     for(EnumFacing f:EnumFacing.values()){

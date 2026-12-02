@@ -12,16 +12,28 @@ import it.unimi.dsi.fastutil.longs.Long2FloatMap;
 public final class SurvivorServerNavigation {
     private static final int[][] CARDINAL={{1,0},{-1,0},{0,1},{0,-1}};
     private SurvivorServerNavigation(){}
+    private static boolean clear(byte c){return c==BlockCellType.AIR||c==BlockCellType.DOOR_CLOSED||c==BlockCellType.LADDER||SurvivorSpatialPolicy.panel(c);}
+    private static boolean support(byte c){return c==BlockCellType.SOLID||c==BlockCellType.UNBREAKABLE||c==SurvivorSpatialPolicy.CEILING;}
+    public static boolean stance(byte feet,byte head,byte below,byte above){
+        return (clear(feet)||SurvivorSpatialPolicy.low(feet))&&clear(head)
+            &&(feet!=SurvivorSpatialPolicy.STEP||clear(above))
+            &&below!=BlockCellType.HAZARD&&(support(below)||SurvivorSpatialPolicy.low(feet));
+    }
     private static boolean body(INavigationWorldView w,int x,int y,int z){
-        if(y<1||y>254)return false;
-        return w.isPassable(x,y,z)&&w.isPassable(x,y+1,z)
-            &&!w.isHazard(x,y,z)&&!w.isHazard(x,y+1,z)&&!w.isHazard(x,y-1,z)
-            &&!w.isWater(x,y,z)&&!w.isWater(x,y+1,z);
+        if(y<1||y>253)return false;
+        byte f=w.getCellType(x,y,z),h=w.getCellType(x,y+1,z);
+        return (clear(f)||SurvivorSpatialPolicy.low(f))&&clear(h)
+            &&(f!=SurvivorSpatialPolicy.STEP||clear(w.getCellType(x,y+2,z)))&&!w.isHazard(x,y-1,z);
+    }
+    private static boolean passage(INavigationWorldView w,int x,int y,int z,int nx,int ny,int nz){
+        int dx=nx-x,dz=nz-z;
+        for(int h=0;h<2;h++)if(!SurvivorSpatialPolicy.crosses(w.getCellType(x,y+h,z),w.getCellType(nx,ny+h,nz),dx,dz))return false;
+        return true;
     }
     private static boolean water(INavigationWorldView w,int x,int y,int z){return y>0&&y<254&&w.isWater(x,y,z)&&w.isPassable(x,y+1,z)&&!w.isHazard(x,y+1,z)&&!w.isHazard(x,y-1,z);}
     private static boolean openAir(INavigationWorldView w,int x,int y,int z){return w.getCellType(x,y,z)==BlockCellType.AIR;}
     private static boolean stand(INavigationWorldView w,int x,int y,int z){
-        return body(w,x,y,z)&&w.isSolidSupport(x,y-1,z);
+        return body(w,x,y,z)&&(support(w.getCellType(x,y-1,z))||SurvivorSpatialPolicy.low(w.getCellType(x,y,z)));
     }
     private static void add(List<Edge> out,Long2FloatMap penalties,int x,int y,int z,byte action,double cost){
         double penalty=penalties==null?0:Math.max(0,penalties.get(PackedPos.pack(x,y,z)));
@@ -34,6 +46,7 @@ public final class SurvivorServerNavigation {
         int x=p.x(),y=p.y(),z=p.z();
         for(int[] d:CARDINAL){
             int nx=x+d[0],nz=z+d[1];
+            if(!passage(w,x,y,z,nx,y,nz))continue;
             if(water(w,nx,y,nz)&&!w.isWater(nx,y+1,nz)){
                 add(out,penalties,nx,y,nz,PathNodeAction.SWIM,4);
             }else if(water(w,x,y,z)&&stand(w,nx,y+1,nz)){
@@ -59,6 +72,7 @@ public final class SurvivorServerNavigation {
         // Collision-checked diagonals: both orthogonal corridors must be open.
         for(int dx:new int[]{-1,1})for(int dz:new int[]{-1,1}){
             if(stand(w,x+dx,y,z+dz)&&stand(w,x+dx,y,z)&&stand(w,x,y,z+dz)
+                &&passage(w,x,y,z,x+dx,y,z)&&passage(w,x,y,z,x,y,z+dz)&&passage(w,x+dx,y,z,x+dx,y,z+dz)&&passage(w,x,y,z+dz,x+dx,y,z+dz)
                 &&!w.isClosedDoor(x+dx,y,z)&&!w.isClosedDoor(x,y,z+dz)&&!w.isClosedDoor(x+dx,y,z+dz))
                 add(out,penalties,x+dx,y,z+dz,PathNodeAction.WALK,Math.sqrt(2));
         }
@@ -76,7 +90,7 @@ public final class SurvivorServerNavigation {
                 }
             }
         }
-        if(settings.allowScaffolding()&&settings.availableScaffoldBlocks()>0&&w.getCellType(x,y,z)==BlockCellType.AIR&&w.isSolidSupport(x,y-1,z)&&body(w,x,y+1,z))add(out,penalties,x,y+1,z,PathNodeAction.PILLAR_UP,10);
+        if(settings.allowScaffolding()&&settings.availableScaffoldBlocks()>0&&w.getCellType(x,y,z)==BlockCellType.AIR&&w.isSolidSupport(x,y-1,z)&&body(w,x,y+1,z)&&openAir(w,x,y+1,z)&&openAir(w,x,y+2,z))add(out,penalties,x,y+1,z,PathNodeAction.PILLAR_UP,10);
         if(w.isLadder(x,y,z)){
             if(body(w,x,y+1,z)&&w.isLadder(x,y+1,z))add(out,penalties,x,y+1,z,PathNodeAction.CLIMB,1.6);
             if(body(w,x,y-1,z)&&w.isLadder(x,y-1,z))add(out,penalties,x,y-1,z,PathNodeAction.CLIMB,1.4);
@@ -91,7 +105,7 @@ public final class SurvivorServerNavigation {
                                   PathfindingSettings settings,AtomicBoolean cancelled,Long2FloatMap penalties){
         long start=System.nanoTime();
         Route route=SurvivorRouteSearch.find(p->edges(w,p,penalties,settings),new Cell(sx,sy,sz),goal,
-            Math.min(4096,settings.maxExpandedNodes()),Math.min(12_000_000L,settings.maxDurationNanos()),()->cancelled!=null&&cancelled.get(),settings.allowScaffolding()?settings.availableScaffoldBlocks():0);
+            Math.min(8192,settings.maxExpandedNodes()),Math.min(24_000_000L,settings.maxDurationNanos()),()->cancelled!=null&&cancelled.get(),settings.allowScaffolding()?settings.availableScaffoldBlocks():0);
         if(cancelled!=null&&cancelled.get())return PathResult.EMPTY;
         if(route.steps().isEmpty())return PathResult.EMPTY;
         long[] positions=new long[route.steps().size()];byte[] actions=new byte[positions.length];

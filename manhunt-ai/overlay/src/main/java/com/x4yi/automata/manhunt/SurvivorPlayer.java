@@ -93,7 +93,8 @@ public final class SurvivorPlayer extends EntityPlayerMP {
     private int lastThreatTick, stuckTicks, explosionUntil, nextHazardScan;
     private int nextStrafe,strafeSide=1,lastDamageTick=-1000;
     private final SurvivorMovementWatch movementWatch=new SurvivorMovementWatch();
-    private int routeStuck,routeIdle,routeStepRejected;
+    private int routeStuck,routeIdle,routeStepRejected,searchDifficulty;
+    private BlockPos lastVisitedRegion;
     private final java.util.LinkedHashMap<BlockPos,Integer> failedEscapeGoals=new java.util.LinkedHashMap<>();
     private boolean bridgeSneak;
     private void abandonEscape(BlockPos p){
@@ -981,7 +982,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
                 }finally{setSneaking(wasSneaking);}
                 if(result==EnumActionResult.SUCCESS&&!world.isAirBlock(buildGoal)){
                     swingArm(EnumHand.MAIN_HAND);furnace.placed(buildGoal);autoTurret.placed(buildGoal);vehicles.placed(buildGoal);journey.castPlaced(buildGoal);placedBlocks++;
-                    SurvivorMemory.get((WorldServer)world).count(getUniqueID(),"placed");buildGoal=null;buildApproach=null;buildState=null;invalidateRoute();
+                    SurvivorMemory.get((WorldServer)world).protectStructure(world.provider.getDimension(),buildGoal,world.getTotalWorldTime());SurvivorMemory.get((WorldServer)world).count(getUniqueID(),"placed");buildGoal=null;buildApproach=null;buildState=null;invalidateRoute();
                 }
                 return;
             }
@@ -1007,6 +1008,8 @@ public final class SurvivorPlayer extends EntityPlayerMP {
             if(target!=null&&(getDistanceSq(target)<36||hardRetreat())){SurvivorWeapons.cancelReload(this);}
             else if(!hardRetreat()){moveForward=0;moveStrafing=0;onUpdateEntity();return;}
         }
+        if(age==1||age%600==0)SurvivorMemory.get((WorldServer)world).routePenalties(getUniqueID(),world.provider.getDimension(),world.getTotalWorldTime(),routeFailures);
+        if(age%100==1){BlockPos here=getPosition();if(lastVisitedRegion==null||lastVisitedRegion.distanceSq(here)>=64){lastVisitedRegion=here;SurvivorMemory.get((WorldServer)world).visitRegion(getUniqueID(),world.provider.getDimension(),here,world.getTotalWorldTime(),false);}}
         if(age%1200==0){var it=routeFailures.long2FloatEntrySet().iterator();while(it.hasNext()){var e=it.next();float v=e.getFloatValue()-40;if(v<=0)it.remove();else e.setValue(v);}failedEscapeGoals.entrySet().removeIf(e->e.getValue()<=age);}
         planFortification();
         if(age%10==0&&!dangerousHere())closePassedGate();
@@ -1192,8 +1195,8 @@ public final class SurvivorPlayer extends EntityPlayerMP {
                 }
             }
             if(jobGoal!=null&&submittedGoal!=null&&(jobGoal.distanceSq(submittedGoal)>4||orders.exactNavigation(jobGoal)&&!jobGoal.equals(submittedGoal))&&action==SurvivorBrain.Action.PATROL){path=PathResult.EMPTY;plannedGoal=null;nextPlan=age;navigation="stale route discarded";}
-            else if(path.length()==0&&submittedGoal!=null&&getDistanceSqToCenter(submittedGoal)>2.25){emptyRoutes++;navigation="no route";if(action==SurvivorBrain.Action.PATROL){work.routeFailed(submittedGoal);orders.routeFailed(submittedGoal,age);}if(retreat)abandonEscape(submittedGoal);nextPlan=age+20;}
-            else navigation="server path steps="+path.length()+" complete="+path.isComplete()+" nodes="+path.getExpandedNodes();
+            else if(path.length()==0&&submittedGoal!=null&&getDistanceSqToCenter(submittedGoal)>2.25){emptyRoutes++;searchDifficulty=Math.min(4,searchDifficulty+1);navigation="no route";if(action==SurvivorBrain.Action.PATROL){work.routeFailed(submittedGoal);orders.routeFailed(submittedGoal,age);}if(retreat)abandonEscape(submittedGoal);nextPlan=age+20;}
+            else {if(path.isComplete()&&path.length()>0)searchDifficulty=Math.max(0,searchDifficulty-1);navigation="server path steps="+path.length()+" complete="+path.isComplete()+" nodes="+path.getExpandedNodes();}
         }
         if (SurvivorMovementWatch.shouldRequest(pending!=null,step<path.length(),age,nextPlan) && (onGround||isInWater()||isOnLadder()) && action!=SurvivorBrain.Action.RANGED && action!=SurvivorBrain.Action.MELEE && action!=SurvivorBrain.Action.EAT) {
             nextPlan=age+(stressed?60:retreat?15:30)+rand.nextInt(10);
@@ -1212,7 +1215,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
                     if(taskArbiter.current()==SurvivorTaskArbiter.Chain.RESOURCE&&work.adoptNavigationGoal(goal,getPosition())){jobGoal=getPosition();plannedGoal=jobGoal;submittedGoal=jobGoal;path=PathResult.EMPTY;step=0;navigation="valid mining stance";}
                     submittedSearchGoal=null;
                 }else pending = PathfindingExecutor.submitServerGoal(world, getPosition(), goal, 1,
-                        new PathfindingSettings(!retreat&&!stressed&&autonomousEnabled()&&hasMiningToolForExpedition(),getFoodStats().getFoodLevel()>8,!stressed&&constructionStock()>4,stressed?2048:4096,2,Math.max(0,Math.min(8,constructionStock()-4)),stressed?10_000_000L:18_000_000L,true),cancelled,new it.unimi.dsi.fastutil.longs.Long2FloatOpenHashMap(routeFailures),submittedSearchGoal);
+                        new PathfindingSettings(!retreat&&!stressed&&autonomousEnabled()&&hasMiningToolForExpedition(),getFoodStats().getFoodLevel()>8,!stressed&&constructionStock()>4,SurvivorSpatialPolicy.nodeBudget(stressed,searchDifficulty),2,Math.max(0,Math.min(8,constructionStock()-4)),SurvivorSpatialPolicy.timeBudget(stressed,searchDifficulty),true),cancelled,new it.unimi.dsi.fastutil.longs.Long2FloatOpenHashMap(routeFailures),submittedSearchGoal);
             }
         }
         moveForward = 0; moveStrafing = 0;
@@ -1475,15 +1478,18 @@ public final class SurvivorPlayer extends EntityPlayerMP {
     }
     private void markRouteFailure(long packed){
         if(routeFailures.size()>=128&&!routeFailures.containsKey(packed))routeFailures.remove(routeFailures.keySet().iterator().nextLong());
-        routeFailures.put(packed,Math.min(240,routeFailures.get(packed)+80));
+        routeFailures.put(packed,Math.min(240,routeFailures.get(packed)+80));searchDifficulty=Math.min(4,searchDifficulty+1);
+        SurvivorMemory.get((WorldServer)world).routeFailure(getUniqueID(),world.provider.getDimension(),new BlockPos(PackedPos.unpackX(packed),PackedPos.unpackY(packed),PackedPos.unpackZ(packed)),world.getTotalWorldTime());
     }
     private BlockPos routeGate;
     private boolean openRouteDoor(BlockPos p){
         if(!world.isBlockLoaded(p)||!SurvivorPermissions.interact(this,p))return false;
         var state=world.getBlockState(p);var block=state.getBlock();
         if(!(block instanceof net.minecraft.block.BlockDoor||block instanceof net.minecraft.block.BlockFenceGate)||state.getMaterial()==net.minecraft.block.material.Material.IRON)return false;
-        var hit=world.rayTraceBlocks(getPositionEyes(1),new net.minecraft.util.math.Vec3d(p).add(.5,.5,.5),false,true,false);
-        if(hit==null||!p.equals(hit.getBlockPos())||getDistanceSqToCenter(p)>16)return false;
+        if(getDistanceSqToCenter(p)>16)return false;
+        net.minecraft.util.math.RayTraceResult hit=null;
+        for(double h:new double[]{.5,.85,.15}){var candidate=world.rayTraceBlocks(getPositionEyes(1),new net.minecraft.util.math.Vec3d(p).add(.5,h,.5),false,true,false);if(candidate!=null&&p.equals(candidate.getBlockPos())){hit=candidate;break;}}
+        if(hit==null)return false;
         if(block instanceof net.minecraft.block.BlockDoor&&Boolean.TRUE.equals(state.getActualState(world,p).getValue(net.minecraft.block.BlockDoor.OPEN)))return false;
         if(block instanceof net.minecraft.block.BlockFenceGate&&Boolean.TRUE.equals(state.getValue(net.minecraft.block.BlockFenceGate.OPEN)))return false;
         boolean result=interactionManager.processRightClickBlock(this,world,getHeldItemMainhand(),EnumHand.MAIN_HAND,p,hit.sideHit,(float)(hit.hitVec.x-p.getX()),(float)(hit.hitVec.y-p.getY()),(float)(hit.hitVec.z-p.getZ()))==EnumActionResult.SUCCESS;
@@ -1593,7 +1599,8 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         return b!=net.minecraft.init.Blocks.AIR&&!s.getMaterial().isLiquid()&&!b.hasTileEntity(s)&&s.getBlockHardness(w,p)>=0&&b.getRegistryName()!=null&&"minecraft".equals(b.getRegistryName().getNamespace())&&b!=net.minecraft.init.Blocks.PORTAL&&b!=net.minecraft.init.Blocks.END_PORTAL&&b!=net.minecraft.init.Blocks.END_PORTAL_FRAME&&b!=net.minecraft.init.Blocks.MOB_SPAWNER&&b!=net.minecraft.init.Blocks.BEDROCK;
     }
     private boolean routeMine(BlockPos p,boolean refill,boolean excavation){
-        if(!castCleanup&&journey.castProtects(p))return false;
+        if(!castCleanup&&(journey.castProtects(p)||SurvivorPermissions.protectedBuild(this,p)))return false;
+        if(p.equals(getPosition().down()))return false;
         if(!world.isBlockLoaded(p)||getDistanceSqToCenter(p)>16||!SurvivorPermissions.allowed(this,p,false))return false;
         var state=world.getBlockState(p);var block=state.getBlock();
         // No containers, machinery, claims, ritual blocks, portals or structural supports.
@@ -1638,7 +1645,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
                 try{
                     interactionManager.processRightClickBlock(this,world,getHeldItemMainhand(),EnumHand.MAIN_HAND,support,side,(float)(hit.x-support.getX()),(float)(hit.y-support.getY()),(float)(hit.z-support.getZ()));
                 }finally{setSneaking(previous);}
-                if(CellClassifier.isSolidSupport(world,p)){routeBuilt++;SurvivorMemory.get((WorldServer)world).count(getUniqueID(),"placed");swingArm(EnumHand.MAIN_HAND);navigation="bridge built";return true;}
+                if(CellClassifier.isSolidSupport(world,p)){SurvivorMemory.get((WorldServer)world).protectStructure(world.provider.getDimension(),p,world.getTotalWorldTime());routeBuilt++;SurvivorMemory.get((WorldServer)world).count(getUniqueID(),"placed");swingArm(EnumHand.MAIN_HAND);navigation="bridge built";return true;}
             }
         }
         // Approach the edge slowly with vanilla sneak protection and live collision checks.
@@ -1654,11 +1661,17 @@ public final class SurvivorPlayer extends EntityPlayerMP {
     private boolean routePillar(BlockPos p){
         BlockPos place=p.down(),support=place.down();
         if(!world.isBlockLoaded(place)||!world.isBlockLoaded(support)||!world.isAirBlock(place)||!CellClassifier.isSolidSupport(world,support)||!SurvivorPermissions.allowed(this,place,true)||!SurvivorPermissions.allowed(this,support,true)||constructionStock()<=4)return false;
-        if(Math.hypot(posX-place.getX()-.5,posZ-place.getZ()-.5)>.35)return false;
+        double dx=place.getX()+.5-posX,dz=place.getZ()+.5-posZ,dist=Math.hypot(dx,dz);
+        if(dist>.25){
+            if(!onGround||dist>.85||!SurvivorTerrain.routeWalk(this,dx/dist*Math.min(.12,dist),dz/dist*Math.min(.12,dist)))return false;
+            lookAt(place.getX()+.5,posY+getEyeHeight(),place.getZ()+.5);
+            if(Math.abs(MathHelper.wrapDegrees((float)Math.toDegrees(Math.atan2(dz,dx))-90-rotationYaw))<20)moveForward=.22f;
+            navigation="pillar centering";return true;
+        }
         if(SurvivorTerrain.hazardous(world,p)||SurvivorTerrain.hazardous(world,p.up())||!CellClassifier.isPassable(world,p)||!CellClassifier.isPassable(world,p.up()))return false;
         moveForward=0;moveStrafing=0;
         if(onGround&&posY<place.getY()+.2){jump();navigation="pillar jump";return true;}
-        if(posY<place.getY()+1.01)return true;
+        if(posY<place.getY()+1.001)return true;
         if(getEntityBoundingBox().intersects(new net.minecraft.util.math.AxisAlignedBB(place)))return true;
         int slot=-1;
         for(int i=0;i<36;i++){ItemStack stack=inventory.getStackInSlot(i);if(!stack.isEmpty()&&stack.getItem() instanceof ItemBlock b&&safeBuildingBlock(b)&&b.getBlock()!=net.minecraft.init.Blocks.OBSIDIAN){slot=i;break;}}
@@ -1669,7 +1682,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         var trace=world.rayTraceBlocks(getPositionEyes(1F),hit.add(0,-.01,0),false,true,false);
         if(trace==null||!support.equals(trace.getBlockPos())||trace.sideHit!=EnumFacing.UP)return false;
         if(interactionManager.processRightClickBlock(this,world,getHeldItemMainhand(),EnumHand.MAIN_HAND,support,EnumFacing.UP,.5f,1f,.5f)!=EnumActionResult.SUCCESS||world.isAirBlock(place))return false;
-        routeBuilt++;SurvivorMemory.get((WorldServer)world).count(getUniqueID(),"placed");navigation="pillar placed";return true;
+        SurvivorMemory.get((WorldServer)world).protectStructure(world.provider.getDimension(),place,world.getTotalWorldTime());routeBuilt++;SurvivorMemory.get((WorldServer)world).count(getUniqueID(),"placed");navigation="pillar placed";return true;
     }
     private boolean swimRoute(BlockPos p){
         if(!world.isBlockLoaded(p)||!world.isBlockLoaded(p.up())||SurvivorTerrain.hazardous(world,p)||SurvivorTerrain.hazardous(world,p.up())||isInLava())return false;

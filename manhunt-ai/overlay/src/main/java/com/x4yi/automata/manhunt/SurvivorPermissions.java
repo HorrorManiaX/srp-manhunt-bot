@@ -17,6 +17,13 @@ final class SurvivorPermissions {
             rightClickCheck=c.getMethod("shouldCancelRightClickBlock",World.class,BlockPos.class,EntityPlayerMP.class,net.minecraft.item.ItemStack.class,net.minecraft.util.EnumHand.class);
         } catch(ReflectiveOperationException | LinkageError e) {breakCheck=null;placeCheck=null;}
     }
+    static boolean protectedBuild(SurvivorPlayer bot,BlockPos p){
+        if(!bot.world.isBlockLoaded(p))return true;
+        if(SurvivorMemory.get((WorldServer)bot.world).protectedStructure(bot.world.provider.getDimension(),p))return true;
+        var block=bot.world.getBlockState(p).getBlock();
+        boolean structural=block==net.minecraft.init.Blocks.PLANKS||block==net.minecraft.init.Blocks.COBBLESTONE||block==net.minecraft.init.Blocks.STONEBRICK||block==net.minecraft.init.Blocks.BRICK_BLOCK||block==net.minecraft.init.Blocks.LOG||block==net.minecraft.init.Blocks.LOG2;
+        return structural&&SurvivorService.INSTANCE.nearCamp(bot,p);
+    }
     static boolean interact(SurvivorPlayer bot,BlockPos p){
         if(!allowed(bot,p,true))return false;
         if(!clans)return true;

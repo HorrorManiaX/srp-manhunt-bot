@@ -17,9 +17,23 @@ public final class SurvivorTerrain {
         return m==Material.LAVA||m==Material.FIRE||b==Blocks.CACTUS||b==Blocks.MAGMA||b==Blocks.WEB||name.equals("BlockParasiteCactus")||name.equals("BlockParasiteMouth")||name.equals("BlockParasiteFog")||name.equals("BlockInfestedRemain")||name.equals("BlockResidue")||name.equals("BlockWebBase");
     }
     // The worker snapshot must use the same hazards and breakability as live execution.
-    public static byte snapshotCell(net.minecraft.block.state.IBlockState s,byte base){
+    public static byte snapshotCell(World w,BlockPos p,net.minecraft.block.state.IBlockState s,byte base){
         if(hazardousState(s))return com.x4yi.automata.navigation.BlockCellType.HAZARD;
         if(s.getMaterial()==Material.LEAVES)return com.x4yi.automata.navigation.BlockCellType.TALL_OBSTACLE;
+        var block=s.getBlock();
+        if(block instanceof net.minecraft.block.BlockDoor||block instanceof net.minecraft.block.BlockTrapDoor
+            ||block instanceof net.minecraft.block.BlockCarpet||block instanceof net.minecraft.block.BlockSlab
+            ||base==com.x4yi.automata.navigation.BlockCellType.AIR&&s.getMaterial()!=Material.AIR){
+            if(base==com.x4yi.automata.navigation.BlockCellType.DOOR_CLOSED)return base;
+            if(block instanceof net.minecraft.block.BlockDoor)s=s.getActualState(w,p);
+            var bb=s.getCollisionBoundingBox(w,p);
+            if(bb!=null){
+                byte shape=SurvivorSpatialPolicy.shape(bb.minX,bb.minY,bb.minZ,bb.maxX,bb.maxY,bb.maxZ);
+                if(shape!=0)return shape;
+                if(base==com.x4yi.automata.navigation.BlockCellType.AIR&&bb.maxY>.19)
+                    return com.x4yi.automata.navigation.BlockCellType.UNBREAKABLE;
+            }
+        }
         if(base==com.x4yi.automata.navigation.BlockCellType.SOLID&&!routeBreakable(s))return com.x4yi.automata.navigation.BlockCellType.UNBREAKABLE;
         return base;
     }
@@ -66,10 +80,20 @@ public final class SurvivorTerrain {
         }
         return null;
     }
+    static byte liveCell(World w,BlockPos p){
+        if(!w.isBlockLoaded(p))return com.x4yi.automata.navigation.BlockCellType.UNLOADED;
+        var s=w.getBlockState(p);return snapshotCell(w,p,s,CellClassifier.classify(w,p,s));
+    }
     static boolean stand(World w,BlockPos p){
-        return p.getY()>0&&p.getY()<255&&w.getWorldBorder().contains(p)&&!hazardous(w,p)&&!hazardous(w,p.up())&&!hazardous(w,p.down())
-            &&w.getBlockState(p).getMaterial()!=Material.WATER&&w.getBlockState(p.down()).getMaterial()!=Material.LEAVES
-            &&CellClassifier.isPassable(w,p)&&CellClassifier.isPassable(w,p.up())&&CellClassifier.isSolidSupport(w,p.down());
+        if(p.getY()<1||p.getY()>253||!w.getWorldBorder().contains(p))return false;
+        byte feet=liveCell(w,p),head=liveCell(w,p.up()),below=liveCell(w,p.down());
+        if(!SurvivorServerNavigation.stance(feet,head,below,feet==SurvivorSpatialPolicy.STEP?liveCell(w,p.up(2)):0))return false;
+        // A closed wooden door is a possible route action, not a safe stationary work site.
+        if(feet==com.x4yi.automata.navigation.BlockCellType.DOOR_CLOSED||head==com.x4yi.automata.navigation.BlockCellType.DOOR_CLOSED)return false;
+        double lift=feet==SurvivorSpatialPolicy.LOW?.0625:feet==SurvivorSpatialPolicy.STEP?.5:0;
+        if(SurvivorSpatialPolicy.low(feet)){var bb=w.getBlockState(p).getCollisionBoundingBox(w,p);if(bb!=null)lift=bb.maxY;}
+        var body=new net.minecraft.util.math.AxisAlignedBB(p.getX()+.201,p.getY()+lift+.002,p.getZ()+.201,p.getX()+.799,p.getY()+lift+1.799,p.getZ()+.799);
+        return w.getCollisionBoxes(null,body).isEmpty();
     }
     static boolean safeStep(World w,double x,double y,double z,double dx,double dz){
         double length=Math.sqrt(dx*dx+dz*dz);
