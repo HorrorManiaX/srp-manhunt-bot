@@ -98,7 +98,7 @@ final class SurvivorOrders {
         return best;
     }
     private BlockPos toward(BlockPos p){
-        if(bot.getDistanceSqToCenter(p)<40*40)return SurvivorTerrain.stand(bot.world,p)?p:near(p,1,false);
+        if(bot.getDistanceSqToCenter(p)<40*40&&bot.world.isBlockLoaded(p))return SurvivorTerrain.stand(bot.world,p)?p:near(p,1,false);
         BlockPos mapped=atlas.next(bot,p);
         if(mapped!=null)return mapped;
         double angle=Math.atan2(p.getZ()+.5-bot.posZ,p.getX()+.5-bot.posX);

@@ -243,12 +243,13 @@ final class SurvivorWorldAtlas {
         void clear(){
             if(pending!=null)pending.cancel(true);pending=null;route=null;cursor=0;target=null;issued=null;current=null;next=0;failures=0;blocked.clear();world=null;
         }
-        void failed(BlockPos p,int age){
-            if(current==null||issued==null||p==null||!issued.equals(p))return;
-            if(++failures<3)return;
+        boolean owns(BlockPos p){return current!=null&&issued!=null&&issued.equals(p);}
+        boolean failed(BlockPos p,int age){
+            if(!owns(p))return false;
+            if(++failures<3)return true;
             blocked.put(edge(current.from,current.to),age+1200);
             while(blocked.size()>128)blocked.remove(blocked.keySet().iterator().next());
-            route=null;issued=null;current=null;cursor=0;failures=0;next=age+10;
+            route=null;issued=null;current=null;cursor=0;failures=0;next=age+10;return true;
         }
         BlockPos next(SurvivorPlayer bot,BlockPos goal){
             if(!(bot.world instanceof WorldServer w))return null;

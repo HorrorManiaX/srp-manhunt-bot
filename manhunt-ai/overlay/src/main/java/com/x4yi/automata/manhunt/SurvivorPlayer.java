@@ -85,6 +85,9 @@ public final class SurvivorPlayer extends EntityPlayerMP {
     private BlockPos watchGoal;
     private double watchX,watchY,watchZ;
     private BlockPos submittedGoal,submittedFrom;
+    private final SurvivorWorldAtlas.Navigator autonomousAtlas=new SurvivorWorldAtlas.Navigator();
+    private BlockPos atlasWaypoint;
+    private boolean atlasFailed(BlockPos p){return autonomousAtlas.failed(p,age);}
     private String navigation="idle";
     private PathResult path = PathResult.EMPTY;
     private int step, age, nextPlan, nextAttack;
@@ -1205,6 +1208,13 @@ public final class SurvivorPlayer extends EntityPlayerMP {
             }
             default -> {}
         }
+        atlasWaypoint=null;
+        if(action==SurvivorBrain.Action.PATROL&&jobGoal!=null&&!recoveringNavigation&&
+            (chain==SurvivorTaskArbiter.Chain.RESOURCE||chain==SurvivorTaskArbiter.Chain.JOURNEY||chain==SurvivorTaskArbiter.Chain.INFRASTRUCTURE||chain==SurvivorTaskArbiter.Chain.SEASON)&&
+            (getDistanceSqToCenter(jobGoal)>40*40||!world.isBlockLoaded(jobGoal))){
+            BlockPos mapped=autonomousAtlas.next(this,jobGoal);
+            if(mapped!=null){atlasWaypoint=mapped;jobGoal=mapped;}
+        }else autonomousAtlas.clear();
         if(action!=previousAction){invalidateRoute();escapeGoal=null;previousAction=action;work.interrupt();}
         if(chain!=SurvivorTaskArbiter.Chain.RESOURCE||recoveringNavigation)work.interrupt();
         if(chain!=SurvivorTaskArbiter.Chain.FOOD)foodRecovery.interrupt();
@@ -1225,7 +1235,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         if(movementWatch.sample(attemptedMovement&&pending==null&&routeDig==null&&!isInWater(),posX,posY,posZ)){
             if(step<path.length())markRouteFailure(path.getStep(step));
             BlockPos failed=plannedGoal;routeResets++;routeStuck++;lastRouteFailure="movement blocked";navigation="stuck";SurvivorTrace.event(this,"movement_stuck","goal="+failed+" step="+step+"/"+path.length()+" terrain="+traceTerrain(getPosition()));
-            if(action==SurvivorBrain.Action.PATROL){work.routeFailed(failed);orders.routeFailed(failed,age);}
+            if(action==SurvivorBrain.Action.PATROL){if(!atlasFailed(failed)){work.routeFailed(failed);orders.routeFailed(failed,age);}}
             noteNavigationFailure(failed);
             if(retreat)abandonEscape(failed);
             invalidateRoute();nextPlan=age+5;
@@ -1236,13 +1246,13 @@ public final class SurvivorPlayer extends EntityPlayerMP {
             if(watchGoal==null||!watchGoal.equals(jobGoal)||moved>=1){
                 watchGoal=jobGoal;watchX=posX;watchY=posY;watchZ=posZ;stationarySince=age;
             }else if(SurvivorMovementWatch.stationary(pending!=null,routeDig!=null,step<path.length(),localStep!=null,chain==SurvivorTaskArbiter.Chain.RESOURCE&&work.interacting(),age-stationarySince)){
-                routeResets++;routeIdle++;noteNavigationFailure(jobGoal);lastRouteFailure="no movement route";SurvivorTrace.event(this,"idle_watchdog","goal="+jobGoal+" task="+work.searchStatus());work.routeFailed(jobGoal);orders.routeFailed(jobGoal,age);invalidateRoute();navigation="stationary watchdog";
+                routeResets++;routeIdle++;noteNavigationFailure(jobGoal);lastRouteFailure="no movement route";SurvivorTrace.event(this,"idle_watchdog","goal="+jobGoal+" task="+work.searchStatus());if(!atlasFailed(jobGoal)){work.routeFailed(jobGoal);orders.routeFailed(jobGoal,age);}invalidateRoute();navigation="stationary watchdog";
                 stationarySince=age;nextPlan=age+5;
             }
         }else{watchGoal=null;stationarySince=age;}
         if(pending!=null&&!pending.isDone()&&age-submittedAt>=80){
             BlockPos failed=submittedGoal;noteNavigationFailure(failed);routeTimeouts++;SurvivorTrace.event(this,"path_timeout","goal="+failed+" waited="+(age-submittedAt));invalidateRoute();navigation="path timeout";
-            if(action==SurvivorBrain.Action.PATROL){work.routeFailed(failed);orders.routeFailed(failed,age);}
+            if(action==SurvivorBrain.Action.PATROL){if(!atlasFailed(failed)){work.routeFailed(failed);orders.routeFailed(failed,age);}}
             if(retreat)abandonEscape(failed);
             nextPlan=age+10;
         }
@@ -1259,7 +1269,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
                 }
             }
             if(jobGoal!=null&&submittedGoal!=null&&(jobGoal.distanceSq(submittedGoal)>4||orders.exactNavigation(jobGoal)&&!jobGoal.equals(submittedGoal))&&action==SurvivorBrain.Action.PATROL){path=PathResult.EMPTY;plannedGoal=null;nextPlan=age;navigation="stale route discarded";}
-            else if(path.length()==0&&submittedGoal!=null&&!atNavigationGoal(submittedGoal)){emptyRoutes++;searchDifficulty=Math.min(4,searchDifficulty+1);navigation="no route";noteNavigationFailure(submittedGoal);if(action==SurvivorBrain.Action.PATROL&&!recoveringNavigation){work.routeFailed(submittedGoal);orders.routeFailed(submittedGoal,age);}if(retreat)abandonEscape(submittedGoal);nextPlan=age+Math.min(100,20+navigationFailures*5);}
+            else if(path.length()==0&&submittedGoal!=null&&!atNavigationGoal(submittedGoal)){emptyRoutes++;searchDifficulty=Math.min(4,searchDifficulty+1);navigation="no route";noteNavigationFailure(submittedGoal);if(action==SurvivorBrain.Action.PATROL&&!recoveringNavigation){if(!atlasFailed(submittedGoal)){work.routeFailed(submittedGoal);orders.routeFailed(submittedGoal,age);}}if(retreat)abandonEscape(submittedGoal);nextPlan=age+Math.min(100,20+navigationFailures*5);}
             else {if(path.isComplete()&&path.length()>0)searchDifficulty=Math.max(0,searchDifficulty-1);else if(!path.isComplete())searchDifficulty=Math.min(4,searchDifficulty+1);navigation="server path steps="+path.length()+" complete="+path.isComplete()+" nodes="+path.getExpandedNodes();}
         }
         boolean harvesting=chain==SurvivorTaskArbiter.Chain.RESOURCE&&!recoveringNavigation&&work.interacting();
@@ -1276,7 +1286,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
             if(goal!=null&&atNavigationGoal(goal)){path=PathResult.EMPTY;step=0;navigation="at goal";}
             else if (goal != null && world.isBlockLoaded(goal) && Math.hypot(goal.getX()+.5-posX,goal.getZ()+.5-posZ)<96 && Math.abs(goal.getY()-posY)<144) {
                 cancelled=new AtomicBoolean();submittedGoal=goal;submittedFrom=getPosition();submittedAt=age;navigation="planning";SurvivorTrace.event(this,"path_request","goal="+goal+" action="+action+" chain="+chain+" terrain="+traceTerrain(getPosition()));
-                submittedSearchGoal=action!=SurvivorBrain.Action.PATROL||recoveringNavigation?null:taskArbiter.current()==SurvivorTaskArbiter.Chain.RESOURCE?work.navigationGoal(goal):taskArbiter.current()==SurvivorTaskArbiter.Chain.ORDER?orders.navigationGoal(goal):null;
+                submittedSearchGoal=action!=SurvivorBrain.Action.PATROL||recoveringNavigation||atlasWaypoint!=null?null:taskArbiter.current()==SurvivorTaskArbiter.Chain.RESOURCE?work.navigationGoal(goal):taskArbiter.current()==SurvivorTaskArbiter.Chain.ORDER?orders.navigationGoal(goal):null;
                 if(submittedSearchGoal!=null&&submittedSearchGoal.isInGoal(new SurvivorRouteSearch.Cell(getPosition().getX(),getPosition().getY(),getPosition().getZ()))){
                     if(taskArbiter.current()==SurvivorTaskArbiter.Chain.RESOURCE&&work.adoptNavigationGoal(goal,getPosition())){jobGoal=getPosition();plannedGoal=jobGoal;submittedGoal=jobGoal;path=PathResult.EMPTY;step=0;navigation="valid mining stance";}
                     submittedSearchGoal=null;
@@ -1833,8 +1843,10 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         noteNavigationFailure(plannedGoal);
         BlockPos failed=plannedGoal;
         if(taskArbiter.current()==SurvivorTaskArbiter.Chain.COMBAT||taskArbiter.current()==SurvivorTaskArbiter.Chain.SURVIVAL)abandonEscape(failed);
-        if(taskArbiter.current()==SurvivorTaskArbiter.Chain.RESOURCE)work.routeFailed(failed);
-        else if(taskArbiter.current()==SurvivorTaskArbiter.Chain.ORDER)orders.routeFailed(failed,age);
+        if(!atlasFailed(failed)){
+            if(taskArbiter.current()==SurvivorTaskArbiter.Chain.RESOURCE)work.routeFailed(failed);
+            else if(taskArbiter.current()==SurvivorTaskArbiter.Chain.ORDER)orders.routeFailed(failed,age);
+        }
         invalidateRoute();navigation=reason;nextPlan=age+Math.min(80,10+navigationFailures*4);
     }
     private SurvivorTickPhysics.Profile navigationPhysicsProfile(){
@@ -1874,7 +1886,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         SurvivorTrace.event(this,"partial_frontier","pos="+at+" visits="+partialVisits.get(at)+" goal="+plannedGoal);
         if(plannedGoal!=null&&routeProgress.partial(plannedGoal.toLong(),Math.sqrt(at.distanceSq(plannedGoal)),age)){
             BlockPos failed=plannedGoal;SurvivorTrace.event(this,"partial_route_stalled","goal="+failed+" at="+at);
-            noteNavigationFailure(failed);if(taskArbiter.current()==SurvivorTaskArbiter.Chain.RESOURCE&&!recoveringNavigation)work.routeFailed(failed);
+            noteNavigationFailure(failed);if(taskArbiter.current()==SurvivorTaskArbiter.Chain.RESOURCE&&!recoveringNavigation&&!atlasFailed(failed))work.routeFailed(failed);
             invalidateRoute();nextPlan=age+60;
         }
     }
