@@ -186,19 +186,135 @@ public final class SurvivorService extends CommandBase {
         sender.sendMessage(new TextComponentString("TGCHAT_OK"));
     }
     private final Map<UUID,Integer> kupolCooldown=new LinkedHashMap<>();
-    private boolean reportKupol(MinecraftServer server,UUID sender,String msg,boolean trusted,String commander){
-        var report=SurvivorChatPolicy.kupolReport(msg);
-        if(report==SurvivorChatPolicy.SquadReport.NONE)return false;
-        if(ticks<kupolCooldown.getOrDefault(sender,0))return true;
-        if(kupolCooldown.size()>=128&&!kupolCooldown.containsKey(sender))kupolCooldown.remove(kupolCooldown.keySet().iterator().next());
-        kupolCooldown.put(sender,ticks+100);
+    // Group orders are addressed explicitly; never dispatch arbitrary Minecraft commands.
+    private static final java.util.regex.Pattern KUPOL_ADDRESS=java.util.regex.Pattern.compile(
+        "(?iu)^\\s*@?(?:отряд(?:у|а)?\\s+[«\"']?(?:купол|kupol)[»\"']?|(?:squad\\s+kupol))(?=$|[\\s\\p{Punct}«»])\\s*[,.:;!—–-]*\\s*");
+    private static final java.util.Set<String> KUPOL_COMMANDS=java.util.Set.of(
+        "goto","follow","nav","farm","explore","excavate","courier","orderclear","backfill","chest","collect","shape","schematic","journey","industry","auto","fortify","goal","furnace","smelt","vehicle","preparearena","lava","defense","craft","place");
+    private static String kupolPayload(String msg){
+        var m=KUPOL_ADDRESS.matcher(msg==null?"":msg);
+        return m.find()?msg.substring(m.end()).trim():null;
+    }
+    private static String kupolSingular(String msg){
+        // Keep original punctuation, item registry IDs, and signed coordinates intact.
+        String s=msg;
+        String[][] forms={
+            {"добудьте","добудь"},{"соберите","собери"},{"скрафтите","скрафти"},{"сделайте","сделай"},
+            {"постройте","построй"},{"стройте","строй"},{"укрепите","укрепи"},{"пройдите","пройди"},
+            {"подготовьте","подготовь"},{"подготовьтесь","подготовься"},{"вооружитесь","вооружись"},
+            {"экипируйтесь","экипируйся"},{"крафтите","крафти"},{"добывайте","добывай"},{"копайте","копай"},
+            {"готовьтесь","готовься"},{"развивайтесь","развивайся"},{"выживайте","выживай"},
+            {"убейте","убей"},{"победите","победи"},{"доложите","доложи"},{"отчитайтесь","отчитайся"},
+            {"отмените","отмени"},{"сбросьте","сбрось"},{"приказ","задачу"},{"помогите","помоги"},
+            {"прикройте","прикрой"},{"спасите","спаси"},{"выручите","выручи"},{"идите ко мне","иди ко мне"},
+            {"подойдите ко мне","подойди ко мне"},{"следуйте за мной","следуй за мной"},
+            {"продолжайте работать","продолжай работать"},{"возобновите работу","возобнови работу"},
+            {"не стойте на месте","не стой на месте"},{"не делайте","не делай"},{"не добывайте","не добывай"},
+            {"не крафтите","не крафти"},{"не стройте","не строй"},{"не выполняйте","не выполняй"},
+            {"не проходите","не проходи"}
+        };
+        for(String[] f:forms)s=s.replaceAll("(?iu)(?<![\\p{L}\\p{N}_])"+java.util.regex.Pattern.quote(f[0])+"(?![\\p{L}\\p{N}_])",f[1]);
+        return s;
+    }
+    private static String[] kupolCommand(String raw){
+        String s=raw.trim();
+        var prefix=java.util.regex.Pattern.compile("(?iu)^(?:команда|/??manhuntai)\\s+").matcher(s);
+        boolean explicit=prefix.find();
+        if(explicit)s=s.substring(prefix.end()).trim();
+        if(s.isEmpty())return explicit?new String[0]:null;
+        String[] parts=s.split("\\s+");
+        parts[0]=parts[0].toLowerCase(java.util.Locale.ROOT);
+        if(KUPOL_COMMANDS.contains(parts[0]))return parts;
+        // An explicitly requested but unknown command is rejected, not treated as dialogue.
+        return explicit?new String[0]:null;
+    }
+    private String kupolExecute(MinecraftServer server,ICommandSender source,SurvivorPlayer bot,String[] command)throws CommandException{
+        String[] args=new String[command.length+1];
+        args[0]=command[0];args[1]=bot.getName();
+        System.arraycopy(command,1,args,2,command.length-1);
+        execute(server,source,args);
+        return "Приказ принят к исполнению.";
+    }
+    private void kupolReply(MinecraftServer server,SurvivorPlayer bot,String answer){
+        SurvivorTelemetry.event("chat",bot,answer);
+        TextComponentString line=new TextComponentString("<"+bot.getName()+"> "+answer);
+        for(EntityPlayerMP p:server.getPlayerList().getPlayers())p.sendMessage(line.createCopy());
+    }
+    private boolean handleKupol(MinecraftServer server,UUID sender,String msg,boolean trustedReport,int level,String commander,EntityPlayerMP player){
+        String payload=kupolPayload(msg);
+        if(payload==null)return false;
+        String singular=kupolSingular(payload);
+        String[] command=kupolCommand(payload);
+        var move=java.util.regex.Pattern.compile("(?iu)^(?:всем\\s+)?(?:идите|идти|двигайтесь|выдвигайтесь|соберитесь|перейдите)\\s+(?:(?:на|к)\\s+)?(?:координат(?:ы|ам)\\s+)?(-?\\d+)\\s*[,; ]+\\s*(-?\\d+)\\s*[,; ]+\\s*(-?\\d+)[.!]?$").matcher(payload);
+        if(command==null&&move.matches())command=new String[]{"goto",move.group(1),move.group(2),move.group(3)};
+        var staff=SurvivorStaffChat.parse(singular);
+        var order=SurvivorAdminPolicy.parse(singular);
+        var report=SurvivorChatPolicy.kupolReport("отряд купол "+payload);
+        boolean lure=SurvivorFastChat.hiveLure(payload);
+        boolean action=command!=null||lure||staff==SurvivorStaffChat.Request.HELP||staff==SurvivorStaffChat.Request.RESUME
+            ||(order.kind()!=SurvivorAdminPolicy.Kind.NONE&&order.kind()!=SurvivorAdminPolicy.Kind.REPORT);
+        // Reports alone retain their anti-spam cooldown. Real orders are never swallowed by it.
+        if(!action&&report!=SurvivorChatPolicy.SquadReport.NONE){
+            if(ticks<kupolCooldown.getOrDefault(sender,0))return true;
+            if(kupolCooldown.size()>=128&&!kupolCooldown.containsKey(sender))kupolCooldown.remove(kupolCooldown.keySet().iterator().next());
+            kupolCooldown.put(sender,ticks+100);
+        }
         telegramPending.values().removeIf(t->t.sender().equals(sender));
+        modelPending.remove(sender);chatQueue.removeIf(t->t.sender().equals(sender));
+        lastTelegramAddress.remove(sender);lastTelegramAddressTick.remove(sender);
+        telegramMemory.remove(sender);chatMemory.remove(sender);
         for(SurvivorPlayer bot:new ArrayList<>(bots.values())){
             if(!bot.isEntityAlive())continue;
-            String answer=bot.kupolReport(report,trusted,commander);
-            SurvivorTelemetry.event("chat",bot,answer);
-            TextComponentString line=new TextComponentString("<"+bot.getName()+"> "+answer);
-            for(EntityPlayerMP p:server.getPlayerList().getPlayers())p.sendMessage(line.createCopy());
+            if(!action&&report!=SurvivorChatPolicy.SquadReport.NONE){
+                kupolReply(server,bot,bot.kupolReport(report,trustedReport,commander));continue;
+            }
+            String answer;
+            boolean authorized=SurvivorAdminPolicy.authorized(level);
+            try{
+                if(!authorized)answer="Приказы принимаю только от командования.";
+                else if(lure)answer="Переход к паразитам исключён.";
+                else if(!action&&staff==SurvivorStaffChat.Request.LOCATION){
+                    if(player!=null){
+                        BlockPos pos=bot.getPosition();
+                        player.sendMessage(new TextComponentString("<"+bot.getName()+"> Только тебе: "+pos.getX()+", "+pos.getY()+", "+pos.getZ()+", измерение "+bot.world.provider.getDimension()+"."));
+                    }
+                    answer="Координаты по общему каналу не передаю.";
+                }else if(!action){
+                    String facts=bot.factualQuestion(payload);
+                    answer=facts!=null?facts:"Не могу назначить такую задачу: уточните действие, цель или координаты.";
+                }else if(command!=null&&command.length==0){
+                    answer="Такой групповой команды нет. Нужна поддерживаемая команда ManhuntAI.";
+                }else{
+                    var old=SurvivorMemory.missions(bot).mission(bot.getUniqueID());
+                    if(!SurvivorAdminPolicy.canReplace(level,old.result().startsWith("выполнено")?0:old.priority())){
+                        answer="Выполняю приказ командования с более высоким приоритетом.";
+                    }else if(command!=null){
+                        answer=kupolExecute(server,player==null?server:player,bot,command);
+                    }else if(staff==SurvivorStaffChat.Request.RESUME){
+                        bot.autonomous(true);bot.industry(true);bot.cancelPlanning();
+                        answer="Работу возобновил, пересчитываю маршрут.";
+                    }else if(staff==SurvivorStaffChat.Request.HELP){
+                        EntityPlayerMP target=player==null?server.getPlayerList().getPlayerByUsername(commander):player;
+                        if(target==null)answer="Не вижу вас в игре. Укажите игровой ник командой follow.";
+                        else if(side(target)==SurvivorChatPolicy.Side.PARASITE)answer="Не могу сопровождать противника.";
+                        else if(bot.world!=target.world)answer="Мы в разных измерениях.";
+                        else if(!bot.canHelpSafely(true)||bot.helpPriority()>=75)answer="Сам под угрозой, подойти сейчас не могу.";
+                        else if(bot.orders().follow(target)){
+                            bot.autonomous(true);bot.cancelPlanning();answer="Принял. Выдвигаюсь к вам.";
+                        }else answer="Не могу начать сопровождение.";
+                    }else{
+                        answer=adminOrder(bot,level,commander,singular);
+                        if(answer==null)answer="Не могу назначить такую задачу.";
+                        else if(order.kind()==SurvivorAdminPolicy.Kind.CLEAR){bot.orders().clear();bot.cancelPlanning();}
+                    }
+                }
+            }catch(CommandException|RuntimeException ex){
+                String reason=ex.getMessage();
+                answer="Не удалось выполнить приказ"+(reason==null||reason.length()>160? ".":": "+reason+".");
+                AutomataMod.LOGGER.warn("KUPOL order rejected for {}: {}",bot.getName(),ex.toString());
+            }
+            String header=SurvivorChatPolicy.radioHeader(bot.getName(),commander,authorized,bot.getRNG().nextInt(4));
+            kupolReply(server,bot,header+" "+answer);
         }
         return true;
     }
@@ -208,7 +324,7 @@ public final class SurvivorService extends CommandBase {
         TextComponentString line=new TextComponentString("[TG] <"+display+"> "+msg);
         for(EntityPlayerMP p:server.getPlayerList().getPlayers())p.sendMessage(line.createCopy());
         AutomataMod.LOGGER.info("MANHUNT_TG_INGRESS accepted nick={} chars={}",display,msg.length());
-        if(reportKupol(server,uid,msg,SurvivorAdminPolicy.authorized(role),display))return;
+        if(handleKupol(server,uid,msg,SurvivorAdminPolicy.authorized(role),role,display,null))return;
         var topic=SurvivorChatPolicy.topic(msg);
         ChatMemory memory=telegramMemory.get(uid);
         if(memory!=null&&ticks-memory.tick()>TELEGRAM_DIALOGUE_TICKS)memory=null;
@@ -1263,7 +1379,7 @@ public final class SurvivorService extends CommandBase {
         EntityPlayerMP sender=event.getPlayer();
         if(sender instanceof SurvivorPlayer||sender instanceof net.minecraftforge.common.util.FakePlayer||bots.isEmpty())return;
         String msg=SurvivorDialogue.sanitize(event.getMessage());if(msg.isEmpty())return;
-        if(reportKupol(sender.getServer(),sender.getUniqueID(),msg,side(sender)==SurvivorChatPolicy.Side.HUMAN,sender.getName()))return;
+        if(handleKupol(sender.getServer(),sender.getUniqueID(),msg,side(sender)==SurvivorChatPolicy.Side.HUMAN||sender.canUseCommand(2,"manhuntai"),sender.canUseCommand(2,"manhuntai")?2:0,sender.getName(),sender))return;
         if(handleStaffChat(sender,msg))return;
         if(chatQueue.size()>=12||modelPending.containsKey(sender.getUniqueID()))return;
         for(ChatTurn pending:chatQueue)if(pending.sender().equals(sender.getUniqueID()))return;
