@@ -1854,7 +1854,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         if(recoveringNavigation){var it=out.long2FloatEntrySet().iterator();while(it.hasNext()){var e=it.next();e.setValue(Math.min(12,e.getFloatValue()*.10f));}}
         for(var e:partialVisits.entrySet()){
             BlockPos p=e.getKey();long key=PackedPos.pack(p.getX(),p.getY(),p.getZ());
-            out.put(key,Math.min(240,out.get(key)+e.getValue()*6f));
+            out.put(key,Math.min(240,out.get(key)+e.getValue()*12f));
         }
         return out;
     }
@@ -1869,7 +1869,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         if(path.isComplete()||path.isEmpty()||recordedPartial==path)return;
         recordedPartial=path;
         BlockPos at=getPosition().toImmutable();
-        partialVisits.merge(at,1,(a,b)->Math.min(5,a+b));
+        partialVisits.merge(at,1,(a,b)->Math.min(8,a+b));
         while(partialVisits.size()>24)partialVisits.remove(partialVisits.keySet().iterator().next());
         SurvivorTrace.event(this,"partial_frontier","pos="+at+" visits="+partialVisits.get(at)+" goal="+plannedGoal);
         if(plannedGoal!=null&&routeProgress.partial(plannedGoal.toLong(),Math.sqrt(at.distanceSq(plannedGoal)),age)){
@@ -1971,7 +1971,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
                 if(CellClassifier.isSolidSupport(world,p.down())){if(distance<.35&&Math.abs(dy)<.55){step++;continue;} if(onGround&&dy>.1&&dy<1.6&&distance<.7){jump();return;} if(distance>.35&&distance<1.6&&Math.abs(dy)<.55){lookAt(p.getX()+.5,posY+getEyeHeight(),p.getZ()+.5);moveForward=.4f;return;} if(!onGround&&Math.abs(dy)<1.6&&distance<.7)return;rejectRouteStep(packed,"pillar landing failed");return;}
                 if(!routePillar(p)){rejectRouteStep(packed,"pillar placement failed");}return;
             }
-            if(distance<(action==PathNodeAction.WALK?.16:.30)&&Math.abs(dy)<.30&&(action!=PathNodeAction.BRIDGE||CellClassifier.isSolidSupport(world,p.down()))&&(action!=PathNodeAction.JUMP&&action!=PathNodeAction.FALL&&action!=PathNodeAction.SPRINT_JUMP||onGround)){step++;continue;}
+            if(distance<(action==PathNodeAction.WALK?.22:.30)&&Math.abs(dy)<.30&&(action!=PathNodeAction.BRIDGE||CellClassifier.isSolidSupport(world,p.down()))&&(action!=PathNodeAction.JUMP&&action!=PathNodeAction.FALL&&action!=PathNodeAction.SPRINT_JUMP||onGround)){step++;continue;}
             if(action==PathNodeAction.DIG_DESCEND){
                 if(distance>2.3||Math.abs(dy)>1.6||dangerousHere()||!world.isBlockLoaded(p.down())||!CellClassifier.isSolidSupport(world,p.down())||SurvivorTerrain.hazardous(world,p.down())){rejectRouteStep(packed,"terrain changed or step blocked");return;}
                 for(BlockPos q:new BlockPos[]{p.up(),p.up(2),p}){

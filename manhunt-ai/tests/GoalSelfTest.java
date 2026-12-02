@@ -23,6 +23,22 @@ public final class GoalSelfTest {
         check(r.complete()&&r.steps().size()==3);
         Route escape=find(graph,p,new RunAway(4,64,List.of(p)),100,1000000000L,()->false,0);
         check(escape.complete()&&escape.steps().size()==4);
-        System.out.println("Server goal forms and composite/retreat A* passed");
+        // A cheap arrival using a scaffold cannot dominate a more expensive arrival
+        // preserving the only scaffold needed later. Conversely, walking cycles must
+        // not cause duplicate expansion of dominated resource states.
+        Cell a=new Cell(1,64,0),b=new Cell(0,64,1),c=new Cell(2,64,0),d=new Cell(3,64,0);
+        Graph resources=q->q.equals(p)?List.of(new Edge(a,(byte)4,1),new Edge(b,(byte)0,2)):
+            q.equals(b)?List.of(new Edge(a,(byte)0,2)):
+            q.equals(a)?List.of(new Edge(c,(byte)4,1)):
+            q.equals(c)?List.of(new Edge(d,(byte)0,1)):List.of();
+        Route withBudget=find(resources,p,d,100,1000000000L,()->false,1);
+        check(withBudget.complete()&&withBudget.steps().size()==4&&withBudget.steps().get(0).to().equals(b));
+        // A stairwell may initially lead away from its goal.
+        Cell landing=new Cell(-1,64,0),upper=new Cell(-1,65,0),exit=new Cell(0,65,0);
+        Graph stairs=q->q.equals(p)?List.of(new Edge(landing,(byte)0,1)):
+            q.equals(landing)?List.of(new Edge(upper,(byte)0,1)):
+            q.equals(upper)?List.of(new Edge(exit,(byte)0,1)):List.of();
+        check(find(stairs,p,exit,100,1000000000L,()->false,0).complete());
+        System.out.println("Server goal forms, resource-dominance, stairwell detour and composite/retreat A* passed");
     }
 }

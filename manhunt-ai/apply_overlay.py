@@ -200,10 +200,19 @@ patch('navigation/PathfindingExecutor.java', [
 # Capture exact multi-box geometry alongside the bounded upstream section cache.
 patch('navigation/WorldCacheManager.java', [
     ('MAX_SECTIONS_CACHED_PER_CALL = 4','MAX_SECTIONS_CACHED_PER_CALL = 8'),
-    ('MAX_SECTIONS_PER_SERVER_TICK = 6','MAX_SECTIONS_PER_SERVER_TICK = 8'),
-    ('(Math.min(start.getY(), goal.getY()) - 16) >> 4','(Math.min(start.getY(), goal.getY()) - 32) >> 4'),
-    ('(Math.max(start.getY(), goal.getY()) + 16) >> 4','(Math.max(start.getY(), goal.getY()) + 32) >> 4')
+    ('MAX_SECTIONS_PER_SERVER_TICK = 6','MAX_SECTIONS_PER_SERVER_TICK = 8')
 ])
+# The pinned upstream has two identical vertical-bound expressions (capture and copy).
+# Change both together so a geometry section is not known in one snapshot and absent in the other.
+cachefile=target/'src/main/java/com/x4yi/automata/navigation/WorldCacheManager.java'
+cachetext=cachefile.read_text(encoding='utf-8')
+for before,after in [
+    ('(Math.min(start.getY(), goal.getY()) - 16) >> 4','(Math.min(start.getY(), goal.getY()) - 32) >> 4'),
+    ('(Math.max(start.getY(), goal.getY()) + 16) >> 4','(Math.max(start.getY(), goal.getY()) + 32) >> 4')]:
+    if cachetext.count(before)!=2:
+        raise SystemExit('Unexpected upstream corridor vertical bounds: '+before)
+    cachetext=cachetext.replace(before,after)
+cachefile.write_text(cachetext,encoding='utf-8')
 patch('navigation/WorldCacheManager.java', [
     ('if (cache.needsRefresh(key, nowTick, refreshInterval)) {','if (cache.needsRefresh(key, nowTick, refreshInterval) || !com.x4yi.automata.manhunt.SurvivorPhysicsSnapshot.cached(world,key)) {'),
     ('ExtendedBlockStorage storage = storageArray[sectionY];','ExtendedBlockStorage storage = storageArray[sectionY];\n        com.x4yi.automata.manhunt.SurvivorPhysicsSnapshot.capture(world,chunk,sectionY,storage);'),
