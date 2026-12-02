@@ -237,8 +237,8 @@ public final class SurvivorService extends CommandBase {
     private void emitTelegram(TelegramTurn turn,String answer){
         SurvivorPlayer bot=bots.get(turn.botKey());
         if(bot==null||!bot.isEntityAlive()||bot.getEntityId()!=turn.entityId()||ticks>turn.expiry())return;
-        answer=SurvivorDialogue.sanitize(answer);
-        if(SurvivorFastChat.badModelReply(answer))answer=SurvivorDialogue.sanitize(turn.fallback());
+        answer=SurvivorFastChat.casual(SurvivorDialogue.sanitize(answer));
+        if(SurvivorFastChat.badModelReply(answer))answer=SurvivorFastChat.casual(SurvivorDialogue.sanitize(turn.fallback()));
         if(answer.isEmpty())return;
         SurvivorTelemetry.event("chat",bot,answer);
         TextComponentString line=new TextComponentString("<"+bot.getName()+"> "+answer);
@@ -351,7 +351,7 @@ public final class SurvivorService extends CommandBase {
         if(options.length==0||!localAudience(bot,range)||!speech.localReady(key(bot.getName()),ticks))return false;
         int start=bot.getRNG().nextInt(options.length);
         for(int i=0;i<options.length;i++){
-            String line=SurvivorDialogue.sanitize(options[(start+i)%options.length]);
+            String line=SurvivorFastChat.casual(SurvivorDialogue.sanitize(options[(start+i)%options.length]));
             if(!speech.accept(line))continue;
             speech.localSent(key(bot.getName()),ticks);
             SurvivorTelemetry.event("chat",bot,line);
@@ -1263,6 +1263,7 @@ public final class SurvivorService extends CommandBase {
             reply=replies[selected.getRNG().nextInt(replies.length)];
         }
         var previous=memory==null||!continued?"":memory.topic().name();
+        if(reply==null&&direct&&topic!=SurvivorChatPolicy.Topic.LOCATION&&topic!=SurvivorChatPolicy.Topic.IDENTITY&&(topic==SurvivorChatPolicy.Topic.CHAT||topic==SurvivorChatPolicy.Topic.QUESTION))reply=SurvivorFastChat.socialFallback(msg,selected.spokenStatus(),selected.navigationBlocked(),selected.getRNG());
         if(reply==null){
             for(int i=0;i<6;i++){
                 reply=SurvivorChatPolicy.answer(topic,faction,selected.personality(),selected.chatState(),previous,selected.getRNG());
@@ -1282,7 +1283,7 @@ public final class SurvivorService extends CommandBase {
         if(social&&!stressed&&modelPending.size()<2){
             String context="Ты "+selected.getName()+". Собеседник "+sender.getName()+". "+selected.dialogueContext()+" Фаза SRP "+SurvivorSrpPhase.state((WorldServer)selected.world).phase()+". Не цитируй прошлые реплики." ;
             if(selected.world instanceof WorldServer world)context+="; "+SurvivorMemory.get(world).recallConversation(selected.getUniqueID(),sender.getUniqueID(),faction);
-            String history=memory==null||!continued?"":"Ранее спросили: "+memory.message().substring(0,Math.min(160,memory.message().length()))+"\n";
+            String history=memory==null||!continued?"":"Ранее спросили: "+memory.message().substring(0,Math.min(160,memory.message().length()))+" / ты ответил: "+memory.reply()+"\n";
             if(dialogue.offer(botKey,selected.getEntityId(),sender.getUniqueID(),turn.requestId(),context,history+"Новое сообщение: "+msg,reply)){
                 modelPending.put(sender.getUniqueID(),turn);return;
             }

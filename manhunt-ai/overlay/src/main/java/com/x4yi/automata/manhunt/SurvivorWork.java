@@ -126,7 +126,13 @@ final class SurvivorWork {
     private boolean rejected(BlockPos p){return failedTargets.getOrDefault(p,0)>age;}
     private SurvivorProgression.Task task=SurvivorProgression.Task.IDLE;
     SurvivorWork(SurvivorPlayer bot,BlockPos home) {this.bot=bot;this.home=home;role=SurvivorProgression.role(bot.getUniqueID().hashCode());technology=new SurvivorTechnology(bot);catalogueCraft=new SurvivorTechnology(bot);gather=new SurvivorGatherTask(bot);tree=new SurvivorTreeCare(bot);}
-    String spokenStatus(){return SurvivorFastChat.work(task,enabled,target!=null,expedition!=null,salvage!=null,searchStatus);}
+    String spokenStatus(){
+        if(recoveryGoal!=null)return "ищу нормальный проход";
+        if(target!=null&&bot.getDistanceSqToCenter(target)>16)return "нашел ресурс, пытаюсь добраться";
+        if(target!=null&&!visible(target))return "ресурс нашел, но пока не могу достать";
+        if(task==SurvivorProgression.Task.IDLE&&!idleObjective.isEmpty())return "ищу "+idleObjective.getDisplayName().toLowerCase(java.util.Locale.ROOT);
+        return SurvivorFastChat.work(task,enabled,target!=null,expedition!=null,salvage!=null,searchStatus);
+    }
     SurvivorSelfDiagnosis.Sample diagnosticSample(long tick,SurvivorSelfDiagnosis.Counters c,int routes,int resets,int timeouts,String chain,boolean stressed){
         var s=stock();
         return new SurvivorSelfDiagnosis.Sample(tick,c,routes,resets,timeouts,woodSeen,woodDenied,woodUnreachable,s.logs(),s.planks(),s.stonePickaxe()&&s.bench()&&s.sword(),task.name(),chain,searchStatus,SurvivorNeuralPlanner.connectionStatus(),enabled,stressed);
@@ -445,7 +451,7 @@ final class SurvivorWork {
             case AXE -> {if(ensureBench())craft(Items.STONE_AXE,true);}
             case SWORD -> {if(ensureBench()&&!craft(Items.STONE_SWORD,true))craft(Items.WOODEN_SWORD,true);}
             case SHELTER -> {bot.fortify();shelterQueued=true;}
-            default -> {destination=null;}
+            default -> {if(!productiveIdle())destination=null;}
         }
     }
     void bootstrapNeural(){
@@ -618,6 +624,7 @@ final class SurvivorWork {
             if(task!=SurvivorProgression.Task.WOOD||requestedOre!=null){clear();requestedOre=null;task=SurvivorProgression.Task.WOOD;}
             return findResource();
         }
+        if(item==Items.STICK){if(craft(Items.STICK,false))return true;if(stock().planks()<2){if(stock().logs()>0)return craft(Item.getItemFromBlock(Blocks.PLANKS),false);return acquire(new ItemStack(Item.getItemFromBlock(Blocks.LOG),2,32767),depth+1,chain);}return false;}
         if(item==Items.COAL&&need.getMetadata()!=1){if(!stock().pickaxe())return false;return mineOre(Blocks.COAL_ORE);}
         if(item==Item.getItemFromBlock(Blocks.WOOL)){
             if(SurvivorCrafting.craftOutput(bot,item,need.getMetadata()==32767?-1:need.getMetadata(),false))return true;
@@ -705,6 +712,31 @@ final class SurvivorWork {
         acquisition+=" (requires other source)";
         return false;
     }
+    private ItemStack idleObjective=ItemStack.EMPTY;
+    private int idleDeadline,idleCursor;
+    private boolean productiveIdle(){
+        if(!enabled)return false;
+        if(!idleObjective.isEmpty()&&age<idleDeadline&&exactCount(idleObjective)<idleObjective.getCount()){
+            if(acquire(idleObjective))return true;
+            idleObjective=ItemStack.EMPTY;
+        }
+        if(!idleObjective.isEmpty()&&exactCount(idleObjective)>=idleObjective.getCount())SurvivorTrace.event(bot,"idle_objective_complete","item="+idleObjective.getItem().getRegistryName());
+        idleObjective=ItemStack.EMPTY;
+        var logs=new ItemStack(Item.getItemFromBlock(Blocks.LOG),12,32767);
+        var coal=new ItemStack(Items.COAL,12);var iron=new ItemStack(Items.IRON_INGOT,12);var arrows=new ItemStack(Items.ARROW,32);
+        var stone=new ItemStack(Item.getItemFromBlock(Blocks.COBBLESTONE),48);var redstone=new ItemStack(Items.REDSTONE,16);
+        ItemStack[] pool=switch(role){case ENGINEER -> new ItemStack[]{iron,coal,redstone,logs};case SUPPLIER -> new ItemStack[]{logs,coal,iron,stone};case GUARD -> new ItemStack[]{arrows,iron,logs,stone};case BUILDER -> new ItemStack[]{stone,logs,coal,iron};case MEDIC -> new ItemStack[]{logs,coal,iron,stone};case SCOUT -> new ItemStack[]{arrows,coal,logs,iron};};
+        for(int i=0;i<pool.length;i++){
+            ItemStack goal=pool[Math.floorMod(idleCursor++,pool.length)];
+            if(exactCount(goal)>=goal.getCount()||!industry&&(goal.getItem()==Items.IRON_INGOT||goal.getItem()==Items.REDSTONE))continue;
+            idleObjective=goal;idleDeadline=age+1200;
+            if(acquire(goal)){SurvivorTrace.event(bot,"idle_objective","item="+goal.getItem().getRegistryName()+" need="+goal.getCount());return true;}
+        }
+        idleObjective=ItemStack.EMPTY;
+        // If stocks are sufficient, deliberately search nearby natural loot and supplies, not random patrol.
+        if(task!=SurvivorProgression.Task.WOOD||requestedOre!=null){clear();requestedOre=null;task=SurvivorProgression.Task.WOOD;}
+        return findResource();
+    }
     private boolean industrialStep(){return industrialStep(false);}
     private boolean industrialStep(boolean forceIron){
         if(!stock().stonePickaxe())return false;
@@ -714,16 +746,16 @@ final class SurvivorWork {
         if(!ironTool&&count(Items.IRON_INGOT)>=3){
             if(count(Items.STICK)<2){if(!craft(Items.STICK,false))return false;return true;}
             if(!stock().bench()&&stock().planks()<4)return false;
-            if(ensureBench())craft(Items.IRON_PICKAXE,true);
-            return true;
+            if(ensureBench())return craft(Items.IRON_PICKAXE,true);
+            return destination!=null||bot.hasBuildRequest();
         }
         if(bot.furnaceBusy())return true;
         if(!bot.hasFurnaceStation()){
             if(has(furnace))return bot.furnaceStation();
             if(count(Item.getItemFromBlock(Blocks.COBBLESTONE))>=8){
                 if(!stock().bench()&&stock().planks()<4)return false;
-                if(ensureBench())craft(furnace,true);
-                return true;
+                if(ensureBench())return craft(furnace,true);
+                return destination!=null||bot.hasBuildRequest();
             }
             return mineOre(Blocks.STONE);
         }
