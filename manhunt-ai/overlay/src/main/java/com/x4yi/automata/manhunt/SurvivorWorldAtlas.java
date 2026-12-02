@@ -80,8 +80,9 @@ final class SurvivorWorldAtlas {
     private static int cell(int lx,int y,int lz){return (y<<8)|(lz<<4)|lx;}
     private static final class Terrain{
         final BitSet stand,climb;
+        final SurvivorAtlasTopology topology;
         final long stamp;
-        Terrain(BitSet stand,BitSet climb,long stamp){this.stand=stand;this.climb=climb;this.stamp=stamp;}
+        Terrain(BitSet stand,BitSet climb,long stamp){this.stand=stand;this.climb=climb;this.stamp=stamp;this.topology=new SurvivorAtlasTopology(stand,climb);}
         boolean usable(int lx,int y,int lz){return y>0&&y<254&&(stand.get(cell(lx,y,lz))||climb.get(cell(lx,y,lz)));}
     }
     /** Read actual saved block IDs, including Forge's extended ID nibble array. */
@@ -125,11 +126,11 @@ final class SurvivorWorldAtlas {
         }
         return new Terrain(stand,climb,stamp);
     }
-    private record Gate(int x,int y,int z,int entryY){}
+    private record Gate(int x,int y,int z,int entryY,int component){}
     private record Crossing(long from,long to,Gate gate){}
     private record Route(List<Crossing> crossings,boolean complete){}
-    private record Node(long chunk,int height,double cost,double score,Node parent,Crossing crossing){}
-    private record State(long chunk,int floor){}
+    private record Node(long chunk,int height,int component,double cost,double score,Node parent,Crossing crossing){}
+    private record State(long chunk,int component){}
     private static final class Atlas{
         final Path directory;
         final byte[] kinds;
@@ -160,42 +161,48 @@ final class SurvivorWorldAtlas {
                 return t;
             }catch(IOException|RuntimeException ex){return null;}
         }
-        Gate gate(Terrain a,Terrain b,int cx,int cz,int dx,int dz,int prefer){
-            Gate best=null;int score=Integer.MAX_VALUE;
+        Collection<Gate> gates(Terrain a,Terrain b,int cx,int cz,int dx,int dz,int prefer,int component){
+            Map<Integer,Gate> best=new HashMap<>();Map<Integer,Integer> scores=new HashMap<>();
             for(int y=1;y<254;y++)for(int i=0;i<16;i++){
                 int ax=dx==1?15:dx==-1?0:i,az=dz==1?15:dz==-1?0:i;
                 int bx=dx==1?0:dx==-1?15:i,bz=dz==1?0:dz==-1?15:i;
-                if(!a.usable(ax,y,az))continue;
+                if(a.topology.component(ax,y,az)!=component)continue;
                 for(int dy:new int[]{0,1,-1}){
-                    int yy=y+dy;if(!b.usable(bx,yy,bz))continue;
+                    int yy=y+dy,comp=b.topology.component(bx,yy,bz);if(comp==0)continue;
                     int s=Math.abs(y-prefer)*3+Math.abs(dy)*4+Math.abs(i-7);
-                    if(s<score){score=s;best=new Gate((cx+dx)*16+bx,yy,(cz+dz)*16+bz,y);}
+                    if(s<scores.getOrDefault(comp,Integer.MAX_VALUE)){scores.put(comp,s);best.put(comp,new Gate((cx+dx)*16+bx,yy,(cz+dz)*16+bz,y,comp));}
                 }
             }
-            return best;
+            return best.values();
         }
         Route route(BlockPos start,BlockPos goal,Set<String> blocked){
             Index view=index;long from=chunk(start),to=chunk(goal);
             if(!view.contains(x(from),z(from))||!view.contains(x(to),z(to)))return new Route(List.of(),false);
             PriorityQueue<Node> open=new PriorityQueue<>(Comparator.comparingDouble(Node::score));
             Map<State,Double> best=new HashMap<>();
-            Node root=new Node(from,start.getY(),0,heuristic(from,to),null,null);open.add(root);
-            best.put(new State(from,start.getY()/4),0d);
+            Terrain startTerrain=get(view,x(from),z(from)),goalTerrain=get(view,x(to),z(to));
+            if(startTerrain==null||goalTerrain==null)return new Route(List.of(),false);
+            int startComponent=startTerrain.topology.nearest(start.getX()&15,start.getY(),start.getZ()&15);
+            int goalComponent=goalTerrain.topology.nearest(goal.getX()&15,goal.getY(),goal.getZ()&15);
+            if(startComponent==0||goalComponent==0)return new Route(List.of(),false);
+            Node root=new Node(from,start.getY(),startComponent,0,heuristic(from,to),null,null);open.add(root);
+            best.put(new State(from,startComponent),0d);
             Node closest=root;int expanded=0;long until=System.nanoTime()+3_000_000_000L;
             while(!open.isEmpty()&&expanded<MAX_EXPANDED&&System.nanoTime()<until&&!Thread.currentThread().isInterrupted()){
-                Node n=open.poll();if(n.cost!=best.getOrDefault(new State(n.chunk,n.height/4),Double.POSITIVE_INFINITY))continue;
-                if(n.chunk==to)return path(n,true);
+                Node n=open.poll();if(n.cost!=best.getOrDefault(new State(n.chunk,n.component),Double.POSITIVE_INFINITY))continue;
+                if(n.chunk==to&&n.component==goalComponent)return path(n,true);
                 expanded++;if(heuristic(n.chunk,to)<heuristic(closest.chunk,to))closest=n;
                 int cx=x(n.chunk),cz=z(n.chunk);Terrain a=get(view,cx,cz);if(a==null)continue;
                 for(int[] d:DIR){
                     int nx=cx+d[0],nz=cz+d[1];long q=key(nx,nz);
                     if(!view.contains(nx,nz)||blocked.contains(edge(n.chunk,q)))continue;
                     Terrain b=get(view,nx,nz);if(b==null)continue;
-                    Gate g=gate(a,b,cx,cz,d[0],d[1],n.height);if(g==null)continue;
-                    double cost=n.cost+1+Math.abs(g.entryY-n.height)*.06+Math.abs(g.y-g.entryY)*.08;
-                    State state=new State(q,g.y/4);if(cost>=best.getOrDefault(state,Double.POSITIVE_INFINITY))continue;
-                    best.put(state,cost);Crossing crossing=new Crossing(n.chunk,q,g);
-                    open.add(new Node(q,g.y,cost,cost+heuristic(q,to),n,crossing));
+                    for(Gate g:gates(a,b,cx,cz,d[0],d[1],n.height,n.component)){
+                        double cost=n.cost+1+Math.abs(g.entryY-n.height)*.06+Math.abs(g.y-g.entryY)*.08;
+                        State state=new State(q,g.component);if(cost>=best.getOrDefault(state,Double.POSITIVE_INFINITY))continue;
+                        best.put(state,cost);Crossing crossing=new Crossing(n.chunk,q,g);
+                        open.add(new Node(q,g.y,g.component,cost,cost+heuristic(q,to),n,crossing));
+                    }
                 }
             }
             return closest==root?new Route(List.of(),false):path(closest,false);
