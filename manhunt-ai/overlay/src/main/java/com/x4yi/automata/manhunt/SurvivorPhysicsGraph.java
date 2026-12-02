@@ -49,7 +49,12 @@ final class SurvivorPhysicsGraph implements Graph {
         out.add(new Edge(to,action,cost+penalty,pose.y()));
     }
     private Space withBlock(Space s,int x,int y,int z,Box[] boxes){
-        return (xx,yy,zz)->xx==x&&yy==y&&zz==z?boxes:s.boxes(xx,yy,zz);
+        return new SurvivorTickPhysics.Ground(){
+            public Box[] boxes(int xx,int yy,int zz){return xx==x&&yy==y&&zz==z?boxes:s.boxes(xx,yy,zz);}
+            public double slipperiness(int xx,int yy,int zz){return xx==x&&yy==y&&zz==z?.6:s instanceof SurvivorTickPhysics.Ground g?g.slipperiness(xx,yy,zz):.6;}
+            public byte material(int xx,int yy,int zz){return xx==x&&yy==y&&zz==z?SurvivorTickPhysics.NORMAL:s instanceof SurvivorTickPhysics.Ground g?g.material(xx,yy,zz):SurvivorTickPhysics.NORMAL;}
+            public SurvivorTickPhysics.Profile profile(){return s instanceof SurvivorTickPhysics.Ground g?g.profile():SurvivorTickPhysics.Profile.VANILLA;}
+        };
     }
     @Override public List<Edge> edges(Cell p){
         List<Edge> out=new ArrayList<>(16);
@@ -73,7 +78,7 @@ final class SurvivorPhysicsGraph implements Graph {
                 Cell q=new Cell(nx,y+dy,nz);
                 if(!safe(q))continue;
                 if(water(q)||water(p)){
-                    if(!diagonal&&Math.abs(dy)<=1){Pose swim=water(q)?center(q):normal(q);if(swim!=null&&swept(src,from,swim))add(out,q,swim,PathNodeAction.SWIM,4);}
+                    if(!diagonal&&Math.abs(dy)<=1){Pose swim=water(q)?center(q):normal(q);if(swim!=null&&swept(src,from,swim)&&SurvivorTickPhysics.swims(src,from,swim))add(out,q,swim,PathNodeAction.SWIM,4);}
                     continue;
                 }
                 Pose to=normal(q);
@@ -142,7 +147,7 @@ final class SurvivorPhysicsGraph implements Graph {
             if(!safe(q))continue;
             Pose to=center(q);Space door=opened(from,p,q);
             if((ladder(p)||ladder(q))&&(ladder(q)||dy>0&&ladder(p))&&swept(door,from,to))add(out,q,to,PathNodeAction.CLIMB,1.8);
-            else if(water(p)&&water(q)&&swept(src,from,to))add(out,q,to,PathNodeAction.SWIM,3);
+            else if(water(p)&&water(q)&&swept(src,from,to)&&SurvivorTickPhysics.swims(src,from,to))add(out,q,to,PathNodeAction.SWIM,3);
         }
         if(settings.allowScaffolding()&&settings.availableScaffoldBlocks()>0&&!water(p)&&!shaft(p)&&world.getCellType(x,y,z)==BlockCellType.AIR&&world.isSolidSupport(x,y-1,z)){
             Cell q=new Cell(x,y+1,z);Pose to=center(q);

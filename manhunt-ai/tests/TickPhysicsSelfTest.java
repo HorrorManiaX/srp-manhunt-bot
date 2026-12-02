@@ -25,5 +25,24 @@ public final class TickPhysicsSelfTest {
         Space edge=(x,y,z)->y==0&&x<=0?FULL:EMPTY;
         State sneak=tick(edge,new State(new Pose(1.15,1,.5),.4,-.0784,0,true,false),new Input(1,0,false,false,true));
         check(sneak.feet().x()<1.31,"sneak edge protection");
+        Ground water=new Ground(){
+            public Box[] boxes(int x,int y,int z){return y==0?FULL:EMPTY;}
+            public byte material(int x,int y,int z){return y>=1?WATER:NORMAL;}
+        };
+        State swim=tick(water,new State(start,0,0,0,false,false),new Input(1,0,true,false,false));
+        check(swim.feet().y()>1.03&&swim.vy()>0&&swim.vx()>0,"legacy swim drag");
+        Ground ladder=new Ground(){
+            public Box[] boxes(int x,int y,int z){return EMPTY;}
+            public byte material(int x,int y,int z){return LADDER;}
+        };
+        State climb=tick(ladder,new State(start,.5,-.5,0,false,false),new Input(0,0,false,false,true));
+        check(Math.abs(climb.feet().x()-start.x())<=.151&&Math.abs(climb.feet().y()-1)<.001,"ladder descent clamp and sneak");
+        Ground slime=new Ground(){
+            public Box[] boxes(int x,int y,int z){return y==0?FULL:EMPTY;}
+            public byte material(int x,int y,int z){return y==0?SLIME:NORMAL;}
+        };
+        State bounce=tick(slime,new State(new Pose(.5,1.1,.5),0,-.3,0,false,false),new Input(0,0,false,false,false));
+        check(bounce.vy()>0,"slime rebound");
+        check(steerPower(.3,.2)<0,"braking uses momentum");
     }
 }

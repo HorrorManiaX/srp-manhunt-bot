@@ -1806,7 +1806,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
             float desired=(float)Math.toDegrees(Math.atan2(dz,dx))-90;
             lookAt(p.getX()+.5,posY+getEyeHeight(),p.getZ()+.5);
             if(Math.abs(MathHelper.wrapDegrees(desired-rotationYaw))>25)return;
-            if(action==PathNodeAction.SPRINT_JUMP){if(!standable(p)||distance>3.7||getFoodStats().getFoodLevel()<=8){rejectRouteStep(packed,"gap landing changed");return;}setSprinting(true);moveForward=distance<.28?0:distance<.65?.4f:1f;if(onGround&&distance>.45)jump();return;}
+            if(action==PathNodeAction.SPRINT_JUMP){if(!standable(p)||distance>3.7||getFoodStats().getFoodLevel()<=8){rejectRouteStep(packed,"gap landing changed");return;}setSprinting(true);double momentum=distance<.001?0:(motionX*dx+motionZ*dz)/distance;moveForward=(float)SurvivorTickPhysics.steerPower(distance,momentum);if(onGround&&distance>.45)jump();return;}
             double probe=Math.min(.75,distance),ux=distance<.01?0:dx/distance,uz=distance<.01?0:dz/distance;
             BlockPos near=new BlockPos(posX+ux*probe,posY,posZ+uz*probe);
             if(action==PathNodeAction.WALK&&distance<1.5&&(world.getBlockState(p).getBlock()==net.minecraft.init.Blocks.LADDER||world.isBlockLoaded(getPosition())&&world.getBlockState(getPosition()).getBlock()==net.minecraft.init.Blocks.LADDER&&standable(p))){moveForward=.5f;return;}
@@ -1823,7 +1823,8 @@ public final class SurvivorPlayer extends EntityPlayerMP {
                 rejectRouteStep(packed,action==PathNodeAction.FALL?"unsafe fall landing":"unsafe jump landing");return;
             }
             if((action==PathNodeAction.JUMP||action==PathNodeAction.FALL)&&distance>2.2){rejectRouteStep(packed,"jump or fall out of reach");return;}
-            moveForward=distance<.65?.42f:.75f;
+            double momentum=motionX*ux+motionZ*uz;
+            moveForward=(float)SurvivorTickPhysics.steerPower(distance,momentum);
             if(onGround&&(action==PathNodeAction.JUMP&&dy>.58||dy>.65))jump();
             return;
         }

@@ -2,7 +2,10 @@
 
 * [PrismarineJS/prismarine-physics](https://github.com/PrismarineJS/prismarine-physics/tree/1667e81126f6bc372510b8a60d429948c7cdfe4e), MIT. Adapted legacy land movement, friction, jump impulse, Y-X-Z collision resolution and dual step-up candidates into SurvivorTickPhysics. License bundled in META-INF/manhunt-ai.
 * [ParkourCalculatorMod](https://github.com/Leg0shii/ParkourCalculatorMod), reference for a future 1.12.2 vanilla-oracle comparison; not integrated.
-* [Ghast](https://github.com/Crefax/ghast), Rust legacy movement reference; not integrated.
+* [Ghast](https://github.com/Crefax/ghast), MIT option, pinned at b1daf692f2b05bc57e7d28f9b448f78b9fe442ce. Adapted legacy water acceleration and drag, ladder limits, open hatch recognition, landing/contact effects and float constants into Java. MIT notice bundled.
 * Existing Baritone/Automatone adaptations remain attributed separately.
 
 The tick model is not a full reproduction of Forge player travel: potion effects, modded physics, fluids, climbing and block-specific callbacks still need differential tests. No new runtime dependency is introduced.
+
+* [Mineflayer Pathfinder](https://github.com/PrismarineJS/mineflayer-pathfinder/tree/0eb15c14c441df8a93501430ff42c2130cc11ec9), MIT. Bounded closed-loop movement trials and live braking, adapted without a client/protocol runtime. License bundled.
+* ParkourCalculatorMod is GPL-3.0; only its independently documented simulation architecture is considered, not copied into the existing distribution.

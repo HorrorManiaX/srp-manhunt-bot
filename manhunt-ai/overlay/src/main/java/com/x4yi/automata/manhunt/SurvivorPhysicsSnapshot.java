@@ -15,8 +15,8 @@ import static com.x4yi.automata.manhunt.SurvivorContinuousPhysics.*;
 /** Immutable collision volumes from loaded server chunks. No world access from path workers. */
 public final class SurvivorPhysicsSnapshot implements INavigationWorldView, SurvivorTickPhysics.Ground {
     private static final int CAP=768;
-    private record Geometry(Box[] closed,Box[] opened,boolean iron,int buttonFace,double slip){}
-    private static final Geometry AIR=new Geometry(EMPTY,null,false,-1,.6),SOLID=new Geometry(FULL,null,false,-1,.6);
+    private record Geometry(Box[] closed,Box[] opened,boolean iron,int buttonFace,double slip,byte medium){}
+    private static final Geometry AIR=new Geometry(EMPTY,null,false,-1,.6,SurvivorTickPhysics.NORMAL),SOLID=new Geometry(FULL,null,false,-1,.6,SurvivorTickPhysics.NORMAL),WATER_CELL=new Geometry(EMPTY,null,false,-1,.6,SurvivorTickPhysics.WATER);
     private record Section(Geometry[] cells){}
     private static final Section AIR_SECTION=new Section(null);
     private static final Map<World,LinkedHashMap<Long,Section>> CACHE=new WeakHashMap<>();
@@ -63,10 +63,15 @@ public final class SurvivorPhysicsSnapshot implements INavigationWorldView, Surv
     private static Geometry captureCell(World world,BlockPos p,IBlockState state){
         Material material=state.getMaterial();
         if(material==Material.AIR)return AIR;
-        if(material==Material.WATER)return AIR;
+        if(material==Material.WATER)return WATER_CELL;
         if(SurvivorTerrain.hazardous(world,p))return SOLID;
         double slip=state.getBlock().slipperiness;
-        if(state.isFullCube()&&state.isOpaqueCube())return Math.abs(slip-.6)<.0001?SOLID:new Geometry(FULL,null,false,-1,slip);
+        Block kind=state.getBlock();
+        byte medium=kind==net.minecraft.init.Blocks.SOUL_SAND?SurvivorTickPhysics.SOUL_SAND:
+            kind==net.minecraft.init.Blocks.SLIME_BLOCK?SurvivorTickPhysics.SLIME:
+            kind==net.minecraft.init.Blocks.BED?SurvivorTickPhysics.BED:
+            kind instanceof BlockLadder||kind instanceof BlockVine?SurvivorTickPhysics.LADDER:SurvivorTickPhysics.NORMAL;
+        if(state.isFullCube()&&state.isOpaqueCube())return Math.abs(slip-.6)<.0001&&medium==SurvivorTickPhysics.NORMAL?SOLID:new Geometry(FULL,null,false,-1,slip,medium);
         try{
             // Connected collision shapes may inspect neighbours; never force an unloaded chunk.
             for(EnumFacing f:EnumFacing.HORIZONTALS)if(!world.isBlockLoaded(p.offset(f)))return SOLID;
@@ -81,8 +86,12 @@ public final class SurvivorPhysicsSnapshot implements INavigationWorldView, Surv
                 opened=shape(world,p,actual.withProperty(BlockFenceGate.OPEN,true));
             }
             if(block instanceof BlockButton)button=actual.getValue(BlockButton.FACING).getIndex();
-            if(current.length==0&&opened==null&&button<0)return AIR;
-            return new Geometry(current,opened,iron,button,slip);
+            if(block instanceof BlockTrapDoor&&actual.getValue(BlockTrapDoor.OPEN)&&world.isBlockLoaded(p.down())){
+                var below=world.getBlockState(p.down());
+                if(below.getBlock() instanceof BlockLadder&&below.getValue(BlockLadder.FACING)==actual.getValue(BlockTrapDoor.FACING))medium=SurvivorTickPhysics.LADDER;
+            }
+            if(current.length==0&&opened==null&&button<0&&medium==SurvivorTickPhysics.NORMAL)return AIR;
+            return new Geometry(current,opened,iron,button,slip,medium);
         }catch(RuntimeException|LinkageError e){return SOLID;}
     }
     private static Box[] shape(World world,BlockPos p,IBlockState state){
@@ -103,6 +112,7 @@ public final class SurvivorPhysicsSnapshot implements INavigationWorldView, Surv
     @Override public byte getCellType(int x,int y,int z){return coarse.getCellType(x,y,z);}
     @Override public Box[] boxes(int x,int y,int z){return geometry(x,y,z).closed;}
     @Override public double slipperiness(int x,int y,int z){return geometry(x,y,z).slip;}
+    @Override public byte material(int x,int y,int z){return geometry(x,y,z).medium;}
     private boolean reachableButton(int x,int y,int z,Pose from){
         Pose eyes=new Pose(from.x(),from.y()+1.62,from.z());
         for(int by=y-2;by<=y+2;by++)for(int bx=x-2;bx<=x+2;bx++)for(int bz=z-2;bz<=z+2;bz++){
@@ -135,9 +145,13 @@ public final class SurvivorPhysicsSnapshot implements INavigationWorldView, Surv
         }
         if(opened==null)return this;
         final Set<Long> selected=opened;
-        return (xx,yy,zz)->{Geometry g=geometry(xx,yy,zz);return g.opened!=null&&selected.contains(PackedPos.pack(xx,yy,zz))?g.opened:g.closed;};
+        return new SurvivorTickPhysics.Ground(){
+            public Box[] boxes(int xx,int yy,int zz){Geometry g=geometry(xx,yy,zz);return g.opened!=null&&selected.contains(PackedPos.pack(xx,yy,zz))?g.opened:g.closed;}
+            public double slipperiness(int xx,int yy,int zz){return SurvivorPhysicsSnapshot.this.slipperiness(xx,yy,zz);}
+            public byte material(int xx,int yy,int zz){return SurvivorPhysicsSnapshot.this.material(xx,yy,zz);}
+        };
     }
-    public boolean ladder(int x,int y,int z){return coarse.isLadder(x,y,z);}
+    public boolean ladder(int x,int y,int z){return coarse.isLadder(x,y,z)||material(x,y,z)==SurvivorTickPhysics.LADDER;}
     public boolean known(int x,int y,int z){return y>=0&&y<256&&sections.containsKey(PackedPos.packSection(x>>4,y>>4,z>>4));}
     static Space liveSpace(World world){
         Map<Long,Geometry> local=new HashMap<>();
