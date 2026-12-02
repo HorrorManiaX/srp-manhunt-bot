@@ -50,6 +50,14 @@ public final class SurvivorChatPolicy {
         if(alias.isEmpty())return false;
         return nameToken(m,"(?:"+alias+")"+Pattern.quote(suffix));
     }
+    enum SquadReport { NONE, SITUATION, TASKS }
+    static SquadReport kupolReport(String raw){
+        String s=normalize(raw);
+        if(!s.matches(".*(?:^| )(?:отряд|отряду|отряда) (?:купол|kupol)(?: |$).*"))return SquadReport.NONE;
+        if(s.matches(".*(?:обстанов|что происходит|что видите|что вокруг|контакт|опасност).*"))return SquadReport.SITUATION;
+        if(s.matches(".*(?:доклад|долож|отчет|отчитай|задач|чем занят|чем занимает|что дела|прогресс|статус|планы).*"))return SquadReport.TASKS;
+        return s.matches("(?:отряд|отряду) (?:купол|kupol) ?\\??")?SquadReport.TASKS:SquadReport.NONE;
+    }
     public static Topic topic(String message){
         String s=normalize(message);
         if(any(s,"ты бот","вы боты","это бот","ты ии","вы ии","ты человек","вы люди","реальный игрок","нейросеть","боты или","искусственн","это ии","бот или","npc","нпс"))return Topic.IDENTITY;

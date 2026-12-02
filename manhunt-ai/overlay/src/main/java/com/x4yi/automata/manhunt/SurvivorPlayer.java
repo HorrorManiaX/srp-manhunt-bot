@@ -408,6 +408,18 @@ public final class SurvivorPlayer extends EntityPlayerMP {
             case IDLE -> "Пока осматриваюсь.";
         };
     }
+    String kupolReport(SurvivorChatPolicy.SquadReport type,boolean trusted){
+        if(!trusted)return "на связи, за людей. Подробный доклад передам командованию.";
+        if(type==SurvivorChatPolicy.SquadReport.SITUATION){
+            var phase=SurvivorSrpPhase.state((WorldServer)world);
+            var enemy=visibleEnemy();
+            String threat=enemy==null?"противника в поле зрения не подтверждаю":"вижу противника: "+enemy.getName()+", около "+Math.round(getDistance(enemy))+" блоков";
+            String place=world.provider.getDimension()==0?(world.canSeeSky(getPosition())?"на открытой местности":"под крышей или под землей"):world.provider.getDimension()==-1?"в Незере":world.provider.getDimension()==1?"в Энде":"в другом измерении";
+            return "фаза SRP "+phase.phase()+", "+place+", "+threat+". ХП "+Math.round(getHealth())+"/"+Math.round(getMaxHealth())+". "+SurvivorFastChat.casual(spokenStatus());
+        }
+        var c=SurvivorMemory.get((WorldServer)world).counters(getUniqueID());
+        return SurvivorFastChat.casual(spokenStatus())+". "+work.factualPlan()+". Всего добыл "+c.mined()+", скрафтил "+c.crafted()+", поставил "+c.placed()+" блоков. "+(navigationBlocked()?"Есть проблема с маршрутом.":"");
+    }
     String dialogueContext(){return "характер: "+SurvivorPersonality.description(personality())+"; хп "+Math.round(getHealth())+"/"+Math.round(getMaxHealth())+"; "+spokenStatus()+"; стройка: "+SurvivorFastChat.buildReport(placedBlocks,skippedBlocks,fortification.size()+(buildGoal==null?0:1),navigationBlocked());}
     String technologyGoalId(){return work.goalId();}
     String progressReport(){

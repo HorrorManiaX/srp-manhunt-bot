@@ -185,12 +185,30 @@ public final class SurvivorService extends CommandBase {
         forwardTelegram(server,args[1],args[2],0,msg);
         sender.sendMessage(new TextComponentString("TGCHAT_OK"));
     }
+    private final Map<UUID,Integer> kupolCooldown=new LinkedHashMap<>();
+    private boolean reportKupol(MinecraftServer server,UUID sender,String msg,boolean trusted){
+        var report=SurvivorChatPolicy.kupolReport(msg);
+        if(report==SurvivorChatPolicy.SquadReport.NONE)return false;
+        if(ticks<kupolCooldown.getOrDefault(sender,0))return true;
+        if(kupolCooldown.size()>=128&&!kupolCooldown.containsKey(sender))kupolCooldown.remove(kupolCooldown.keySet().iterator().next());
+        kupolCooldown.put(sender,ticks+100);
+        telegramPending.values().removeIf(t->t.sender().equals(sender));
+        for(SurvivorPlayer bot:new ArrayList<>(bots.values())){
+            if(!bot.isEntityAlive())continue;
+            String answer=bot.kupolReport(report,trusted);
+            SurvivorTelemetry.event("chat",bot,answer);
+            TextComponentString line=new TextComponentString("<"+bot.getName()+"> "+answer);
+            for(EntityPlayerMP p:server.getPlayerList().getPlayers())p.sendMessage(line.createCopy());
+        }
+        return true;
+    }
     private void forwardTelegram(MinecraftServer server,String uidRaw,String name,int role,String msg){
         UUID uid=UUID.nameUUIDFromBytes(("telegram:"+uidRaw).getBytes(StandardCharsets.UTF_8));
         String display=bots.containsKey(key(name))?"TG_"+uidRaw.substring(Math.max(0,uidRaw.length()-8)):name;
         TextComponentString line=new TextComponentString("[TG] <"+display+"> "+msg);
         for(EntityPlayerMP p:server.getPlayerList().getPlayers())p.sendMessage(line.createCopy());
         AutomataMod.LOGGER.info("MANHUNT_TG_INGRESS accepted nick={} chars={}",display,msg.length());
+        if(reportKupol(server,uid,msg,SurvivorAdminPolicy.authorized(role)))return;
         var topic=SurvivorChatPolicy.topic(msg);
         ChatMemory memory=telegramMemory.get(uid);
         if(memory!=null&&ticks-memory.tick()>TELEGRAM_DIALOGUE_TICKS)memory=null;
@@ -1051,7 +1069,7 @@ public final class SurvivorService extends CommandBase {
             catch(RuntimeException ex){AutomataMod.LOGGER.error("AI snapshot failure",ex);}
         }
         clear(server);SurvivorChunkLoader.clear();population.reset();
-        telegramPending.clear();telegramMemory.clear();telegramCooldown.clear();lureCounts.clear();lastTelegramAddress.clear();lastTelegramAddressTick.clear();nextTelegramChat=0;
+        telegramPending.clear();telegramMemory.clear();telegramCooldown.clear();kupolCooldown.clear();lureCounts.clear();lastTelegramAddress.clear();lastTelegramAddressTick.clear();nextTelegramChat=0;
         if(server!=null)updateAgentStatus(server);
         publishedPlayers=null;publishedProfiles=java.util.Collections.emptyList();
         if(server!=null)for(WorldServer world:server.worlds)if(world!=null)world.getPerWorldStorage().saveAllData();
@@ -1245,6 +1263,7 @@ public final class SurvivorService extends CommandBase {
         EntityPlayerMP sender=event.getPlayer();
         if(sender instanceof SurvivorPlayer||sender instanceof net.minecraftforge.common.util.FakePlayer||bots.isEmpty())return;
         String msg=SurvivorDialogue.sanitize(event.getMessage());if(msg.isEmpty())return;
+        if(reportKupol(sender.getServer(),sender.getUniqueID(),msg,side(sender)==SurvivorChatPolicy.Side.HUMAN))return;
         if(handleStaffChat(sender,msg))return;
         if(chatQueue.size()>=12||modelPending.containsKey(sender.getUniqueID()))return;
         for(ChatTurn pending:chatQueue)if(pending.sender().equals(sender.getUniqueID()))return;

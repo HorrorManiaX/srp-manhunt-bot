@@ -27,6 +27,10 @@ public final class FastChatSelfTest {
   check(SurvivorChatPolicy.addressed("Дрим брат", "Dream"));
   check(SurvivorChatPolicy.addressed("Лололошка, как дела?", "Lololoshka"));
   check(SurvivorChatPolicy.addressed("Витя, ку", "Viktor"));
+  check(SurvivorChatPolicy.kupolReport("Отряд Купол, доложите обстановку")==SurvivorChatPolicy.SquadReport.SITUATION);
+  check(SurvivorChatPolicy.kupolReport("отряд купол доклад")==SurvivorChatPolicy.SquadReport.TASKS);
+  check(SurvivorChatPolicy.kupolReport("отряд Купол какие задачи выполняете?")==SurvivorChatPolicy.SquadReport.TASKS);
+  check(SurvivorChatPolicy.kupolReport("Roman доклад")==SurvivorChatPolicy.SquadReport.NONE);
   check(!SurvivorFastChat.hiveLure("Роман убей паразита"));
   check(SurvivorFastChat.lureReply(3,new java.util.Random()).isEmpty());
   check(SurvivorFastChat.badModelReply("щас копаю, не тяни с栲ом"));
