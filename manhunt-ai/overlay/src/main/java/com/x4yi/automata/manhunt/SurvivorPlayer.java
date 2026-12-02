@@ -279,6 +279,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         lavaTrap.cancel();autoTurret.cancelProject();clearCollect();clearTechGoal();cancelPlanning();
     }
     boolean projectLavaBusy(){return lavaTrap.destination()!=null;}
+    BlockPos projectLavaTarget(){return lavaTrap.target();}
     BlockPos projectTurretSite(){return autoTurret.projectSite();}
     boolean projectTurretOwns(BlockPos p){return autoTurret.owns(p);}
     boolean projectTurretReady(BlockPos p){return autoTurret.operational(p);}
@@ -888,7 +889,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
     private void planFortification() {
         if(buildGoal!=null && age>=buildDeadline){BlockPos failed=buildApproach;if(failed!=null)failedBuildApproaches.put(failed.toImmutable(),age+2400);buildGoal=null;buildApproach=null;skippedBlocks++;buildRetry=age+600;invalidateRoute();}
         if(age<buildRetry||recoveringNavigation||work.relocating())return;
-        if(buildGoal==null && !fortification.isEmpty() && age%20==1&&!journey.expeditionActive()&&!orders.active()&&!schematic.active()&&!furnace.active()&&getFoodStats().getFoodLevel()>=12) {
+        if(!SurvivorKupolBase.active(this)&&buildGoal==null && !fortification.isEmpty() && age%20==1&&!journey.expeditionActive()&&!orders.active()&&!schematic.active()&&!furnace.active()&&getFoodStats().getFoodLevel()>=12) {
             BlockPos p=fortification.removeFirst();
             if(!hasBuildSupport(p)||!requestBuild(p))skippedBlocks++;
         }
@@ -1184,6 +1185,10 @@ public final class SurvivorPlayer extends EntityPlayerMP {
                     }else{
                         foodRecovery.plan(age,stressed);
                         if(foodRecovery.destination()!=null){chain=SurvivorTaskArbiter.Chain.FOOD;jobGoal=foodRecovery.destination();}
+                        else if(SurvivorKupolBase.active(this)&&(lavaTrap.destination()!=null||autoTurret.destination()!=null)){
+                            infrastructure=lavaTrap.destination()!=null?lavaTrap.destination():autoTurret.destination();
+                            chain=SurvivorTaskArbiter.Chain.INFRASTRUCTURE;jobGoal=infrastructure;
+                        }
                         else if(!field&&!work.hasAdminMission()){
                             boolean handled=vehicleWork(age);
                             if(!handled&&vehicles.destination()==null&&buildGoal==null&&(role()==SurvivorProgression.Role.ENGINEER||role()==SurvivorProgression.Role.GUARD))turretWork(age);

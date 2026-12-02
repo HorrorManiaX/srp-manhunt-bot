@@ -170,7 +170,10 @@ final class SurvivorKupolBase {
             result(b,"ожидаю переход в измерение общей базы");return false;
         }
         b.journey().deferForRecovery(2400);
-        if(b.getDistanceSqToCenter(p.center())>24*24){go(b,p.center());result(b,"двигаюсь к общей базе");return false;}
+        // Once a worker has an actual assignment, let it travel for supplies.
+        // Pulling it back every coordinator tick prevents mining diamonds/obsidian.
+        boolean fieldJob=b.schematic().active()||!b.collectGoal().isEmpty()||b.projectTurretSite()!=null||b.projectLavaBusy();
+        if(b.getDistanceSqToCenter(p.center())>24*24&&!fieldJob){go(b,p.center());result(b,"двигаюсь к общей базе");return false;}
         if(b.orders().active()){
             // Do not cancel the clan leader's approach every coordinator tick.
             if(!sameChunk(b.getPosition(),p.center())){result(b,"двигаюсь к участку общей базы");return false;}
@@ -253,13 +256,16 @@ final class SurvivorKupolBase {
         if(p.lava()){
             List<BlockPos> missing=new ArrayList<>();for(BlockPos q:lavaSites(p))if(!lava(w,q))missing.add(q);
             if(!missing.isEmpty()){
-                for(int i=0;i<ready.size();i++){
-                    var b=ready.get(i);
-                    if(i>=missing.size()){result(b,"обсидиановая база готова; помогаю с охраной периметра");continue;}
-                    BlockPos q=missing.get(i);
+                Set<BlockPos> lavaReserved=new HashSet<>();
+                for(var b:ready){BlockPos q=b.projectLavaTarget();if(q!=null)lavaReserved.add(q);}
+                for(var b:ready){
                     if(b.projectLavaBusy()){result(b,"заполняю лавовую ловушку");continue;}
+                    BlockPos q=null;
+                    for(BlockPos candidate:missing)if(lavaReserved.add(candidate)){q=candidate;break;}
+                    if(q==null){result(b,"обсидиановая база готова; помогаю с охраной периметра");continue;}
                     if(!carrying(b,Items.LAVA_BUCKET)){gather(b,LAVA);result(b,"добываю ведро лавы для защищённой ловушки");continue;}
                     if(b.calmForSupply()&&b.requestLava(q))result(b,"установлена задача заполнения лавовой ловушки");
+                    else if(b.getDistanceSqToCenter(q)>100){go(b,p.center());result(b,"возвращаюсь с лавой к базе");}
                     else result(b,"ожидаю безопасный доступ к лавовой ловушке");
                 }
                 return;

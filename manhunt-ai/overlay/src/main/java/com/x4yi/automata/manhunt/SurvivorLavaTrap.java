@@ -21,6 +21,7 @@ final class SurvivorLavaTrap {
     SurvivorLavaTrap(SurvivorPlayer bot){this.bot=bot;}
     String status(){return status;}
     BlockPos destination(){return approach;}
+    BlockPos target(){return target;}
     void cancel(){finish("idle");}
     private boolean stone(BlockPos p){
         if(!bot.world.isBlockLoaded(p)||!SurvivorPermissions.allowed(bot,p,true))return false;

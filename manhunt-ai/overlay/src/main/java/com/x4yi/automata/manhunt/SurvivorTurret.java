@@ -64,11 +64,11 @@ final class SurvivorTurret {
         }catch(ReflectiveOperationException|RuntimeException|LinkageError ignored){}
         return false;
     }
-    void cancelProject(){projectSite=null;approach=null;}
+    void cancelProject(){projectSite=null;approach=null;recipes.clear();}
     private boolean build(BlockPos p,ResourceLocation id){return projectSite==null?bot.requestBuild(p,id):bot.requestProjectBuild(p,id);}
     void planAt(int age,BlockPos p){
         if(!p.equals(projectSite)){
-            projectSite=p.toImmutable();next=0;approach=null;
+            projectSite=p.toImmutable();next=0;approach=null;recipes.clear();
             if(base!=null&&!base.equals(p)){base=null;owned=null;generator=null;generatorTile=null;}
         }
         if(base==null){TileEntity tile=ownAt(p);if(tile!=null){base=p.toImmutable();owned=tile;}}
