@@ -66,7 +66,7 @@ final class SurvivorWork {
                 BlockPos pos=column.up(dy);
                 if(!rejected(pos)&&standable(pos)&&SurvivorTerrain.safeExits(world(),pos)>=2){
                     clear();requestedOre=null;recoveryGoal=pos;destination=pos;recoveryDeadline=age+240;expeditionIndex+=3;
-                    searchStatus="recovery relocation "+pos;return true;
+                    searchStatus="recovery relocation "+pos;SurvivorTrace.event(bot,"recovery_goal","destination="+pos+" failedRoutes="+routeRecoveryFailures);return true;
                 }
             }
         }
@@ -193,7 +193,7 @@ final class SurvivorWork {
             has(Items.WOODEN_SWORD,Items.STONE_SWORD,Items.IRON_SWORD,Items.DIAMOND_SWORD),blocks,shelterQueued);
     }
     void interrupt(){if(stage>=0)resetMining();}
-    void clear(){gather.clear();resetMining();release();target=null;destination=null;expedition=null;salvage=null;scanOrigin=null;scanCursor=0;task=SurvivorProgression.Task.IDLE;}
+    void clear(){recoveryGoal=null;gather.clear();resetMining();release();target=null;destination=null;expedition=null;salvage=null;scanOrigin=null;scanCursor=0;task=SurvivorProgression.Task.IDLE;}
     private boolean reserve(BlockPos p){
         var map=reservations.computeIfAbsent(world(),w->new java.util.HashMap<>());
         long now=world().getTotalWorldTime();
@@ -344,6 +344,7 @@ final class SurvivorWork {
     }
     private boolean craft(Item output,boolean table){
         if(SurvivorCrafting.craftOutput(bot,output,table)){
+            routeRecoveryFailures=Math.max(0,routeRecoveryFailures-1);
             SurvivorTrace.event(bot,"craft","item="+output.getRegistryName()+" table="+table);memory().count(bot.getUniqueID(),"crafted");return true;
         }
         return false;
@@ -367,7 +368,7 @@ final class SurvivorWork {
         age++;
         if(!enabled||stressed)return;
         if(recoveryGoal!=null){
-            if(bot.getDistanceSqToCenter(recoveryGoal)<2.25){recoveryGoal=null;clear();routeRecoveryFailures=0;finishNeural(true);recoveryRetry=age+100;}
+            if(bot.getDistanceSqToCenter(recoveryGoal)<2.25){SurvivorTrace.event(bot,"recovery_complete","reached="+recoveryGoal);recoveryGoal=null;clear();routeRecoveryFailures=0;finishNeural(true);recoveryRetry=age+100;}
             else if(age>=recoveryDeadline){reject(recoveryGoal);recoveryGoal=null;clear();finishNeural(false);recoveryRetry=age+100;}
             else{destination=recoveryGoal;return;}
         }
@@ -385,7 +386,7 @@ final class SurvivorWork {
         if(!schematicNeed.isEmpty()&&acquire(schematicNeed))return;
         if(routeRecoveryFailures>=3&&age>=recoveryRetry&&collectGoal.isEmpty()&&!bot.schematic().active()&&!hasAdminMission()){
             if(neuralWork())return;
-            if(routeRecoveryFailures>=5&&relocate())return;
+            if(routeRecoveryFailures>=5){if(neuralGoal!=SurvivorNeuralPolicy.Goal.DEFAULT)finishNeural(false);if(relocate())return;}
         }
         ItemStack journeyNeed=bot.journey().supplyNeed();
         if(!journeyNeed.isEmpty()){
@@ -521,11 +522,11 @@ final class SurvivorWork {
         var legal=SurvivorNeuralPolicy.available(s,industry,coal,iron,arrows,has(Items.BOW),!tech.isEmpty(),world().provider.getDimension()==0);
         int ammo=0;boolean gun=false;
         for(int i=0;i<36;i++){ItemStack item=bot.inventory.getStackInSlot(i);if(SurvivorWeapons.isGun(item))gun=true;if(SurvivorWeapons.isAmmo(item))ammo+=item.getCount();}
-        if(routeRecoveryFailures>=3&&age>=recoveryRetry&&world().provider.getDimension()==0)legal.add(SurvivorNeuralPolicy.Goal.RELOCATE);
         if(legal.size()>1){
             if(industry&&SurvivorEquipment.needsIron(bot))legal.add(SurvivorNeuralPolicy.Goal.ARMOR);
             if(gun&&ammo<32)legal.add(SurvivorNeuralPolicy.Goal.AMMO);
         }
+        if(routeRecoveryFailures>=3&&age>=recoveryRetry&&world().provider.getDimension()==0)legal.add(SurvivorNeuralPolicy.Goal.RELOCATE);
         if(neuralGoal==SurvivorNeuralPolicy.Goal.FORTIFY&&neuralFortifyIssued){
             if(bot.neuralBuildPending())return true;
             boolean built=bot.neuralBlocksPlaced()>0;
@@ -551,13 +552,13 @@ final class SurvivorWork {
         }
         legal.removeIf(g->g!=SurvivorNeuralPolicy.Goal.DEFAULT&&neuralRetry.getOrDefault(g,0)>age);
         if(neuralGoal==SurvivorNeuralPolicy.Goal.DEFAULT){
-            String observation="role="+role+" phase="+phase.phase()+" generation="+phase.generation()
+            String observation="routeFailures="+routeRecoveryFailures+" "+bot.navigationEvidence()+" role="+role+" phase="+phase.phase()+" generation="+phase.generation()
                 +" health="+bot.getHealth()+"/"+bot.getMaxHealth()+" hunger="+bot.getFoodStats().getFoodLevel()
                 +" stock="+s+" coal="+coal+" iron="+iron+" arrows="+arrows+" armor="+bot.getTotalArmorValue()+" gun="+gun+" gunAmmo="+ammo
                 +" techNeed="+(tech.isEmpty()?"none":tech.getItem().getRegistryName())
                 +" nearby allied strategic objectives="+peers
                 +" admin objective="+SurvivorMemory.missions(bot).mission(bot.getUniqueID()).kind()+" prior objective outcomes="+memory().neuralHistory(bot.getUniqueID())
-                +" history="+memory().progress(bot.getUniqueID())+" routeFailures="+routeRecoveryFailures+" search="+searchStatus+" "+bot.navigationEvidence();
+                +" history="+memory().progress(bot.getUniqueID())+" search="+searchStatus;
             var suggestion=neural.decide(observation,legal,phase.phase());
             if(suggestion==SurvivorNeuralPolicy.Goal.DEFAULT)return false;
             neuralGoal=suggestion;neuralPhase=phase.phase();neuralDeadline=age+1200;neuralFailures=0;neuralFortifyIssued=false;neuralAmmoStart=ammo;
