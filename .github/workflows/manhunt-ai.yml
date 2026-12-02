@@ -56,6 +56,8 @@ jobs:
           java -cp /tmp/manhunt-ai-test com.x4yi.automata.manhunt.SpatialPolicySelfTest
           javac -encoding UTF-8 -cp /tmp/manhunt-ai-test -d /tmp/manhunt-ai-test manhunt-ai/overlay/src/main/java/com/x4yi/automata/manhunt/SurvivorContinuousPhysics.java manhunt-ai/tests/ContinuousPhysicsSelfTest.java
           java -cp /tmp/manhunt-ai-test com.x4yi.automata.manhunt.ContinuousPhysicsSelfTest
+          javac -encoding UTF-8 -cp /tmp/manhunt-ai-test -d /tmp/manhunt-ai-test manhunt-ai/overlay/src/main/java/com/x4yi/automata/manhunt/SurvivorTickPhysics.java manhunt-ai/tests/TickPhysicsSelfTest.java
+          java -cp /tmp/manhunt-ai-test com.x4yi.automata.manhunt.TickPhysicsSelfTest
           javac -encoding UTF-8 -cp /tmp/manhunt-ai-test -d /tmp/manhunt-ai-test manhunt-ai/overlay/src/main/java/com/x4yi/automata/manhunt/SurvivorStaffChat.java manhunt-ai/tests/StaffChatTest.java
           java -cp /tmp/manhunt-ai-test com.x4yi.automata.manhunt.StaffChatTest
           javac -encoding UTF-8 -cp /tmp/manhunt-ai-test -d /tmp/manhunt-ai-test manhunt-ai/overlay/src/main/java/com/x4yi/automata/manhunt/SurvivorSpeechPolicy.java manhunt-ai/tests/SpeechSelfTest.java

@@ -1,0 +1,29 @@
+package com.x4yi.automata.manhunt;
+import static com.x4yi.automata.manhunt.SurvivorContinuousPhysics.*;
+import static com.x4yi.automata.manhunt.SurvivorTickPhysics.*;
+public final class TickPhysicsSelfTest {
+    private static void check(boolean b,String description){if(!b)throw new AssertionError(description);}
+    public static void main(String[] args){
+        Space flat=(x,y,z)->y==0?FULL:EMPTY;
+        Pose start=new Pose(.5,1,.5);
+        State s=new State(start,0,-.0784,0,true,false);
+        State walk=tick(flat,s,new Input(1,0,false,false,false));
+        check(walk.feet().x()>.59&&walk.feet().x()<.61&&walk.grounded(),"legacy ground acceleration");
+        State jump=tick(flat,s,new Input(1,0,true,true,false));
+        check(jump.feet().y()>1.41&&jump.feet().y()<1.43&&jump.feet().x()>.8,"sprint jump impulse");
+        check(Math.abs(jump.vy()-.3332)<.0001,"gravity drag");
+        Space wall=(x,y,z)->y==0||x==1&&y>=1&&y<=2?FULL:EMPTY;
+        State hit=tick(wall,new State(start,.7,-.0784,0,true,false),new Input(1,0,false,false,false));
+        check(hit.feet().x()<.701&&hit.horizontalCollision()&&hit.vx()==0,"wall clipping");
+        Space slab=(x,y,z)->y==0?FULL:x==1&&y==1?new Box[]{new Box(0,0,0,1,.5,1)}:EMPTY;
+        State step=tick(slab,new State(new Pose(.65,1,.5),.3,-.0784,0,true,false),new Input(1,0,false,false,false));
+        check(Math.abs(step.feet().y()-1.5)<.001,"step height");
+        check(reaches(flat,start,new Pose(1.5,1,.5),false,false,false),"controlled walk");
+        check(!reaches(wall,start,new Pose(1.5,1,.5),false,false,false),"no passage through wall");
+        Space ledge=(x,y,z)->y==0||x==1&&y==1?FULL:EMPTY;
+        check(reaches(ledge,start,new Pose(1.5,2,.5),true,false,false),"one block ascent");
+        Space edge=(x,y,z)->y==0&&x<=0?FULL:EMPTY;
+        State sneak=tick(edge,new State(new Pose(1.15,1,.5),.4,-.0784,0,true,false),new Input(1,0,false,false,true));
+        check(sneak.feet().x()<1.31,"sneak edge protection");
+    }
+}

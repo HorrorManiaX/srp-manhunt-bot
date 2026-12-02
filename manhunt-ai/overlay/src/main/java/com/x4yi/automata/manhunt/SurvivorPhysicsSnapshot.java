@@ -13,10 +13,10 @@ import com.x4yi.automata.navigation.*;
 import static com.x4yi.automata.manhunt.SurvivorContinuousPhysics.*;
 
 /** Immutable collision volumes from loaded server chunks. No world access from path workers. */
-public final class SurvivorPhysicsSnapshot implements INavigationWorldView, Space {
+public final class SurvivorPhysicsSnapshot implements INavigationWorldView, SurvivorTickPhysics.Ground {
     private static final int CAP=768;
-    private record Geometry(Box[] closed,Box[] opened,boolean iron,int buttonFace){}
-    private static final Geometry AIR=new Geometry(EMPTY,null,false,-1),SOLID=new Geometry(FULL,null,false,-1);
+    private record Geometry(Box[] closed,Box[] opened,boolean iron,int buttonFace,double slip){}
+    private static final Geometry AIR=new Geometry(EMPTY,null,false,-1,.6),SOLID=new Geometry(FULL,null,false,-1,.6);
     private record Section(Geometry[] cells){}
     private static final Section AIR_SECTION=new Section(null);
     private static final Map<World,LinkedHashMap<Long,Section>> CACHE=new WeakHashMap<>();
@@ -65,7 +65,8 @@ public final class SurvivorPhysicsSnapshot implements INavigationWorldView, Spac
         if(material==Material.AIR)return AIR;
         if(material==Material.WATER)return AIR;
         if(SurvivorTerrain.hazardous(world,p))return SOLID;
-        if(state.isFullCube()&&state.isOpaqueCube())return SOLID;
+        double slip=state.getBlock().slipperiness;
+        if(state.isFullCube()&&state.isOpaqueCube())return Math.abs(slip-.6)<.0001?SOLID:new Geometry(FULL,null,false,-1,slip);
         try{
             // Connected collision shapes may inspect neighbours; never force an unloaded chunk.
             for(EnumFacing f:EnumFacing.HORIZONTALS)if(!world.isBlockLoaded(p.offset(f)))return SOLID;
@@ -81,7 +82,7 @@ public final class SurvivorPhysicsSnapshot implements INavigationWorldView, Spac
             }
             if(block instanceof BlockButton)button=actual.getValue(BlockButton.FACING).getIndex();
             if(current.length==0&&opened==null&&button<0)return AIR;
-            return new Geometry(current,opened,iron,button);
+            return new Geometry(current,opened,iron,button,slip);
         }catch(RuntimeException|LinkageError e){return SOLID;}
     }
     private static Box[] shape(World world,BlockPos p,IBlockState state){
@@ -101,6 +102,7 @@ public final class SurvivorPhysicsSnapshot implements INavigationWorldView, Spac
     }
     @Override public byte getCellType(int x,int y,int z){return coarse.getCellType(x,y,z);}
     @Override public Box[] boxes(int x,int y,int z){return geometry(x,y,z).closed;}
+    @Override public double slipperiness(int x,int y,int z){return geometry(x,y,z).slip;}
     private boolean reachableButton(int x,int y,int z,Pose from){
         Pose eyes=new Pose(from.x(),from.y()+1.62,from.z());
         for(int by=y-2;by<=y+2;by++)for(int bx=x-2;bx<=x+2;bx++)for(int bz=z-2;bz<=z+2;bz++){

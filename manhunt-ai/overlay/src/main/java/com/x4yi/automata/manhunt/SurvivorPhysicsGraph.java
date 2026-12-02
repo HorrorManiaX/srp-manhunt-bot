@@ -92,7 +92,7 @@ final class SurvivorPhysicsGraph implements Graph {
                 }
                 double rise=to.y()-from.y();
                 if(rise>1.26||rise< -2.25)continue;
-                boolean walked=Math.abs(rise)<=STEP+.001&&(shaft(p)?swept(motion,from,to):walk(motion,from,to));
+                boolean walked=Math.abs(rise)<=STEP+.001&&(shaft(p)?swept(motion,from,to):walk(motion,from,to)||SurvivorTickPhysics.reaches(motion,from,to,false,false,false));
                 if(!walked&&Math.abs(rise)<=STEP+.001&&motion==world){
                     Space door=opened(from,p,q);
                     if(door!=world){
@@ -101,15 +101,15 @@ final class SurvivorPhysicsGraph implements Graph {
                     }
                 }
                 if(walked){add(out,q,to,operate?OPEN_PASSAGE:PathNodeAction.WALK,distance+(operate?2:.1*Math.abs(rise)));continue;}
-                if(!diagonal&&!operate&&rise>STEP&&jump(motion,from,to,false)){add(out,q,to,PathNodeAction.JUMP,2.4);continue;}
-                if(!diagonal&&!operate&&rise< -STEP&&drop(motion,from,to)){add(out,q,to,PathNodeAction.FALL,2+Math.abs(rise));continue;}
+                if(!diagonal&&!operate&&rise>STEP&&SurvivorTickPhysics.reaches(motion,from,to,true,false,false)){add(out,q,to,PathNodeAction.JUMP,2.4);continue;}
+                if(!diagonal&&!operate&&rise< -STEP&&SurvivorTickPhysics.reaches(motion,from,to,false,false,true)){add(out,q,to,PathNodeAction.FALL,2+Math.abs(rise));continue;}
             }
             if(diagonal)continue;
             if(settings.allowSprintJump()&&!water(p)&&!shaft(p))for(int n=2;n<=3;n++){
                 if(normal(new Cell(nx,y,nz))!=null)break;
                 Cell q=new Cell(x+d[0]*n,y,z+d[1]*n);
                 Pose to=normal(q);
-                if(to!=null&&jump(src,from,to,true))add(out,q,to,PathNodeAction.SPRINT_JUMP,n+2);
+                if(to!=null&&SurvivorTickPhysics.reaches(src,from,to,true,true,false))add(out,q,to,PathNodeAction.SPRINT_JUMP,n+2);
             }
             if(settings.allowScaffolding()&&settings.availableScaffoldBlocks()>0&&!water(p)&&world.getCellType(nx,y-1,nz)==BlockCellType.AIR&&world.isSolidSupport(x,y-1,z)){
                 Cell q=new Cell(nx,y,nz);
