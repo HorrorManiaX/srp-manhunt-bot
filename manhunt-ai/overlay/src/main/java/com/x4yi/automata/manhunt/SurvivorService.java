@@ -373,6 +373,45 @@ public final class SurvivorService extends CommandBase {
         }
         return true;
     }
+    // Reserved alias emitted only by the authenticated Telegram bridge for the exact username.
+    private static final String PREACHER_ALIAS="MHPreacher";
+    private boolean preacherOrder(MinecraftServer server,UUID uid,String name,String msg){
+        if(!PREACHER_ALIAS.equals(name))return false;
+        SurvivorPlayer knight=bots.get(key("Kn1ght"));
+        if(knight==null||!knight.isEntityAlive()||!com.x4yi.automata.compat.ManhuntCompat.isParasite(knight))return false;
+        for(var b:bots.values())if(b!=knight&&SurvivorChatPolicy.addressed(msg,b.getName()))return false;
+        String m=msg.toLowerCase(java.util.Locale.ROOT).replaceFirst("(?iu)^\\s*@?kn1ght\\s*[,.:!—–-]*\\s*","");
+        boolean addressed=SurvivorChatPolicy.addressed(msg,knight.getName());
+        String kind=null,item="",reply=null;
+        if(vagrantHuntOrder(m)||m.matches("(?iu)^(начни охоту|охоться|hunt)[.!]?$")){
+            kind="VAGRANT_HUNT";reply="Ваша воля — мой закон, Проповедник. Начинаю охоту.";
+        }else if(m.matches("(?iu)^(стой|жди|замри|отставить|прекрати атаку|не атакуй|прекрати охоту|остановись|hold|stop)[.!]?$")){
+            kind="VAGRANT_HOLD";reply="Слушаюсь, Проповедник. Ожидаю.";
+        }else if(m.matches("(?iu)^(патрулируй|продолжай|возобнови охоту|исследуй|разведай|patrol)[.!]?$")){
+            kind="VAGRANT_PATROL";reply="Во славу Проповедника. Патрулирую.";
+        }else {
+            var move=java.util.regex.Pattern.compile("(?iu)^(?:goto|иди|двигайся|выдвигайся|подойди)\\s+(?:(?:на|к)\\s+)?(-?\\d+)\\s*[,; ]+\\s*(-?\\d+)\\s*[,; ]+\\s*(-?\\d+)[.!]?$").matcher(m);
+            if(move.matches()){
+                try{
+                    int x=Integer.parseInt(move.group(1)),y=Integer.parseInt(move.group(2)),z=Integer.parseInt(move.group(3));
+                    BlockPos p=new BlockPos(x,y,z);
+                    if(y<1||y>253||!knight.world.getWorldBorder().contains(p))reply="Проповедник, эти координаты недоступны.";
+                    else {kind="VAGRANT_GOTO";item=x+","+y+","+z;reply="Слушаюсь, Проповедник. Выдвигаюсь.";}
+                }catch(NumberFormatException ex){reply="Проповедник, уточните координаты.";}
+            }else if(addressed&&(SurvivorFastChat.statusQuestion(msg)||m.contains("доложи")||m.contains("доклад")||m.contains("статус"))){
+                reply="Проповедник, "+knight.activity()+"; "+Math.round(knight.getHealth())+"/"+Math.round(knight.getMaxHealth())+" ХП.";
+            }else if(addressed)reply="Служу Вам, Проповедник. Прикажите охотиться, патрулировать, ждать или укажите координаты.";
+        }
+        if(reply==null)return false;
+        if(kind!=null){
+            SurvivorMemory.missions(knight).mission(knight.getUniqueID(),new SurvivorMemory.Mission(kind,item,1,4,"PREACHER_OF_HELLISH_INQUISITION",msg.substring(0,Math.min(500,msg.length())),"принято"));
+            knight.resetVagrantOrder();
+        }
+        telegramPending.values().removeIf(t->t.sender().equals(uid));
+        // Direct deterministic roleplay; no model can turn the order into another task.
+        kupolReply(server,knight,reply);
+        return true;
+    }
     private void forwardTelegram(MinecraftServer server,String uidRaw,String name,int role,String msg){
         UUID uid=UUID.nameUUIDFromBytes(("telegram:"+uidRaw).getBytes(StandardCharsets.UTF_8));
         String display=bots.containsKey(key(name))?"TG_"+uidRaw.substring(Math.max(0,uidRaw.length()-8)):name;
@@ -380,6 +419,7 @@ public final class SurvivorService extends CommandBase {
         for(EntityPlayerMP p:server.getPlayerList().getPlayers())p.sendMessage(line.createCopy());
         AutomataMod.LOGGER.info("MANHUNT_TG_INGRESS accepted nick={} chars={}",display,msg.length());
         if(handleKupol(server,uid,msg,SurvivorAdminPolicy.authorized(role),role,display,null))return;
+        if(preacherOrder(server,uid,name,msg))return;
         var topic=SurvivorChatPolicy.topic(msg);
         ChatMemory memory=telegramMemory.get(uid);
         if(memory!=null&&ticks-memory.tick()>TELEGRAM_DIALOGUE_TICKS)memory=null;
@@ -1407,6 +1447,7 @@ public final class SurvivorService extends CommandBase {
             &&!(killer instanceof SurvivorPlayer)&&!(killer instanceof net.minecraftforge.common.util.FakePlayer)&&killer!=victim)
             ManhuntLiveBridge.event("player_kill",killer.getName(),victim.getName(),false);
     }
+    private final java.util.LinkedHashMap<String,Integer> recentAdvancementTitles=new java.util.LinkedHashMap<>();
     @SubscribeEvent public void liveAdvancement(net.minecraftforge.event.entity.player.AdvancementEvent event){
         if(event.getEntityPlayer() instanceof EntityPlayerMP player&&!(player instanceof net.minecraftforge.common.util.FakePlayer)&&event.getAdvancement().getDisplay()!=null){
             boolean ai=player instanceof SurvivorPlayer;
@@ -1420,6 +1461,11 @@ public final class SurvivorService extends CommandBase {
                 if(sent.getBoolean(id))return;
                 sent.setBoolean(id,true);data.setTag("ManhuntAnnouncedAdvancements",sent);
                 player.getAdvancements().save();
+                // Several addon IDs have identical public titles; coalesce simultaneous announcements.
+                String titleKey=player.getUniqueID()+":"+advancement.getDisplay().getTitle().getUnformattedText();
+                recentAdvancementTitles.entrySet().removeIf(e->ticks-e.getValue()>200);
+                if(recentAdvancementTitles.put(titleKey,ticks)!=null)return;
+                while(recentAdvancementTitles.size()>512)recentAdvancementTitles.remove(recentAdvancementTitles.keySet().iterator().next());
             }
             ManhuntLiveBridge.event("advancement",player.getName(),advancement.getDisplay().getTitle().getUnformattedText(),ai);
         }
