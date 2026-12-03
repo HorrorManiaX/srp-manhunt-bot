@@ -1,5 +1,6 @@
 package com.x4yi.automata.manhunt;
 import com.mojang.authlib.GameProfile;
+import com.x4yi.automata.AutomataMod;
 import com.x4yi.automata.compat.ManhuntCompat;
 import com.x4yi.automata.movement.CellClassifier;
 import com.x4yi.automata.navigation.*;
@@ -2063,7 +2064,8 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         }
     }
     private BlockPos physicalGoal;
-    private int physicalUntil;
+    private int physicalUntil, ladderRecoveryUntil, ladderRecoveryRetry;
+    private BlockPos ladderRecoveryOrigin;
     private boolean recoveryBreakable(net.minecraft.block.state.IBlockState state,BlockPos p){
         var b=state.getBlock();var id=b.getRegistryName();
         if(id==null||state.getMaterial().isLiquid()||b.hasTileEntity(state)||state.getBlockHardness(world,p)<0)return false;
@@ -2072,6 +2074,9 @@ public final class SurvivorPlayer extends EntityPlayerMP {
     }
     private boolean recoveryLadder(){
         BlockPos here=getPosition();
+        if(age<ladderRecoveryRetry)return false;
+        if(ladderRecoveryOrigin==null||ladderRecoveryOrigin.distanceSq(here)>=1){ladderRecoveryOrigin=here;ladderRecoveryUntil=age+60;}
+        else if(age>=ladderRecoveryUntil){ladderRecoveryOrigin=null;ladderRecoveryRetry=age+100;return false;}
         for(BlockPos p:new BlockPos[]{here,here.up(),here.up(2)}){
             if(!world.isBlockLoaded(p)||!world.isBlockLoaded(p.up()))continue;
             var state=world.getBlockState(p);
