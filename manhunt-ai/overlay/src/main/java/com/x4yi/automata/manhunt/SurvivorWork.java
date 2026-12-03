@@ -62,7 +62,7 @@ final class SurvivorWork {
     private int areaPenalty(BlockPos p){return memory().areaPenalty(bot.getUniqueID(),world().provider.getDimension(),p,world().getTotalWorldTime());}
     private void rememberArea(BlockPos p,boolean failed){if(p!=null)memory().visitRegion(bot.getUniqueID(),world().provider.getDimension(),p,world().getTotalWorldTime(),failed);}
     boolean relocating(){return recoveryGoal!=null;}
-    void afterPhysicalRecovery(){routeRecoveryFailures=Math.max(5,routeRecoveryFailures);recoveryRetry=age;}
+    void afterPhysicalRecovery(){routeRecoveryFailures=0;recoveryRetry=age+200;finishNeural(false);}
     private boolean relocate(){
         BlockPos here=bot.getPosition();BlockPos best=null;double score=Double.MAX_VALUE;
         BlockPos atlasWaypoint=city().next(age,stock().logs()==0&&stock().planks()<4);
@@ -474,11 +474,11 @@ final class SurvivorWork {
             if(findResource())return;
             defenseDeficit=0;scanCursor=0;
         }
-        if(collectGoal.isEmpty()&&!technology.active()&&!bot.journey().expeditionActive()&&!bot.schematic().active()&&neuralWork())return;
         if(industry&&has(Items.STONE_PICKAXE,Items.IRON_PICKAXE,Items.DIAMOND_PICKAXE)&&has(Items.WOODEN_AXE,Items.STONE_AXE,Items.IRON_AXE,Items.DIAMOND_AXE)){
-            if(industrialStep())return;
             if(age>=nextSeasonResource){nextSeasonResource=age+100;if(acquire(bot.seasonMissingResource()))return;}
+            if(industrialStep())return;
         }
+        if(collectGoal.isEmpty()&&!technology.active()&&!bot.journey().expeditionActive()&&!bot.schematic().active()&&neuralWork())return;
         // An active fallback goal owns its resource survey across planning ticks; do not
         // reset the scan cursor when the normal stock policy returns IDLE.
         if(!idleObjective.isEmpty()&&age<idleDeadline&&exactCount(idleObjective)<idleObjective.getCount()&&collectGoal.isEmpty()&&!hasAdminMission()&&!technology.active()&&!bot.journey().expeditionActive()&&!bot.schematic().active()){
