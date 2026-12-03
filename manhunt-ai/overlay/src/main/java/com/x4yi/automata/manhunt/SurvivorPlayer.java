@@ -1074,7 +1074,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         if(vagrantNavGoal==null||vagrantNavGoal.distanceSq(goal)>16){
             invalidateRoute();vagrantNavGoal=goal.toImmutable();vagrantNavSince=age;vagrantRouteFailures=0;
         }
-        if(atNavigationGoal(vagrantNavGoal))return;
+        if(atNavigationGoal(vagrantNavGoal)){if(pending!=null||step<path.length())invalidateRoute();return;}
         if(pending!=null&&!pending.isDone()&&age-submittedAt>=80){invalidateRoute();nextPlan=age+10;vagrantRouteFailures++;}
         if(pending!=null&&pending.isDone()){
             try{path=pending.getNow(PathResult.EMPTY);}catch(RuntimeException ex){path=PathResult.EMPTY;}
@@ -1095,6 +1095,31 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         }else if(pending==null)walkLocal(vagrantNavGoal);
     }
     private boolean vagrantMode;
+    private BlockPos vagrantProgress, vagrantContact;
+    private int vagrantProgressAt, vagrantContactUntil;
+    private final java.util.LinkedHashMap<BlockPos,Integer> vagrantVisited=new java.util.LinkedHashMap<>();
+    private boolean huntingOrder(){
+        return "VAGRANT_HUNT".equals(SurvivorMemory.missions(this).mission(getUniqueID()).kind());
+    }
+    private BlockPos chooseVagrantWander(boolean hunt){
+        BlockPos here=getPosition(),best=null;double bestScore=-Double.MAX_VALUE;
+        vagrantVisited.entrySet().removeIf(e->e.getValue()<=age);
+        for(int i=0;i<32;i++){
+            int radius=hunt?12+getRNG().nextInt(25):5+getRNG().nextInt(15);
+            double a=getRNG().nextDouble()*Math.PI*2;
+            BlockPos col=here.add(Math.round(Math.cos(a)*radius),0,Math.round(Math.sin(a)*radius));
+            for(int dy:new int[]{0,1,-1,3,-3,6,-6}){
+                BlockPos p=col.up(dy);
+                if(!standable(p))continue;
+                double score=radius-Math.abs(dy)*2;
+                for(BlockPos old:vagrantVisited.keySet())if(old.distanceSq(p)<64)score-=50;
+                if(vagrantContact!=null&&age<vagrantContactUntil)score-=Math.sqrt(p.distanceSq(vagrantContact))*.5;
+                if(score>bestScore){bestScore=score;best=p;}
+                break;
+            }
+        }
+        return best;
+    }
     // Do not run human equipment, food, factories or anti-parasite tactics on a vagrant.
     // Reuse ordinary movement and Cotesia's own melee capability.
     private void driveVagrant(){
@@ -1102,13 +1127,25 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         if(age%1200==0){var it=routeFailures.long2FloatEntrySet().iterator();while(it.hasNext()){var e=it.next();float v=e.getFloatValue()-40;if(v<=0)it.remove();else e.setValue(v);}}
         if(age>=nextTraceSnapshot){nextTraceSnapshot=age+200;SurvivorTrace.event(this,"snapshot",progressReport()+"\nterrain="+traceTerrain(getPosition()));}
         moveForward=0;moveStrafing=0;setSprinting(false);
+        boolean hunt=huntingOrder();
+        BlockPos here=getPosition();
+        if(vagrantProgress==null||vagrantProgress.distanceSq(here)>=4){vagrantProgress=here.toImmutable();vagrantProgressAt=age;}
+        else if(age-vagrantProgressAt>=160){
+            if(vagrantWander!=null)vagrantVisited.put(vagrantWander.toImmutable(),age+2400);
+            while(vagrantVisited.size()>32)vagrantVisited.remove(vagrantVisited.keySet().iterator().next());
+            vagrantWander=null;vagrantNavGoal=null;invalidateRoute();nextVagrantWander=age;
+            vagrantProgressAt=age;navigation="vagrant recovery: new direction";
+            if(recoveryLadder()){onUpdateEntity();return;}
+        }
         if(age>=nextVagrantTargetScan){
             nextVagrantTargetScan=age+(stressed?30:10);
-            EntityLivingBase best=null;double range=48*48;
-            for(var entity:world.getEntitiesWithinAABB(EntityLivingBase.class,getEntityBoundingBox().grow(48),e->e instanceof net.minecraft.entity.player.EntityPlayer p&&e!=this&&e.isEntityAlive()&&ManhuntCompat.confirmedHuman(p))){
+            int scanRadius=hunt?80:48;
+            EntityLivingBase best=null;double range=scanRadius*scanRadius;
+            for(var entity:world.getEntitiesWithinAABB(EntityLivingBase.class,getEntityBoundingBox().grow(scanRadius),e->e instanceof net.minecraft.entity.player.EntityPlayer p&&e!=this&&e.isEntityAlive()&&ManhuntCompat.confirmedHuman(p))){
                 double d=getDistanceSq(entity);if(d<range&&canEntityBeSeen(entity)){best=entity;range=d;}
             }
             vagrantTarget=best;
+            if(best!=null){vagrantContact=best.getPosition().toImmutable();vagrantContactUntil=age+300;}
         }
         if(vagrantTarget!=null&&vagrantTarget.isEntityAlive()&&vagrantTarget.world==world&&canEntityBeSeen(vagrantTarget)){
             activity="vagrant hunt";
@@ -1118,21 +1155,28 @@ public final class SurvivorPlayer extends EntityPlayerMP {
                 if(age>=nextAttack){SurvivorFaction.nativeAttack(this,vagrantTarget);swingArm(EnumHand.MAIN_HAND);nextAttack=age+10;}
             }else navigateVagrant(vagrantTarget.getPosition());
         }else{
-            activity="vagrant patrol";
-            if(vagrantWander==null||getDistanceSqToCenter(vagrantWander)<4||age>=nextVagrantWander&&pending==null&&step>=path.length()){
-                nextVagrantWander=age+300;vagrantWander=null;
-                for(int i=0;i<12;i++){
-                    BlockPos p=getPosition().add(getRNG().nextInt(25)-12,0,getRNG().nextInt(25)-12);
-                    if(standable(p)){vagrantWander=p;break;}
+            activity=hunt?"vagrant hunting patrol":"vagrant patrol";
+            if(vagrantContact!=null&&age<vagrantContactUntil&&getDistanceSqToCenter(vagrantContact)>4){
+                activity="vagrant tracking last contact";navigateVagrant(vagrantContact);
+            }else{
+                vagrantContact=null;
+                if(vagrantWander==null||getDistanceSqToCenter(vagrantWander)<4||age>=nextVagrantWander&&pending==null&&step>=path.length()){
+                    if(vagrantWander!=null)vagrantVisited.put(vagrantWander.toImmutable(),age+2400);
+                    nextVagrantWander=age+100;vagrantWander=chooseVagrantWander(hunt);
                 }
+                if(vagrantWander!=null)navigateVagrant(vagrantWander);
+                if(pending==null&&step>=path.length()&&moveForward==0&&vagrantWander!=null)walkLocal(vagrantWander);
             }
-            if(vagrantWander!=null)navigateVagrant(vagrantWander);
         }
         onUpdateEntity();
     }
     public void drive() {
         if (!isEntityAlive()) return;
         age++;
+        if(age%20==1){
+            try{net.minecraft.advancements.CriteriaTriggers.INVENTORY_CHANGED.trigger(this,inventory);}
+            catch(RuntimeException|LinkageError ex){if(age==1)AutomataMod.LOGGER.debug("AI inventory advancement unavailable",ex);}
+        }
         if(ManhuntCompat.isParasite(this)){driveVagrant();return;}
         if(vagrantMode){vagrantMode=false;vagrantTarget=null;vagrantWander=null;invalidateRoute();}
         if(bridgeSneak){setSneaking(false);bridgeSneak=false;}
@@ -1270,6 +1314,9 @@ public final class SurvivorPlayer extends EntityPlayerMP {
             calm&&(lavaTrap.destination()!=null||defenseStation.destination()!=null||vehicles.destination()!=null||autoTurret.destination()!=null),
             calm));
         updateNavigationRecovery(calm);
+        if(calm&&recoveringNavigation&&!foodReady&&support==null&&(pending==null&&step>=path.length()||isOnLadder())&&physicalRecovery()){
+            activity="physical navigation recovery";onUpdateEntity();return;
+        }
         if(calm&&recoveringNavigation&&!foodReady&&support==null){chain=SurvivorTaskArbiter.Chain.RESOURCE;action=SurvivorBrain.Action.PATROL;jobGoal=recoveryNavigationGoal();}
         else switch(chain){
             case FOOD -> {jobGoal=foodRecovery.destination();action=SurvivorBrain.Action.PATROL;}
@@ -1832,7 +1879,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         if(!SurvivorPermissions.allowed(this,p,false)){navigationEditDeniedUntil=age+600;return false;}
         var state=world.getBlockState(p);var block=state.getBlock();
         // No containers, machinery, claims, ritual blocks, portals or structural supports.
-        if(excavation?!excavationAllowed(state,world,p):!SurvivorTerrain.routeBreakable(state))return false;
+        if(excavation?!(excavationAllowed(state,world,p)||recoveringNavigation&&recoveryBreakable(state,p)):!SurvivorTerrain.routeBreakable(state))return false;
         var hit=world.rayTraceBlocks(getPositionEyes(1F),new net.minecraft.util.math.Vec3d(p).add(.5,.5,.5),false,true,false);
         if(hit==null||!p.equals(hit.getBlockPos()))return false;
         if(!p.equals(routeDig)||!state.equals(routeDigState)){resetRouteDig();routeDig=p.toImmutable();routeDigState=state;
@@ -2015,6 +2062,85 @@ public final class SurvivorPlayer extends EntityPlayerMP {
             if(buildRouteFailures>=3){buildGoal=null;skippedBlocks++;buildRetry=age+1200;buildRouteFailures=0;}
         }
     }
+    private BlockPos physicalGoal;
+    private int physicalUntil;
+    private boolean recoveryBreakable(net.minecraft.block.state.IBlockState state,BlockPos p){
+        var b=state.getBlock();var id=b.getRegistryName();
+        if(id==null||state.getMaterial().isLiquid()||b.hasTileEntity(state)||state.getBlockHardness(world,p)<0)return false;
+        String s=id.toString();
+        return s.equals("minecraft:concrete")||s.equals("minecraft:stained_hardened_clay")||s.equals("srparasites:parasitestain")||s.equals("srparasites:cooked_flesh");
+    }
+    private boolean recoveryLadder(){
+        BlockPos here=getPosition();
+        for(BlockPos p:new BlockPos[]{here,here.up(),here.up(2)}){
+            if(!world.isBlockLoaded(p)||!world.isBlockLoaded(p.up()))continue;
+            var state=world.getBlockState(p);
+            if(!(state.getBlock() instanceof net.minecraft.block.BlockLadder))continue;
+            if(p.equals(here)&&world.getBlockState(p.up()).getBlock()!=net.minecraft.init.Blocks.LADDER)continue;
+            if(p.getY()>here.getY()+1&&!isOnLadder())continue;
+            EnumFacing face=state.getValue(net.minecraft.block.BlockLadder.FACING);
+            moveForward=0;moveStrafing=0;setSneaking(false);setSprinting(false);
+            double x=p.getX()+.5,z=p.getZ()+.5;
+            if(Math.hypot(posX-x,posZ-z)>.28&&!isOnLadder()){
+                lookAt(x,posY+getEyeHeight(),z);moveForward=.45f;
+            }else{
+                lookAt(posX-face.getXOffset(),posY+getEyeHeight(),posZ-face.getZOffset());
+                moveForward=.65f;
+            }
+            if(onGround&&p.getY()>here.getY())jump();
+            navigation="recovery: climb existing ladder";return true;
+        }
+        return false;
+    }
+    private boolean recoveryStand(BlockPos p){
+        if(!world.isBlockLoaded(p)||!world.isBlockLoaded(p.up())||!world.isBlockLoaded(p.down())||!world.getWorldBorder().contains(p))return false;
+        if(SurvivorTerrain.hazardous(world,p)||SurvivorTerrain.hazardous(world,p.up())||SurvivorTerrain.hazardous(world,p.down()))return false;
+        var body=getEntityBoundingBox().offset(p.getX()+.5-posX,p.getY()-posY+.015,p.getZ()+.5-posZ).contract(.01,0,.01);
+        if(!world.getCollisionBoxes(this,body).isEmpty())return false;
+        return !world.getCollisionBoxes(null,body.offset(0,-.12,0)).isEmpty();
+    }
+    private boolean physicalRecovery(){
+        if(recoveryLadder())return true;
+        BlockPos here=getPosition();
+        if(physicalGoal!=null&&(here.equals(physicalGoal)||age>=physicalUntil)){
+            if(!here.equals(physicalGoal))recoveryRejected.put(physicalGoal,age+600);
+            physicalGoal=null;
+        }
+        if(physicalGoal==null){
+            double best=-Double.MAX_VALUE;
+            for(EnumFacing f:EnumFacing.HORIZONTALS)for(int dy:new int[]{0,1,-1}){
+                BlockPos q=here.offset(f).up(dy);
+                if(recoveryRejected.getOrDefault(q,0)>age||!recoveryStand(q))continue;
+                if(dy>0&&(!world.isBlockLoaded(here.up(2))||!CellClassifier.isPassable(world,here.up(2))))continue;
+                double score=q.distanceSq(recoveryAnchor==null?here:recoveryAnchor)-Math.abs(dy)*.4;
+                if(score>best){best=score;physicalGoal=q;}
+            }
+            physicalUntil=age+60;
+        }
+        if(physicalGoal!=null){
+            moveForward=0;moveStrafing=0;setSprinting(false);setSneaking(false);
+            double dx=physicalGoal.getX()+.5-posX,dz=physicalGoal.getZ()+.5-posZ;
+            lookAt(physicalGoal.getX()+.5,posY+getEyeHeight(),physicalGoal.getZ()+.5);
+            float yaw=(float)Math.toDegrees(Math.atan2(dz,dx))-90;
+            if(Math.abs(MathHelper.wrapDegrees(yaw-rotationYaw))<12){
+                moveForward=.45f;if(onGround&&physicalGoal.getY()>here.getY())jump();
+            }
+            navigation="recovery: live collision detour";return true;
+        }
+        // Only clear a legal, harvestable obstruction with a safe landing; never teleport or destroy claims.
+        if(!onGround||age<lastPhysicalProgress+160)return false;
+        for(EnumFacing f:EnumFacing.HORIZONTALS){
+            BlockPos q=here.offset(f);
+            if(!world.isBlockLoaded(q)||!world.isBlockLoaded(q.up())||!world.isBlockLoaded(q.down())||SurvivorTerrain.hazardous(world,q.down())||!CellClassifier.isSolidSupport(world,q.down()))continue;
+            for(BlockPos p:new BlockPos[]{q,q.up()}){
+                if(CellClassifier.isPassable(world,p))continue;
+                var state=world.getBlockState(p);
+                if((SurvivorTerrain.routeBreakable(state)||recoveryBreakable(state,p))&&routeMine(p,false,true)){navigation="recovery: clear legal obstruction";return true;}
+                break;
+            }
+        }
+        return false;
+    }
     private void updateNavigationRecovery(boolean calm){
         BlockPos here=getPosition();
         if(progressAnchor==null||progressAnchor.distanceSq(here)>=4){
@@ -2026,11 +2152,11 @@ public final class SurvivorPlayer extends EntityPlayerMP {
             recoveringNavigation=true;recoveryAnchor=here.toImmutable();recoveryTarget=null;recoveryScan=age;
             recoveryDeadline=age+1200;buildRetry=age+1200;
             if(buildGoal!=null){skippedBlocks++;buildGoal=null;buildApproach=null;}
-            journey.deferForRecovery(2400);work.clear();invalidateRoute();
+            physicalGoal=null;journey.deferForRecovery(600);work.clear();invalidateRoute();
             SurvivorTrace.event(this,"navigation_recovery_start","failures="+navigationFailures+" origin="+here);
         }
         if(recoveringNavigation&&(here.distanceSq(recoveryAnchor)>=25||recoveryTarget!=null&&here.distanceSq(recoveryAnchor)>=4&&atNavigationGoal(recoveryTarget))){
-            recoveringNavigation=false;navigationFailures=0;recoveryTarget=null;recoveryRejected.clear();work.clear();work.afterPhysicalRecovery();invalidateRoute();
+            recoveringNavigation=false;navigationFailures=0;recoveryTarget=null;physicalGoal=null;recoveryRejected.clear();work.clear();work.afterPhysicalRecovery();journey.resumeAfterRecovery();invalidateRoute();
             SurvivorTrace.event(this,"navigation_recovery_complete","reached="+here);
         }else if(recoveringNavigation&&age>=recoveryDeadline){
             if(recoveryTarget!=null)recoveryRejected.put(recoveryTarget.toImmutable(),age+2400);
