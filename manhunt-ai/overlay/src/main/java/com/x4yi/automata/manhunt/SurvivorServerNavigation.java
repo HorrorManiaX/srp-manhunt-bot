@@ -112,7 +112,7 @@ public final class SurvivorServerNavigation {
         Route route=SurvivorRouteSearch.find(graph,new Cell(sx,sy,sz),goal,
             Math.min(32768,settings.maxExpandedNodes()),Math.min(320_000_000L,settings.maxDurationNanos()),()->cancelled!=null&&cancelled.get(),settings.allowScaffolding()?settings.availableScaffoldBlocks():0);
         if(cancelled!=null&&cancelled.get())return PathResult.EMPTY;
-        if(route.steps().isEmpty())return PathResult.EMPTY;
+        if(route.steps().isEmpty())return new PathResult(new long[0],new byte[0],route.complete(),route.expanded(),System.nanoTime()-start);
         long[] positions=new long[route.steps().size()];byte[] actions=new byte[positions.length];double[] heights=new double[positions.length];
         for(int i=0;i<positions.length;i++){
             Edge e=route.steps().get(i);Cell p=e.to();positions[i]=PackedPos.pack(p.x(),p.y(),p.z());actions[i]=e.action();heights[i]=e.feetY();
