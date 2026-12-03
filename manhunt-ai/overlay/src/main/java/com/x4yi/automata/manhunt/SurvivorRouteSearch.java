@@ -102,13 +102,28 @@ public final class SurvivorRouteSearch {
                 while(it.hasNext()){var old=it.next();if(old.getValue()>=cost){bestCost.remove(new State(edge.to,old.getKey()));it.remove();}}
                 frontier.put(used,cost);
                 bestCost.put(state,cost);
-                open.add(new Node(edge.to,current,edge,cost,cost+goal.heuristic(edge.to),used));
+                Node candidate=new Node(edge.to,current,edge,cost,cost+goal.heuristic(edge.to),used);
+                open.add(candidate);
+                // The expensive first physics expansion can consume the whole time
+                // slice. Its successors are already validated edges: keep their
+                // useful progress even if they have not been popped yet.
+                double ch=goal.heuristic(candidate.cell);
+                if(ch<goal.heuristic(closest.cell))closest=candidate;
+                for(int i=0;i<partial.length;i++){
+                    double score=ch+candidate.cost/COEFFICIENTS[i];
+                    if(score<partialScores[i]){partialScores[i]=score;partial[i]=candidate;}
+                }
+                if(graph.allowsDetour()&&ch<=initial+4&&(edge.action==0||edge.action==6||edge.action==7)){
+                    double moved=Math.abs(candidate.cell.x-start.x)+Math.abs(candidate.cell.y-start.y)+Math.abs(candidate.cell.z-start.z);
+                    double score=ch+candidate.cost*.18-Math.min(8,moved)*.8+graph.detourPenalty(candidate.cell);
+                    if(moved>=1&&score<detourScore){detourScore=score;detour=candidate;}
+                }
             }
         }
         if(cancelled.getAsBoolean())return new Route(List.of(),false,expanded);
         // As in Baritone, try several cost/heuristic coefficients for useful partial routes.
         for(int i=partial.length-1;i>=0;i--)if(partial[i]!=root&&goal.heuristic(partial[i].cell)<initial-1)return route(partial[i],false,expanded);
-        if(closest!=root&&goal.heuristic(closest.cell)<initial-1)return route(closest,false,expanded);
+        if(closest!=root&&goal.heuristic(closest.cell)<initial-.05)return route(closest,false,expanded);
         if(detour!=null&&!open.isEmpty())return route(detour,false,expanded);
         return new Route(List.of(),false,expanded);
     }
