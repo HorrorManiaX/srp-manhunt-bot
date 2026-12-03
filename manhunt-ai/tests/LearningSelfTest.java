@@ -39,6 +39,18 @@ public final class LearningSelfTest {
         check(c.choose("WOOD_CITY_OVERWORLD",MIXED,true,MIXED,NATURAL_WOOD)==NATURAL_WOOD,"resource alternative");
         c.observe("WOOD_CITY_OVERWORLD",MIXED,Double.NaN);
         check(c.snapshot().getProperty("WOOD_CITY_OVERWORLD.MIXED").startsWith("1,"),"reject nonfinite reward");
-        System.out.println("ManhuntAI learning regression: 11 checks passed");
+        var d=new SurvivorLearning();
+        var preferred=new Properties();preferred.setProperty(other,"GRAPH_EXIT");
+        d.replaceFileHints(preferred);
+        check(d.choose(other,null,false,skills)==GRAPH_EXIT,"live file hint applied");
+        d.replaceFileHints(new Properties());
+        check(d.choose(other,null,false,skills)==LOCAL_EXIT,"removed file hint rolls back");
+        d.hint(other,MICRO_EXIT);
+        d.replaceFileHints(preferred);
+        check(d.choose(other,null,false,skills)==GRAPH_EXIT,"explicit file hint overrides weak teacher prior");
+        d.replaceFileHints(new Properties());
+        check(d.choose(other,null,false,skills)==MICRO_EXIT,"rollback leaves teacher intact");
+        check(d.snapshot().isEmpty(),"hint reload never changes experience");
+        System.out.println("ManhuntAI learning regression: 16 checks passed");
     }
 }

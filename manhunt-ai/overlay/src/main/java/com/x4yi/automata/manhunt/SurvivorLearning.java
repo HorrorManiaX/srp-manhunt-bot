@@ -22,6 +22,7 @@ final class SurvivorLearning {
     static SurvivorLearning shared(){return SHARED;}
     private final Map<String,EnumMap<Skill,Stat>> tables=new TreeMap<>();
     private final Map<String,Skill> hints=new HashMap<>();
+    private Map<String,Skill> fileHints=Map.of();
     private static final class Stat {int trials,failures;double mean;}
     private long revision,storedRevision,nextIO;
     private boolean loaded,writing;
@@ -43,7 +44,7 @@ final class SurvivorLearning {
             // Optimism for novel skills, but repeated failure penalizes the incumbent.
             double q=a.trials==0?4.0:a.mean+1.6*Math.sqrt(Math.log(total+2.0)/(a.trials+1.0));
             q-=Math.min(4,a.failures)*.65;
-            if(hints.get(c)==s)q+=.35; // bounded prior, never an order
+            if(fileHints.getOrDefault(c,hints.get(c))==s)q+=.35; // bounded prior, never an order
             if(q>score){best=s;score=q;}
         }
         return best==null?allowed[0]:best;
@@ -60,6 +61,16 @@ final class SurvivorLearning {
         revision++;
     }
     synchronized void hint(String c,Skill s){if(contextValid(c)&&s!=null&&hints.size()<256)hints.put(c,s);}
+    synchronized void replaceFileHints(Properties policy){
+        var replacement=new HashMap<String,Skill>();
+        for(String context:new TreeSet<>(policy.stringPropertyNames())){
+            if(replacement.size()>=256)break;
+            if(!contextValid(context))continue;
+            try{replacement.put(context,Skill.valueOf(policy.getProperty(context).trim()));}
+            catch(IllegalArgumentException ignored){}
+        }
+        fileHints=Map.copyOf(replacement);
+    }
     synchronized String summary(String c,Skill... skills){
         StringBuilder b=new StringBuilder();
         for(Skill s:skills){Stat a=stat(c,s);if(b.length()>0)b.append("; ");b.append(s).append(":n=").append(a.trials).append(",reward=").append(Math.round(a.mean*100)/100.0).append(",fail=").append(a.failures);}
@@ -116,9 +127,7 @@ final class SurvivorLearning {
             try{
                 if(initial){restore(read(FILE));synchronized(this){loaded=true;} }
                 Properties policy=read(POLICY);
-                synchronized(this){
-                    for(String c:policy.stringPropertyNames())try{hint(c,Skill.valueOf(policy.getProperty(c).trim()));}catch(IllegalArgumentException ignored){}
-                }
+                replaceFileHints(policy);
                 if(!initial&&version!=storedRevision){
                     write(saved);
                     synchronized(this){storedRevision=version;}
