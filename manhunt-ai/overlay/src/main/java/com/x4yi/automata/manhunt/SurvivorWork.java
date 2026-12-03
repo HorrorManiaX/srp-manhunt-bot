@@ -86,7 +86,17 @@ final class SurvivorWork {
         if(n.hasKey("ai2Gun",10)){campaignGun=new ItemStack(n.getCompoundTag("ai2Gun"));gunRetryAt=age+1200;}
     }
     private boolean hasAdminMissionExceptCampaign(){var m=SurvivorMemory.missions(bot).mission(bot.getUniqueID());return !m.kind().isEmpty()&&!m.kind().equals("CAMPAIGN")&&!m.result().startsWith("выполнено");}
-    private int unproductiveRecoveries, blockedAreaUntil;
+    private int unproductiveRecoveries, blockedAreaUntil, diagnosticStalls;
+    private static final java.util.Set<String> REPLAN_DIAGNOSTICS=java.util.Set.of("WOOD","ROUTE","TOOL","HARVEST","STALL");
+    void learnDiagnosis(String code){
+        if(!enabled||!REPLAN_DIAGNOSTICS.contains(code)||bot.journey().expeditionActive()||bot.orders().active()||bot.schematic().active()||hasAdminMissionExceptCampaign())return;
+        if(target!=null&&interacting()&&!code.equals("TOOL")&&!code.equals("HARVEST"))return;
+        if(resourceSkill!=null&&resourceContext.equals(resourceContext()))resourceOutcome(-1,"diagnostic "+code);
+        if(++diagnosticStalls>=3){blockedResourceArea=bot.getPosition().toImmutable();blockedAreaUntil=bot.ageTicks()+12000;diagnosticStalls=0;}
+        if(target!=null)reject(target);if(destination!=null)reject(destination);
+        clear();recoveryRetry=age;nextPlan=age;
+        SurvivorTrace.event(bot,"learning_replan","diagnostic="+code+" campaign="+campaign);
+    }
     private static final SurvivorLearning.Skill[] WOOD_SKILLS={SurvivorLearning.Skill.MIXED,SurvivorLearning.Skill.NATURAL_WOOD,SurvivorLearning.Skill.CITY_SALVAGE,SurvivorLearning.Skill.WIDE_SURVEY,SurvivorLearning.Skill.RELOCATE};
     private static final SurvivorLearning.Skill[] ORE_SKILLS={SurvivorLearning.Skill.MIXED,SurvivorLearning.Skill.WIDE_SURVEY,SurvivorLearning.Skill.RELOCATE};
     private SurvivorLearning.Skill resourceSkill;
@@ -150,7 +160,7 @@ final class SurvivorWork {
             SurvivorTrace.event(bot,"resource_area_abandoned","origin="+blockedResourceArea+" reason=repeated recovery without harvest");
         }
     }
-    private void productiveProgress(){unproductiveRecoveries=0;blockedResourceArea=null;}
+    private void productiveProgress(){unproductiveRecoveries=0;diagnosticStalls=0;blockedResourceArea=null;}
     void prepareRecovery(){
         // Blacklist the failed approach, not the entire resource type or campaign.
         if(target!=null&&!interacting()){if(resourceSkill!=null&&resourceContext.equals(resourceContext()))resourceOutcome(-1,"resource approach trapped");reject(target);reject(destination);}
