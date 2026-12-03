@@ -93,6 +93,7 @@ final class SurvivorWork {
     private String resourceContext="";
     private int resourceEpisodeEnd,resourceFailures,resourceSuccesses;
     private boolean resourceRelocated;
+    private final java.util.EnumSet<SurvivorLearning.Skill> resourceFailedHere=java.util.EnumSet.noneOf(SurvivorLearning.Skill.class);
     private String resourceContext(){
         String terrain=SurvivorCityTerrain.active(world())?"CITY":"WILD";
         String type=task==SurvivorProgression.Task.WOOD||requestedOre==Blocks.LOG||requestedOre==Blocks.LOG2?"WOOD":"ORE";
@@ -105,16 +106,25 @@ final class SurvivorWork {
         learner.observe(resourceContext,resourceSkill,reward);
         SurvivorTrace.event(bot,"learning_outcome","context="+resourceContext+" skill="+resourceSkill+" reward="+reward+" reason="+reason+" "+learner.summary(resourceContext,resourceSkills(resourceContext)));
         if(reward<0&&++resourceFailures>=2){SurvivorLearningTeacher.review(resourceContext,resourceSkills(resourceContext));resourceFailures=0;}
-        if(reward>0){resourceFailures=0;resourceSuccesses++;}else resourceSuccesses=0;
+        if(reward>0){resourceFailures=0;resourceSuccesses++;resourceFailedHere.clear();}
+        else {resourceSuccesses=0;resourceFailedHere.add(resourceSkill);}
         var prior=resourceSkill;
+        var options=java.util.Arrays.stream(resourceSkills(resourceContext)).filter(s->!resourceFailedHere.contains(s)).toArray(SurvivorLearning.Skill[]::new);
+        if(options.length==0){
+            // All alternatives failed in this area. Change the environment instead of
+            // continuously re-trying the same shortlist against an unchanged wall.
+            blockedResourceArea=bot.getPosition().toImmutable();blockedAreaUntil=bot.ageTicks()+12000;
+            resourceFailedHere.clear();options=resourceSkills(resourceContext);
+            SurvivorTrace.event(bot,"learning_exhausted","context="+resourceContext+" all resource strategies failed; relocating");
+        }
         // Exploit a productive tactic for several harvests; then explore alternatives.
-        if(reward<0||resourceSuccesses%4==0)resourceSkill=learner.choose(resourceContext,prior,reward<0,resourceSkills(resourceContext));
+        if(reward<0||resourceSuccesses%4==0)resourceSkill=learner.choose(resourceContext,prior,reward<0,options);
         resourceEpisodeEnd=age+600;resourceRelocated=false;
     }
     private void ensureResourceSkill(){
         String ctx=resourceContext();
         if(resourceSkill==null||!ctx.equals(resourceContext)){
-            resourceContext=ctx;resourceSkill=SurvivorLearning.shared().choose(ctx,null,false,resourceSkills(ctx));resourceEpisodeEnd=age+600;resourceRelocated=false;
+            resourceContext=ctx;resourceFailedHere.clear();resourceSuccesses=0;resourceFailures=0;resourceSkill=SurvivorLearning.shared().choose(ctx,null,false,resourceSkills(ctx));resourceEpisodeEnd=age+600;resourceRelocated=false;
         }
     }
     private void resourceWatchdog(){
@@ -143,7 +153,7 @@ final class SurvivorWork {
     private void productiveProgress(){unproductiveRecoveries=0;blockedResourceArea=null;}
     void prepareRecovery(){
         // Blacklist the failed approach, not the entire resource type or campaign.
-        if(target!=null&&!interacting()){reject(target);reject(destination);}
+        if(target!=null&&!interacting()){if(resourceSkill!=null&&resourceContext.equals(resourceContext()))resourceOutcome(-1,"resource approach trapped");reject(target);reject(destination);}
         clear();
     }
     boolean recoveryHarvest(){
