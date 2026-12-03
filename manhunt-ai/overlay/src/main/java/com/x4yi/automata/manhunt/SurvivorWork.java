@@ -87,6 +87,43 @@ final class SurvivorWork {
     }
     private boolean hasAdminMissionExceptCampaign(){var m=SurvivorMemory.missions(bot).mission(bot.getUniqueID());return !m.kind().isEmpty()&&!m.kind().equals("CAMPAIGN")&&!m.result().startsWith("выполнено");}
     private int unproductiveRecoveries, blockedAreaUntil;
+    private static final SurvivorLearning.Skill[] WOOD_SKILLS={SurvivorLearning.Skill.MIXED,SurvivorLearning.Skill.NATURAL_WOOD,SurvivorLearning.Skill.CITY_SALVAGE,SurvivorLearning.Skill.WIDE_SURVEY,SurvivorLearning.Skill.RELOCATE};
+    private static final SurvivorLearning.Skill[] ORE_SKILLS={SurvivorLearning.Skill.MIXED,SurvivorLearning.Skill.WIDE_SURVEY,SurvivorLearning.Skill.RELOCATE};
+    private SurvivorLearning.Skill resourceSkill;
+    private String resourceContext="";
+    private int resourceEpisodeEnd,resourceFailures;
+    private boolean resourceRelocated;
+    private String resourceContext(){
+        String terrain=SurvivorCityTerrain.active(world())?"CITY":"WILD";
+        String type=task==SurvivorProgression.Task.WOOD||requestedOre==Blocks.LOG||requestedOre==Blocks.LOG2?"WOOD":"ORE";
+        return type+"_"+terrain+"_"+(world().provider.getDimension()==-1?"NETHER":world().provider.getDimension()==1?"END":"OVERWORLD");
+    }
+    private SurvivorLearning.Skill[] resourceSkills(String context){return context.startsWith("WOOD")?WOOD_SKILLS:ORE_SKILLS;}
+    private void resourceOutcome(double reward,String reason){
+        if(resourceSkill==null)return;
+        var learner=SurvivorLearning.shared();
+        learner.observe(resourceContext,resourceSkill,reward);
+        SurvivorTrace.event(bot,"learning_outcome","context="+resourceContext+" skill="+resourceSkill+" reward="+reward+" reason="+reason+" "+learner.summary(resourceContext,resourceSkills(resourceContext)));
+        if(reward<0&&++resourceFailures>=2){SurvivorLearningTeacher.review(resourceContext,resourceSkills(resourceContext));resourceFailures=0;}
+        if(reward>0)resourceFailures=0;
+        var prior=resourceSkill;
+        resourceSkill=learner.choose(resourceContext,prior,reward<0,resourceSkills(resourceContext));
+        resourceEpisodeEnd=age+600;resourceRelocated=false;
+    }
+    private void ensureResourceSkill(){
+        String ctx=resourceContext();
+        if(resourceSkill==null||!ctx.equals(resourceContext)){
+            resourceContext=ctx;resourceSkill=SurvivorLearning.shared().choose(ctx,null,false,resourceSkills(ctx));resourceEpisodeEnd=age+600;resourceRelocated=false;
+        }
+    }
+    private void resourceWatchdog(){
+        if(resourceSkill==null||!resourceContext.equals(resourceContext())||age<resourceEpisodeEnd)return;
+        if(target!=null&&interacting()){resourceEpisodeEnd=age+100;return;}
+        resourceOutcome(-1.5,"no verified resource progress");
+        if(target!=null){reject(target);reject(destination);}
+        if(recoveryGoal!=null){reject(recoveryGoal);recoveryGoal=null;}
+        clear();scanOrigin=null;scanCursor=0;recoveryRetry=age;
+    }
     private BlockPos blockedResourceArea;
     private double areaDistance(BlockPos p){
         if(blockedResourceArea==null)return 0;
@@ -163,6 +200,7 @@ final class SurvivorWork {
         if(routeRecoveryFailures>=3)recoveryRetry=age;
         if(!p.equals(failedRouteGoal)){failedRouteGoal=p;failedRouteCount=0;}
         if(++failedRouteCount<2)return;
+        resourceOutcome(-1.0,"repeated resource route failure");
         rememberArea(p,true);
         reject(p);reject(target);reject(expedition);reject(salvage);clear();failedRouteGoal=null;failedRouteCount=0;searchStatus="route rejected";
     }
@@ -369,6 +407,8 @@ final class SurvivorWork {
         if(wood)woodSeen++;
         if(!SurvivorPermissions.allowed(bot,p,false)){if(wood){woodDenied++;if(woodDenied%16==1)SurvivorTrace.event(bot,"resource_permission_denied","target="+p+" spawnProtected="+bot.getServer().isBlockProtected(world(),p,bot));}reject(p);return false;}
         if(!visible(p)&&p.distanceSq(bot.getPosition())>12*12)return false;
+        if(!immediatelyReachable&&wood&&resourceSkill==SurvivorLearning.Skill.NATURAL_WOOD&&world().getBlockState(p).getBlock()==Blocks.PLANKS)return false;
+        if(!immediatelyReachable&&wood&&resourceSkill==SurvivorLearning.Skill.CITY_SALVAGE&&world().getBlockState(p).getBlock()!=Blocks.PLANKS)return false;
         // Salvage city planks, not the immediate camp structure or a player claim.
         if(world().getBlockState(p).getBlock()==Blocks.PLANKS&&p.distanceSq(home)<64)return false;
         BlockPos stand=bot.getDistanceSqToCenter(p)<=16&&visible(p)?bot.getPosition():adjacent(p);
@@ -380,8 +420,11 @@ final class SurvivorWork {
         return true;
     }
     private boolean findResource(){
+        ensureResourceSkill();
         if(target!=null)return true;
-        if(task==SurvivorProgression.Task.WOOD||requestedOre==Blocks.LOG||requestedOre==Blocks.LOG2){
+        if(resourceSkill==SurvivorLearning.Skill.RELOCATE&&!resourceRelocated){resourceRelocated=true;if(relocate())return true;}
+        
+        if(resourceSkill!=SurvivorLearning.Skill.CITY_SALVAGE&&(task==SurvivorProgression.Task.WOOD||requestedOre==Blocks.LOG||requestedOre==Blocks.LOG2)){
             for(int i=0;i<8;i++){BlockPos p=tree.nextLog();if(p==null)break;if(selectResource(p))return true;}
         }
         if(requestedOre!=veinBlock||requestedMeta!=veinMeta){vein.clear();veinBlock=requestedOre;veinMeta=requestedMeta;}
@@ -422,7 +465,7 @@ final class SurvivorWork {
         // Do not exhaust a huge stationary resource survey inside the protected spawn.
         // Once the nearby scan is exhausted, leave through a legal walking route.
         boolean protectedArea=bot.getServer().isBlockProtected(world(),bot.getPosition(),bot);
-        if(scanCursor<SCAN_SIZE&&!(protectedArea&&scanCursor>=1024)&&!(SurvivorCityTerrain.active(world())&&scanCursor>=6144))return true;
+        if(scanCursor<SCAN_SIZE&&!(protectedArea&&scanCursor>=1024)&&!(SurvivorCityTerrain.active(world())&&scanCursor>=(resourceSkill==SurvivorLearning.Skill.WIDE_SURVEY?18000:6144)))return true;
         failedScans++;
         if(age<nextExpedition)return true;
         nextExpedition=age+100;
@@ -473,6 +516,7 @@ final class SurvivorWork {
         advanceWorkClock();
         updateTaskClock();
         if(!enabled||stressed&&age%10!=0)return;
+        if(resourceSkill!=null&&(target!=null||recoveryGoal!=null||expedition!=null||task==SurvivorProgression.Task.WOOD||task==SurvivorProgression.Task.STONE))resourceWatchdog();
         if(recoveryGoal!=null){
             // A nearby legal wood source is more valuable than finishing relocation when basic supplies are missing.
             if(age>=nextCloseWood&&stock().logs()==0&&stock().planks()<4){
@@ -962,6 +1006,7 @@ final class SurvivorWork {
             BlockPos p=target;boolean natural=tree.natural(p,state);resetMining();
             boolean harvested=bot.interactionManager.tryHarvestBlock(p);
             if(harvested){
+                if(resourceSkill!=null&&resourceContext.equals(resourceContext()))resourceOutcome(3.0,"verified block harvested");
                 productiveProgress();routeRecoveryFailures=Math.max(0,routeRecoveryFailures-1);memory().count(bot.getUniqueID(),"mined");tree.harvested(p,state,natural);bot.resourceHarvested(p);
                 if(requestedOre!=null&&com.x4yi.automata.ai.jobs.ModdedOreCatalog.isOreBlock(world(),p,state)){
                     veinBlock=requestedOre;veinMeta=requestedMeta;
