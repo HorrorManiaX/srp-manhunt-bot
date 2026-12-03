@@ -1066,12 +1066,41 @@ public final class SurvivorPlayer extends EntityPlayerMP {
     net.minecraft.util.DamageSource recentDamageCause(){return age-damageCauseAge<=100?recentDamageCause:null;}
     private EntityLivingBase vagrantTarget;
     private BlockPos vagrantWander;
-    private int nextVagrantTargetScan,nextVagrantWander;
+    private int nextVagrantTargetScan,nextVagrantWander,vagrantRouteFailures;
+    private BlockPos vagrantNavGoal;
+    private int vagrantNavSince;
+    private void navigateVagrant(BlockPos goal){
+        if(goal==null)return;
+        if(vagrantNavGoal==null||vagrantNavGoal.distanceSq(goal)>16){
+            invalidateRoute();vagrantNavGoal=goal.toImmutable();vagrantNavSince=age;vagrantRouteFailures=0;
+        }
+        if(atNavigationGoal(vagrantNavGoal))return;
+        if(pending!=null&&!pending.isDone()&&age-submittedAt>=80){invalidateRoute();nextPlan=age+10;vagrantRouteFailures++;}
+        if(pending!=null&&pending.isDone()){
+            try{path=pending.getNow(PathResult.EMPTY);}catch(RuntimeException ex){path=PathResult.EMPTY;}
+            pending=null;step=0;
+            if(submittedFrom!=null&&getPosition().distanceSq(submittedFrom)>4){path=PathResult.EMPTY;nextPlan=age+5;}
+            else if(path.length()==0){vagrantRouteFailures++;nextPlan=age+20;}
+        }
+        if(vagrantRouteFailures>=3||age-vagrantNavSince>=600){
+            if(vagrantTarget==null){vagrantWander=null;nextVagrantWander=age;}
+            invalidateRoute();vagrantNavGoal=null;nextPlan=age+20;return;
+        }
+        if(step<path.length()){followPath();if(moveForward>0&&getFoodStats().getFoodLevel()>6)setSprinting(true);return;}
+        if(pending==null&&age>=nextPlan&&(onGround||isInWater()||isOnLadder())&&world.isBlockLoaded(vagrantNavGoal)){
+            nextPlan=age+15;submittedAt=age;submittedFrom=getPosition();submittedGoal=vagrantNavGoal;plannedGoal=vagrantNavGoal;cancelled=new AtomicBoolean();
+            pending=PathfindingExecutor.submitServerGoal(world,getPosition(),vagrantNavGoal,2,
+                new PathfindingSettings(false,true,false,SurvivorSpatialPolicy.nodeBudget(stressed,searchDifficulty),2,0,SurvivorSpatialPolicy.timeBudget(stressed,searchDifficulty),true),cancelled,pathPenalties(vagrantNavGoal),null,new SurvivorContinuousPhysics.Pose(posX,posY,posZ),navigationPhysicsProfile());
+            navigation="vagrant path planning";
+        }else if(pending==null)walkLocal(vagrantNavGoal);
+    }
     private boolean vagrantMode;
     // Do not run human equipment, food, factories or anti-parasite tactics on a vagrant.
     // Reuse ordinary movement and Cotesia's own melee capability.
     private void driveVagrant(){
-        if(!vagrantMode){vagrantMode=true;invalidateRoute();target=null;loot=null;SurvivorWeapons.cancelReload(this);cancelActiveUse();}
+        if(!vagrantMode){vagrantMode=true;invalidateRoute();vagrantNavGoal=null;vagrantRouteFailures=0;target=null;loot=null;SurvivorWeapons.cancelReload(this);cancelActiveUse();}
+        if(age%1200==0){var it=routeFailures.long2FloatEntrySet().iterator();while(it.hasNext()){var e=it.next();float v=e.getFloatValue()-40;if(v<=0)it.remove();else e.setValue(v);}}
+        if(age>=nextTraceSnapshot){nextTraceSnapshot=age+200;SurvivorTrace.event(this,"snapshot",progressReport()+"\nterrain="+traceTerrain(getPosition()));}
         moveForward=0;moveStrafing=0;setSprinting(false);
         if(age>=nextVagrantTargetScan){
             nextVagrantTargetScan=age+(stressed?30:10);
@@ -1084,19 +1113,20 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         if(vagrantTarget!=null&&vagrantTarget.isEntityAlive()&&vagrantTarget.world==world&&canEntityBeSeen(vagrantTarget)){
             activity="vagrant hunt";
             if(getDistanceSq(vagrantTarget)<=9){
+                if(pending!=null||step<path.length())invalidateRoute();vagrantNavGoal=null;
                 lookAt(vagrantTarget.posX,vagrantTarget.posY+vagrantTarget.getEyeHeight(),vagrantTarget.posZ);
                 if(age>=nextAttack){SurvivorFaction.nativeAttack(this,vagrantTarget);swingArm(EnumHand.MAIN_HAND);nextAttack=age+10;}
-            }else walkLocal(vagrantTarget.getPosition());
+            }else navigateVagrant(vagrantTarget.getPosition());
         }else{
             activity="vagrant patrol";
-            if(age>=nextVagrantWander||vagrantWander==null||getDistanceSqToCenter(vagrantWander)<4){
-                nextVagrantWander=age+100;vagrantWander=null;
+            if(vagrantWander==null||getDistanceSqToCenter(vagrantWander)<4||age>=nextVagrantWander&&pending==null&&step>=path.length()){
+                nextVagrantWander=age+300;vagrantWander=null;
                 for(int i=0;i<12;i++){
                     BlockPos p=getPosition().add(getRNG().nextInt(25)-12,0,getRNG().nextInt(25)-12);
                     if(standable(p)){vagrantWander=p;break;}
                 }
             }
-            if(vagrantWander!=null)walkLocal(vagrantWander);
+            if(vagrantWander!=null)navigateVagrant(vagrantWander);
         }
         onUpdateEntity();
     }
@@ -1917,6 +1947,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         BlockPos node=new BlockPos(PackedPos.unpackX(packed),PackedPos.unpackY(packed),PackedPos.unpackZ(packed));
         SurvivorTrace.event(this,"step_rejected","reason="+reason+" action="+(step<path.length()?path.getAction(step):-1)+" node="+node+" goal="+plannedGoal+" step="+step+"/"+path.length()+" ground="+onGround+" yaw="+rotationYaw+" motion="+motionX+","+motionY+","+motionZ+" currentTerrain="+traceTerrain(getPosition())+" nodeTerrain="+traceTerrain(node));
         markRouteFailure(packed);routeResets++;routeStepRejected++;lastRouteFailure=reason;
+        if(vagrantMode){vagrantRouteFailures++;invalidateRoute();navigation=reason;nextPlan=age+10;return;}
         noteNavigationFailure(plannedGoal);
         BlockPos failed=plannedGoal;
         if(taskArbiter.current()==SurvivorTaskArbiter.Chain.COMBAT||taskArbiter.current()==SurvivorTaskArbiter.Chain.SURVIVAL)abandonEscape(failed);
