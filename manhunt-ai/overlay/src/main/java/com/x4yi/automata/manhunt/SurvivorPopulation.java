@@ -21,7 +21,7 @@ final class SurvivorPopulation {
     private Configuration config;
     private boolean enabled, siegeKit,autoRespawn,respawnsPaused,srpEscape;
     private int target,failures,respawnSeconds,respawnCursor,srpRespawnSeconds;
-    private long nextRespawn;
+    private long nextRespawn,nextRestore=100;
     private final Random random=new Random();
     private long tick,nextJoin=SurvivorPopulationPolicy.joinDelay(random);
     private BlockPos camp;
@@ -90,6 +90,7 @@ final class SurvivorPopulation {
             String name=freshName(server,world,service);
             if(name==null){reinforcementStatus="no unused name";nextReinforcement=tick+6000;return;}
             BlockPos site=pickSite(world,service,true);
+            if(site==null)site=world.getSpawnPoint();
             if(site!=null&&service.autoSpawn(server,world,name,site,siegeKit)){
                 if(camp==null)camp=site;
                 pendingReinforcements=SurvivorPopulationPolicy.completeReinforcement(pendingReinforcements);
@@ -107,12 +108,13 @@ final class SurvivorPopulation {
         nextReinforcement=tick+SurvivorPopulationPolicy.retryDelay(++failures);
     }
     void suppress(String name){suppressed.add(canonical(name));}
+    void unsuppress(String name){String k=canonical(name);suppressed.remove(k);cooldown.remove(k);}
     void lost(String name,boolean death){
         String k=canonical(name);
         if(death){cooldown.remove(k);}
         else cooldown.put(k,tick+6000);
     }
-    void reset(){config=null;tick=0;nextRespawn=0;respawnCursor=0;nextJoin=SurvivorPopulationPolicy.joinDelay(random);failures=0;camp=null;pendingReinforcements=0;nextReinforcement=0;reinforcementStatus="idle";sample=0;candidateCursor=0;resumeCursor=0;suppressed.clear();cooldown.clear();deaths.clear();}
+    void reset(){config=null;tick=0;nextRespawn=0;nextRestore=100;respawnCursor=0;nextJoin=SurvivorPopulationPolicy.joinDelay(random);failures=0;camp=null;pendingReinforcements=0;nextReinforcement=0;reinforcementStatus="idle";sample=0;candidateCursor=0;resumeCursor=0;suppressed.clear();cooldown.clear();deaths.clear();}
     void tick(MinecraftServer server,SurvivorService service,boolean stressed){
         tick+=20;init();
         WorldServer ow=server.getWorld(0);
@@ -121,35 +123,29 @@ final class SurvivorPopulation {
             nextRespawn=tick+20;
             if(respawn(server,ow,service,stressed))return;
         }
+        // Saved players reconnect independently of randomized new recruit timing.
+        if(enabled&&!stressed&&ow!=null&&tick>=nextRestore&&service.activeCount()<SurvivorPopulationPolicy.capacity(target)){
+            nextRestore=tick+100;
+            if(restoreSaved(server,ow,service)){status="restored saved session";failures=0;return;}
+        }
         if(tick<nextJoin)return;
-        if(enabled&&!stressed&&ow!=null&&service.activeCount()<SurvivorPopulationPolicy.capacity(target)&&restoreSaved(server,ow,service)){success();return;}
         if(!SurvivorPopulationPolicy.mayJoin(enabled,stressed,service.activeCount(),target,tick,nextJoin)){status=!enabled?"disabled":stressed?"server load":service.activeCount()>=target?"full":"waiting";return;}
         WorldServer world=server.getWorld(0);
         if(world==null){status="overworld unavailable";nextJoin=tick+200;return;}
         for(WorldServer loaded:server.worlds)if(loaded!=null)SurvivorRoster.get(loaded);
         status="no eligible candidate";
-        // Exactly one candidate attempt per pass. Restore only loaded snapshots.
+        // Exactly one new recruit attempt per pass; saved sessions use their own login timer.
         for(int attempt=0;attempt<SurvivorPopulationPolicy.creatorCount();attempt++){
             String full=SurvivorPopulationPolicy.reinforcementName(Math.floorMod(candidateCursor++,SurvivorPopulationPolicy.creatorCount())),k=canonical(full);
             if(suppressed.contains(k)||cooldown.getOrDefault(k,0L)>tick||service.activeName(full)||(server.getPlayerList().getPlayerByUsername(full)!=null||server.getPlayerList().getPlayerByUsername("AI_"+full)!=null))continue;
             try{
                 SurvivorRoster roster=SurvivorRoster.get(world);
-                if(roster.retired(k)||roster.recruited(k))continue;
-                if(roster.contains(k)){
-                    int dim=SurvivorRoster.dimension(roster.snapshot(k));
-                    WorldServer savedWorld=net.minecraftforge.common.DimensionManager.getWorld(dim);
-                    if(savedWorld==null&&net.minecraftforge.common.DimensionManager.isDimensionRegistered(dim)&&(dim!=-1||server.getAllowNether())){net.minecraftforge.common.DimensionManager.initDimension(dim);savedWorld=net.minecraftforge.common.DimensionManager.getWorld(dim);}
-                    if(savedWorld==null){status="parked "+full+": dimension "+dim+" unavailable";continue;}
-                    if(service.autoResume(server,savedWorld,k,null)){success();return;}
-                    // Never relocate a saved traveller into another dimension or away from an unknown portal.
-                    status="parked "+full+": saved site unavailable; preserving snapshot";
-                    continue;
-                }
+                if(roster.retired(k)||roster.recruited(k)||roster.contains(k))continue;
                 if(service.parkedElsewhere(server,k)){status="parked "+full+" in another dimension";continue;}
                 var death=roster.death(k);
                 if(death.getBoolean("pending")){status="respawn pending for "+full;continue;}
                 BlockPos site=pickSite(world,service,false);
-                if(site==null){status="no safe loaded site for "+full;break;}
+                if(site==null)site=world.getSpawnPoint();
                 if(service.autoSpawn(server,world,full,site,siegeKit)){if(camp==null)camp=site;success();return;}status="spawn denied for "+full;
             }catch(Exception | LinkageError ex){
                 cooldown.put(k,tick+6000);

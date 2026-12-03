@@ -785,24 +785,24 @@ public final class SurvivorService extends CommandBase {
             sender.sendMessage(new TextComponentString("AI parked: "+args[1]));return;
         }
         if((args.length==2||args.length==5)&&args[0].equals("resume")){
-            if(!(sender.getEntityWorld() instanceof WorldServer world))throw new CommandException("Server world required");
-            String k=key(args[1]);
-            var snapshot=SurvivorRoster.get(world).snapshot(k);
-            if(snapshot!=null&&SurvivorRoster.dimension(snapshot)!=world.provider.getDimension())throw new CommandException("Saved in dimension "+SurvivorRoster.dimension(snapshot)+"; automatic restore uses that dimension");
-            if(snapshot==null)throw new CommandException("No snapshot in this dimension");
-            BlockPos saved=SurvivorRoster.position(snapshot);
-            BlockPos pos=args.length==5?parseBlockPos(sender,args,2,false):saved;
+            if(!(sender.getEntityWorld() instanceof WorldServer commandWorld))throw new CommandException("Server world required");
+            String k=key(args[1]);var roster=SurvivorRoster.get(commandWorld);
+            if(roster.retired(k))throw new CommandException("AI survivor permanently retired this season");
+            var snapshot=roster.snapshot(k);
+            if(snapshot==null)throw new CommandException("No saved AI session");
             boolean relocated=args.length==5;
-            if(args.length==2&&!savedSite(world,pos)){
-                BlockPos anchor=sender instanceof EntityPlayerMP?sender.getPosition():overworldCamp(world);
-                if(anchor==null)anchor=broAnchor(world);
-                if(anchor!=null)pos=nearResumeSite(world,anchor);
-                if(pos==null||!resumeSite(world,pos))throw new CommandException("Saved position unavailable at "+saved+"; use /manhuntai resume "+args[1]+" <x> <y> <z> in a safe loaded area");
-                relocated=true;
+            int dim=SurvivorRoster.dimension(snapshot);
+            WorldServer world=commandWorld;
+            if(!relocated){
+                world=loginWorld(server,dim);
+                if(world==null)throw new CommandException("Saved dimension unavailable: "+dim);
+            }else if(dim!=world.provider.getDimension()){
+                throw new CommandException("Saved in dimension "+dim+"; resume without coordinates first");
             }
-            if(!(relocated?resumeSite(world,pos):savedSite(world,pos)))throw new CommandException("Resume position unsafe, occupied or unloaded: "+pos);
-            if(!restoreParked(server,world,k,pos,relocated))throw new CommandException("AI identity, permissions or capacity conflict; snapshot preserved");
-            sender.sendMessage(new TextComponentString("Resumed "+args[1]+" at "+pos+(relocated?" (relocated; inventory preserved)":"")));return;
+            BlockPos pos=relocated?parseBlockPos(sender,args,2,false):SurvivorRoster.position(snapshot);
+            if(!restoreParked(server,world,k,pos,relocated))throw new CommandException("AI login failed: capacity, identity, dimension or physical collision; snapshot preserved");
+            population.unsuppress(k);
+            sender.sendMessage(new TextComponentString("Resumed "+args[1]+" at "+bots.get(k).getPosition()+"; inventory and faction preserved"));return;
         }
         if((args.length==2&&args[0].equals("furnace"))||(args.length==3&&args[0].equals("smelt"))){
             SurvivorPlayer bot=bots.get(key(args[1]));
@@ -987,12 +987,18 @@ public final class SurvivorService extends CommandBase {
         if (!(sender.getEntityWorld() instanceof WorldServer world)) throw new CommandException("Server world required");
         if(SurvivorRoster.get(world).retired(key(name)))throw new CommandException("AI survivor permanently retired this season");
         BlockPos pos = sender.getPosition();
-        for(WorldServer dimension:server.worlds)if(dimension!=null&&SurvivorRoster.get(dimension).contains(key(name)))throw new CommandException("Parked AI already uses this name; resume it instead");
-        if (!standable(world,pos)) throw new CommandException("Choose a loaded, standable location");
+        var saved=SurvivorRoster.get(world).snapshot(key(name));
+        if(saved!=null){
+            if(SurvivorRoster.dimension(saved)!=world.provider.getDimension())throw new CommandException("AI saved in another dimension; use resume "+name);
+            if(!restoreParked(server,world,key(name),pos,true))throw new CommandException("AI login failed; snapshot preserved");
+            population.unsuppress(name);
+            sender.sendMessage(new TextComponentString("Resumed "+name+" at "+bots.get(key(name)).getPosition()+"; inventory and faction preserved"));return;
+        }
         UUID uuid = UUID.nameUUIDFromBytes(("ManhuntAI:" + name).getBytes(StandardCharsets.UTF_8));
         SurvivorPlayer bot = new SurvivorPlayer(server, world, new GameProfile(uuid, name), pos);
         SurvivorRoster roster=SurvivorRoster.get(world);if(roster.recruited(key(name)))bot.inventory.clear();
-        activate(server,world,bot);roster.markRecruited(key(name));roster.acknowledgeRespawn(key(name));
+        if(!prepareLogin(world,bot)){bot.cancelPlanning();throw new CommandException("Could not load a collision-free login position");}
+        activate(server,world,bot);roster.markRecruited(key(name));roster.acknowledgeRespawn(key(name));population.unsuppress(name);
         sender.sendMessage(new TextComponentString("Spawned " + name + " (AI, not counted as an authenticated user)"));
     }
     static boolean standable(WorldServer world,BlockPos pos){return SurvivorTerrain.stand(world,pos);}
@@ -1016,10 +1022,10 @@ public final class SurvivorService extends CommandBase {
     boolean occupied(WorldServer world,BlockPos p){for(SurvivorPlayer bot:bots.values())if(bot.world==world&&bot.getDistanceSqToCenter(p)<16)return true;return false;}
     boolean autoSpawn(MinecraftServer server,WorldServer world,String name,BlockPos pos,boolean siegeKit)throws CommandException{
         name=plainName(name);
-        String k=key(name);if(SurvivorRoster.get(world).retired(k)||bots.size()>=MAX||activeName(name)||server.getPlayerList().getPlayerByUsername(name)!=null||!standable(world,pos))return false;
+        String k=key(name);if(SurvivorRoster.get(world).retired(k)||bots.size()>=MAX||activeName(name)||server.getPlayerList().getPlayerByUsername(name)!=null||pos==null)return false;
         UUID uuid=UUID.nameUUIDFromBytes(("ManhuntAI:"+name).getBytes(StandardCharsets.UTF_8));
         SurvivorPlayer bot=new SurvivorPlayer(server,world,new GameProfile(uuid,name),pos);
-        if(!SurvivorPermissions.allowed(bot,pos,true)){bot.cancelPlanning();return false;}
+        if(!prepareLogin(world,bot)){bot.cancelPlanning();return false;}
         SurvivorRoster roster=SurvivorRoster.get(world);
         if(roster.recruited(k)){bot.inventory.clear();}
         else if(siegeKit)bot.equipSiegeStarter();
@@ -1028,28 +1034,14 @@ public final class SurvivorService extends CommandBase {
     }
     boolean respawnDead(MinecraftServer server,WorldServer world,String k,String name,net.minecraft.nbt.NBTTagCompound death,boolean allowEscape)throws CommandException{
         if(SurvivorRoster.get(world).retired(k)||!name.matches("[A-Za-z0-9_]{1,16}")||!key(name).equals(k)||activeName(name)||bots.size()>=MAX||server.getPlayerList().getPlayerByUsername(name)!=null)return false;
-        BlockPos pos=null;
-        java.util.List<BlockPos> anchors=new ArrayList<>();
-        if(death.hasKey("bed"))anchors.add(BlockPos.fromLong(death.getLong("bed")));
-        if(death.getInteger("dim")==0&&death.hasKey("home"))anchors.add(BlockPos.fromLong(death.getLong("home")));
-        anchors.add(world.getSpawnPoint());
-        BlockPos camp=overworldCamp(world);if(camp!=null)anchors.add(camp);
-        anchors.addAll(safeHumanAnchors(world));
-        BlockPos fatal=death.getInteger("dim")==0&&death.hasKey("pos")?BlockPos.fromLong(death.getLong("pos")):null;
-        boolean repeated=death.getInteger("recentCount")>=2&&fatal!=null;
-        for(BlockPos anchor:anchors){
-            if(repeated&&anchor.distanceSq(fatal)<32*32)continue;
-            if(resumeSite(world,anchor)){pos=anchor;break;}
-            if(world.isBlockLoaded(anchor)){pos=nearResumeSite(world,anchor);if(pos!=null&&(!repeated||pos.distanceSq(fatal)>=32*32))break;pos=null;}
+        // Vanilla-style respawn: valid bed, otherwise the world spawn.
+        BlockPos bed=death.hasKey("bed")?BlockPos.fromLong(death.getLong("bed")):null;
+        BlockPos bedSpawn=null;
+        if(bed!=null&&validLoginCoordinates(bed.getX()+.5,bed.getY(),bed.getZ()+.5)){
+            world.getChunkProvider().provideChunk(bed.getX()>>4,bed.getZ()>>4);
+            bedSpawn=net.minecraft.entity.player.EntityPlayer.getBedSpawnLocation(world,bed,false);
         }
-        if(pos==null&&repeated){
-            for(int radius:new int[]{32,48,64}){for(int i=0;i<8;i++){
-                double angle=i*Math.PI/4;BlockPos col=fatal.add(Math.round(Math.cos(angle)*radius),0,Math.round(Math.sin(angle)*radius));
-                for(int dy:new int[]{0,1,-1,4,-4,8,-8}){BlockPos candidate=col.up(dy);if(resumeSite(world,candidate)&&SurvivorTerrain.safeExits(world,candidate)>=2){pos=candidate;break;}}
-                if(pos!=null)break;
-            }if(pos!=null)break;}
-        }
-        if(pos==null)return false;
+        BlockPos pos=bedSpawn!=null?bedSpawn:world.getSpawnPoint();
         BlockPos ordinary=pos;
         var roster=SurvivorRoster.get(world);
         boolean escaped=false;
@@ -1060,9 +1052,9 @@ public final class SurvivorService extends CommandBase {
             }else{
                 roster.markEscapeAttempt(k,null);
                 dest=SurvivorSrpEscape.destination(world,ordinary);
-                if(dest!=null&&resumeSite(world,dest))roster.markEscapeAttempt(k,dest);else dest=null;
+                if(dest!=null&&validLoginCoordinates(dest.getX()+.5,dest.getY(),dest.getZ()+.5))roster.markEscapeAttempt(k,dest);else dest=null;
             }
-            if(dest!=null&&resumeSite(world,dest)){pos=dest;escaped=true;}
+            if(dest!=null&&validLoginCoordinates(dest.getX()+.5,dest.getY(),dest.getZ()+.5)){pos=dest;escaped=true;}
         }
         UUID uuid;
         try{uuid=UUID.fromString(death.getString("uuid"));}catch(IllegalArgumentException ex){uuid=UUID.nameUUIDFromBytes(("ManhuntAI:"+name).getBytes(StandardCharsets.UTF_8));}
@@ -1071,10 +1063,13 @@ public final class SurvivorService extends CommandBase {
         bot.autonomous(!death.hasKey("autonomous")||death.getBoolean("autonomous"));
         bot.industry(!death.hasKey("industry")||death.getBoolean("industry"));
         bot.backfill(death.getBoolean("backfill"));
-        if(!SurvivorPermissions.allowed(bot,pos,true)){
-            bot.cancelPlanning();
-            if(escaped)roster.markEscapeAttempt(k,null); // Fall back to ordinary respawn on next pass.
-            return false;
+        if(bedSpawn!=null)bot.setSpawnPoint(bed,false);
+        if(!prepareLogin(world,bot)){
+            if(!escaped){bot.cancelPlanning();return false;}
+            roster.markEscapeAttempt(k,null);
+            bot.setPositionAndRotation(ordinary.getX()+.5,ordinary.getY(),ordinary.getZ()+.5,0,0);
+            escaped=false;
+            if(!prepareLogin(world,bot)){bot.cancelPlanning();return false;}
         }
         if(!roster.restoreFaction(k,bot,death,true)){
             bot.cancelPlanning();throw new CommandException("Saved Cotesia faction could not be restored; respawn deferred");
@@ -1085,50 +1080,59 @@ public final class SurvivorService extends CommandBase {
         if(escaped)AutomataMod.LOGGER.info("Manhunt AI {} accepted native SRP escape offer",name);
         return true;
     }
-    private boolean savedSite(WorldServer world,BlockPos pos){
-        if(pos==null||pos.getY()<1||pos.getY()>253||!world.getWorldBorder().contains(pos))return false;
-        // One existing chunk may be read from disk like a player login; never generate terrain or retain tickets.
-        if(!world.isBlockLoaded(pos)&&world.getChunkProvider().loadChunk(pos.getX()>>4,pos.getZ()>>4)==null)return false;
-        return standable(world,pos)&&world.getEntitiesWithinAABB(net.minecraft.entity.player.EntityPlayer.class,new net.minecraft.util.math.AxisAlignedBB(pos).grow(.2,1,.2)).isEmpty();
-    }
-    private boolean resumeSite(WorldServer world,BlockPos pos){
-        if(pos==null||!standable(world,pos)||occupied(world,pos))return false;
-        if(!world.getEntitiesWithinAABB(net.minecraft.entity.player.EntityPlayer.class,new net.minecraft.util.math.AxisAlignedBB(pos).grow(1)).isEmpty())return false;
-        return world.getEntitiesWithinAABB(net.minecraft.entity.EntityLivingBase.class,new net.minecraft.util.math.AxisAlignedBB(pos).grow(12),e->e.isEntityAlive()&&com.x4yi.automata.compat.ManhuntCompat.isHostile(e)).isEmpty();
-    }
-    private BlockPos nearResumeSite(WorldServer world,BlockPos origin){
-        for(int radius:new int[]{4,6,8,12}){
-            for(int i=0;i<8;i++){
-                double angle=i*Math.PI/4;
-                BlockPos column=origin.add(Math.round(Math.cos(angle)*radius),0,Math.round(Math.sin(angle)*radius));
-                for(int dy:new int[]{0,1,-1,2,-2}){
-                    BlockPos p=column.up(dy);
-                    if(resumeSite(world,p)&&!homeTooClose(world,p)&&SurvivorTerrain.safeExits(world,p)>0)return p;
-                }
-            }
+    private static WorldServer loginWorld(MinecraftServer server,int dim){
+        WorldServer world=net.minecraftforge.common.DimensionManager.getWorld(dim);
+        if(world==null&&net.minecraftforge.common.DimensionManager.isDimensionRegistered(dim)&&(dim!=-1||server.getAllowNether())){
+            net.minecraftforge.common.DimensionManager.initDimension(dim);
+            world=net.minecraftforge.common.DimensionManager.getWorld(dim);
         }
-        return null;
+        return world;
+    }
+    private static boolean validLoginCoordinates(double x,double y,double z){
+        return Double.isFinite(x)&&Double.isFinite(y)&&Double.isFinite(z)
+            &&Math.abs(x)<=29999984&&Math.abs(z)<=29999984&&Math.abs(y)<=29999984;
+    }
+    // Vanilla-like login: load/generate destination terrain before testing the body.
+    // Water, air, enemies and other players do not prevent login.
+    private static boolean prepareLogin(WorldServer world,SurvivorPlayer bot){
+        double x=bot.posX,y=bot.posY,z=bot.posZ;
+        if(!validLoginCoordinates(x,y,z))return false;
+        var box=bot.getEntityBoundingBox();
+        int minX=net.minecraft.util.math.MathHelper.floor(box.minX)>>4,maxX=net.minecraft.util.math.MathHelper.floor(box.maxX)>>4;
+        int minZ=net.minecraft.util.math.MathHelper.floor(box.minZ)>>4,maxZ=net.minecraft.util.math.MathHelper.floor(box.maxZ)>>4;
+        for(int cx=minX;cx<=maxX;cx++)for(int cz=minZ;cz<=maxZ;cz++){
+            if(world.getChunkProvider().getLoadedChunk(cx,cz)==null&&world.getChunkProvider().provideChunk(cx,cz)==null)return false;
+        }
+        for(int i=0;i<257;i++){
+            if(world.getCollisionBoxes(null,bot.getEntityBoundingBox()).isEmpty()){
+                if(i>0){bot.motionY=0;bot.fallDistance=0;}
+                return true;
+            }
+            if(bot.posY>=256)return false;
+            bot.setPosition(x,Math.max(-1,bot.posY+1),z);
+        }
+        return false;
     }
     boolean autoResume(MinecraftServer server,WorldServer world,String k,BlockPos fallback)throws CommandException{
-        if(SurvivorRoster.get(world).retired(k))return false;
-        var n=SurvivorRoster.get(world).snapshot(k);if(n==null||SurvivorRoster.dimension(n)!=world.provider.getDimension())return false;
-        BlockPos pos=SurvivorRoster.position(n);
-        if(savedSite(world,pos)&&restoreParked(server,world,k,pos,false))return true;
-        // A collision or unsafe saved feet position is not a reason to reset the camp.
-        if(world.isBlockLoaded(pos)){BlockPos nearby=nearResumeSite(world,pos);if(nearby!=null&&restoreParked(server,world,k,nearby,true))return true;}
-        return false;
+        var roster=SurvivorRoster.get(world);
+        if(roster.retired(k)||roster.death(k).getBoolean("pending"))return false;
+        var n=roster.snapshot(k);if(n==null||SurvivorRoster.dimension(n)!=world.provider.getDimension())return false;
+        return restoreParked(server,world,k,SurvivorRoster.position(n),false);
     }
     private boolean restoreParked(MinecraftServer server,WorldServer world,String k,BlockPos pos,boolean relocated)throws CommandException{
         SurvivorRoster roster=SurvivorRoster.get(world);if(roster.retired(k))return false;var n=roster.snapshot(k);
-        if(n==null||SurvivorRoster.dimension(n)!=world.provider.getDimension()||!(relocated?resumeSite(world,pos):savedSite(world,pos)))return false;
+        if(n==null||pos==null||roster.death(k).getBoolean("pending")||SurvivorRoster.dimension(n)!=world.provider.getDimension())return false;
         String name=plainName(n.getString("name"));
         if(!name.matches("[A-Za-z0-9_]{1,16}")||!key(name).equals(k)||activeName(name)||server.getPlayerList().getPlayerByUsername(name)!=null||bots.size()>=MAX)return false;
         BlockPos home=SurvivorRoster.home(n);
         SurvivorPlayer bot=new SurvivorPlayer(server,world,new GameProfile(SurvivorRoster.uuid(n),name),home);
         bot.setPositionAndRotation(pos.getX()+.5,pos.getY(),pos.getZ()+.5,0,0);
         SurvivorRoster.restore(bot,n);
-        if(relocated)bot.setPositionAndRotation(pos.getX()+.5,pos.getY(),pos.getZ()+.5,bot.rotationYaw,bot.rotationPitch);
-        if(relocated&&!SurvivorPermissions.allowed(bot,pos,true)){bot.cancelPlanning();return false;}
+        if(relocated){
+            bot.setPositionAndRotation(pos.getX()+.5,pos.getY(),pos.getZ()+.5,bot.rotationYaw,bot.rotationPitch);
+            bot.motionX=bot.motionY=bot.motionZ=0;bot.fallDistance=0;
+        }
+        if(!prepareLogin(world,bot)){bot.cancelPlanning();return false;}
         // Keep the original snapshot until activation actually succeeds.
         if(!roster.restoreFaction(k,bot,n,true)){
             bot.cancelPlanning();throw new CommandException("Saved Cotesia faction could not be restored; resume deferred");
