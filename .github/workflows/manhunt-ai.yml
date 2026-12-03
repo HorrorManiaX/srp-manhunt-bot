@@ -70,9 +70,6 @@ jobs:
           java -cp /tmp/manhunt-ai-test com.x4yi.automata.manhunt.ExplorationSelfTest
           javac -encoding UTF-8 -cp /tmp/manhunt-ai-test -d /tmp/manhunt-ai-test manhunt-ai/overlay/src/main/java/com/x4yi/automata/manhunt/SurvivorRouteSearch.java manhunt-ai/overlay/src/main/java/com/x4yi/automata/manhunt/SurvivorGoals.java manhunt-ai/overlay/src/main/java/com/x4yi/automata/manhunt/SurvivorTaskChain.java manhunt-ai/tests/IntegratedAISelfTest.java
           java -cp /tmp/manhunt-ai-test com.x4yi.automata.manhunt.IntegratedAISelfTest
-          javac -encoding UTF-8 -cp /tmp/manhunt-ai-test -d /tmp/manhunt-ai-test manhunt-ai/overlay/src/main/java/com/x4yi/automata/manhunt/SurvivorLearning.java manhunt-ai/tests/LearningSelfTest.java
-          java -cp /tmp/manhunt-ai-test com.x4yi.automata.manhunt.LearningSelfTest
-          python3 manhunt-ai/tools/test_local_repair.py
           javac -encoding UTF-8 -cp /tmp/manhunt-ai-test -d /tmp/manhunt-ai-test manhunt-ai/overlay/src/main/java/com/x4yi/automata/manhunt/SurvivorPortalPolicy.java manhunt-ai/tests/PortalAndBudgetSelfTest.java
           java -cp /tmp/manhunt-ai-test com.x4yi.automata.manhunt.PortalAndBudgetSelfTest
           javac -encoding UTF-8 -cp /tmp/manhunt-ai-test -d /tmp/manhunt-ai-test manhunt-ai/tests/ResourceScanSelfTest.java

@@ -697,7 +697,6 @@ public final class SurvivorService extends CommandBase {
             SurvivorRoster deathRoster=SurvivorRoster.get((WorldServer)bot.world);
             String deathKey=key(bot.getName());
             if(deathRoster.retired(deathKey)||deathRoster.death(deathKey).getBoolean("pending"))return;
-            bot.learningDeath();
             SurvivorMemory memory=SurvivorMemory.get((WorldServer)bot.world);memory.count(bot.getUniqueID(),"deaths");
             if(event.getSource().getTrueSource() instanceof net.minecraft.entity.EntityLivingBase attacker){
                 String id=SurvivorParasiteTactics.path(attacker);
@@ -733,7 +732,6 @@ public final class SurvivorService extends CommandBase {
     @Override public String getUsage(ICommandSender sender) { return "/manhuntai spawn <name> | reinforce | population <on|off|0..6> | list | progress <name> | diagnose <name> | population status | park <name> | resume <name> [x y z] | parked | pause | remove <name> | clear | furnace <name> | smelt <name> <item-id> | vehicle <name> <recipe-id> | preparearena <name> <x> <y> <z> | arena <x> <y> <z> | goal <name> <item-id|clear> | goto <name> <x> <y> <z> | follow <name> <player> | nav <name> <block|xz|y|near|adjacent|two|away|direction|axis|any> <args> | farm <name> <radius> <x> <y> <z> [fertilize] | explore <name> <radiusChunks> <x> <z> [filter.json] [invert] | excavate <name> <x1> <y1> <z1> <x2> <y2> <z2> | courier <name> <sx> <sy> <sz> <dx> <dy> <dz> <item-id> <meta> <count> | orderclear <name> | backfill <name> <on|off> | chest <name> <take|store> <x> <y> <z> <item-id> <meta> <count> | collect <name> <item-id> <meta|32767> <count> | collect <name> clear | shape <name> <fill|shell|walls> <block-id> <meta> <x> <y> <z> <width> <height> <length> | schematic <name> <file.schematic|file.schem> <x> <y> <z> | schematic <name> <pause|resume|clear> | journey <name> <-1|0|1> | industry <name> <on|off> | auto <name> <on|off> | fortify <name> | squadbuild <name> | lava <name> <x> <y> <z> | defense <name> <x> <y> <z> <ammo-id> <side> | defense <name> clear | supply <name> | craft <name> <recipe-id> | place <name> <x> <y> <z> [item-id]"; }
     @Override public int getRequiredPermissionLevel() { return 2; }
     @Override public void execute(MinecraftServer server, ICommandSender sender, String[] args) throws CommandException {
-        if(args.length==1&&args[0].equals("learning")){sender.sendMessage(new TextComponentString("ManhuntAI 3 | "+SurvivorLearning.shared().report()));return;}
         if(args.length>0&&args[0].equals("tgchat")){telegramChat(server,sender,args);return;}
         if(args.length>0&&args[0].equals("tgpart")){
             if(!consoleOnly(sender))throw new CommandException("Console/RCON only");
@@ -1311,7 +1309,6 @@ public final class SurvivorService extends CommandBase {
         publishedPlayers=null;publishedProfiles=java.util.Collections.emptyList();
         if(server!=null)for(WorldServer world:server.worlds)if(world!=null)world.getPerWorldStorage().saveAllData();
         ManhuntLiveBridge.stop();
-        SurvivorLearning.shared().flushOnShutdown();
         SurvivorTrace.stop();
     }
     void showParticipants(MinecraftServer server,ICommandSender sender){

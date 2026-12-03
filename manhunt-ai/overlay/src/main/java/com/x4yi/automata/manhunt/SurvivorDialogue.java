@@ -22,13 +22,13 @@ final class SurvivorDialogue {
     private volatile long retryAfter;
     private volatile int failures;
     private volatile String connection="not contacted";
-    String status(){return "model="+model+" | "+(!active?"disabled":!SurvivorOllamaRuntime.localModel(model)?"invalid model name":connection);}
+    String status(){return "model="+model+" | "+(!active?"disabled":!model.matches("[A-Za-z0-9_.:/-]{1,100}")?"invalid model name":connection);}
     private final ArrayBlockingQueue<Answer> answers=new ArrayBlockingQueue<>(8);
     private final ThreadPoolExecutor executor=new ThreadPoolExecutor(1,1,30,TimeUnit.SECONDS,
         new ArrayBlockingQueue<>(3),r->{Thread t=new Thread(r,"Manhunt-AI-dialogue");t.setDaemon(true);return t;},
         new ThreadPoolExecutor.AbortPolicy());
     private HttpClient http;
-    boolean enabled(){return active&&SurvivorOllamaRuntime.ready()&&SurvivorOllamaRuntime.localModel(model)&&(retryAfter==0||System.nanoTime()-retryAfter>=0); }
+    boolean enabled(){return active&&SurvivorOllamaRuntime.ready()&&model.matches("[A-Za-z0-9_.:/-]{1,100}")&&(retryAfter==0||System.nanoTime()-retryAfter>=0); }
     boolean offer(String botKey,int entityId,java.util.UUID senderId,long requestId,String status,String question,String fallback){
         if(!enabled()||executor.getQueue().remainingCapacity()==0)return false;
         String q=limit(question,1200),state=limit(status,500); long epoch=generation.get(); long submitted=System.nanoTime();
@@ -72,8 +72,7 @@ final class SurvivorDialogue {
             .timeout(Duration.ofSeconds(12)).header("Content-Type","application/json")
             .POST(HttpRequest.BodyPublishers.ofString(data.toString())).build();
         // ofString keeps response handling inside the request timeout. Local service only.
-        if(http==null)http=SurvivorOllamaRuntime.localClient();
-        SurvivorOllamaRuntime.requireLocalModel(model);
+        if(http==null)http=HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).followRedirects(HttpClient.Redirect.NEVER).build();
         HttpResponse<String> response=http.send(request,HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
         if(response.statusCode()!=200)throw new java.io.IOException("Ollama HTTP "+response.statusCode()+(response.statusCode()==404?" (model missing; run ollama pull "+model+")":""));
         if(response.body().length()>16384)throw new java.io.IOException("response too large");
