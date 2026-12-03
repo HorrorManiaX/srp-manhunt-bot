@@ -186,6 +186,25 @@ public final class ManhuntLiveBridge {
         public void setCommandStat(CommandResultStats.Type type,int amount){}
         public MinecraftServer getServer(){return server;}
     }
+    // Cotesia's native capability is authoritative, not the vanilla scoreboard.
+    // Read only: never replay faction selection or change a player's capability.
+    private static String bridgeFaction(EntityPlayerMP player){
+        if(net.minecraftforge.fml.common.Loader.isModLoaded("srpcotesia")){
+            try{
+                Object cap=Class.forName("com.srpcotesia.capability.CapabilityParasitePlayer")
+                    .getMethod("get",net.minecraft.entity.player.EntityPlayer.class).invoke(null,player);
+                if(cap==null)return "unknown";
+                if(Boolean.TRUE.equals(cap.getClass().getMethod("isParasite").invoke(cap)))return "parasites";
+                if(Boolean.TRUE.equals(cap.getClass().getMethod("hasMadeDecision").invoke(cap)))return "humans";
+                return "none";
+            }catch(ReflectiveOperationException|RuntimeException|LinkageError ex){return "unknown";}
+        }
+        var team=player.getTeam();
+        if(team==null)return "none";
+        String name=team.getName().toLowerCase(Locale.ROOT);
+        if(name.equals("parasites")||name.equals("humans"))return name;
+        return "none";
+    }
     static void tick(MinecraftServer server,Collection<SurvivorPlayer> bots){
         if(!enabled()||server==null||server.getWorld(0)==null)return;
         owner=server;stopping=false;if(fileMode){if(ticks%4==0)scanMailbox();}else connect();
@@ -202,14 +221,20 @@ public final class ManhuntLiveBridge {
         j.addProperty("world_root",w.getSaveHandler().getWorldDirectory().getName());j.addProperty("world_time",w.getTotalWorldTime());j.addProperty("sent_at",System.currentTimeMillis());
         j.addProperty("max_count",server.getPlayerList().getMaxPlayers());
         JsonArray names=new JsonArray(),players=new JsonArray();JsonObject kills=new JsonObject(),deaths=new JsonObject(),phases=new JsonObject(),teams=new JsonObject();
+        JsonObject factions=new JsonObject(),gameModes=new JsonObject();
+        JsonArray humans=new JsonArray(),parasites=new JsonArray();
         Set<String> onlineNames=new HashSet<>();
         List<EntityPlayerMP> participants=new ArrayList<>(server.getPlayerList().getPlayers());for(SurvivorPlayer b:bots)if(b.isEntityAlive())participants.add(b);
         for(EntityPlayerMP player:participants){
-            String name=player.getName();names.add(name);onlineNames.add(name.toLowerCase(Locale.ROOT));
+            String name=player.getName();if(!onlineNames.add(name.toLowerCase(Locale.ROOT)))continue;names.add(name);
+            String faction=bridgeFaction(player);factions.addProperty(name,faction);
+            if(faction.equals("humans"))humans.add(name);else if(faction.equals("parasites"))parasites.add(name);
+            if(player.interactionManager!=null)gameModes.addProperty(name,player.interactionManager.getGameType().getID());
             var board=w.getScoreboard();
             for(String key:List.of("kills","deaths")){var obj=board.getObjective(key);if(obj!=null&&board.entityHasObjective(name,obj)){int v=board.getOrCreateScore(name,obj).getScorePoints();(key.equals("kills")?kills:deaths).addProperty(name,v);}}
             JsonObject row=new JsonObject();row.addProperty("name",name);row.addProperty("uuid",player.getUniqueID().toString());
             row.addProperty("ai",player instanceof SurvivorPlayer);
+            row.addProperty("faction",faction);if(gameModes.has(name))row.add("gamemode",gameModes.get(name));
             try{
                 var stats=player.getStatFile();
                 int k=stats.readStat(net.minecraft.stats.StatList.PLAYER_KILLS),d=stats.readStat(net.minecraft.stats.StatList.DEATHS);
@@ -224,8 +249,10 @@ public final class ManhuntLiveBridge {
         }
         j.add("players",players);j.addProperty("archive_ready",ready);
         for(var team:w.getScoreboard().getTeams()){JsonArray members=new JsonArray();for(String name:team.getMembershipCollection())members.add(name);teams.add(team.getName(),members);}
+        teams.add("humans",humans);teams.add("parasites",parasites);
+        j.add("factions",factions);j.add("game_modes",gameModes);j.addProperty("faction_schema",1);
         for(WorldServer dim:server.worlds)if(dim!=null){var s=SurvivorSrpPhase.state(dim);if(s.phase()<0)continue;JsonObject info=new JsonObject();info.addProperty("dimension",dim.provider.getDimension());info.addProperty("phase",s.phase());info.addProperty("generation",s.generation());phases.add(Integer.toString(dim.provider.getDimension()),info);}
-        j.add("names",names);j.add("kills",kills);j.add("deaths",deaths);j.add("phases",phases);j.add("teams",teams);j.addProperty("count",participants.size());
+        j.add("names",names);j.add("kills",kills);j.add("deaths",deaths);j.add("phases",phases);j.add("teams",teams);j.addProperty("count",names.size());
         send(j);
     }
     private static int stat(JsonObject o,String key){try{return o.has(key)?o.get(key).getAsInt():0;}catch(Exception ex){return 0;}}
