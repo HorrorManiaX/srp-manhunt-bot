@@ -17,7 +17,7 @@ final class SurvivorSeason {
     SurvivorSeason(SurvivorPlayer bot){this.bot=bot;technology=new SurvivorTechnology(bot);}
     String status(){return status;}
     ItemStack missingResource(){return technology.missingResource();}
-    boolean needsIron(){return (count(SPECIMEN,-1)>0||bot.arenaSpecimen())&&!bot.arenaBeacon()&&count(new ResourceLocation("minecraft:iron_block"),-1)<9&&count(new ResourceLocation("minecraft:iron_ingot"),-1)<9;}
+    boolean needsIron(){return (count(SPECIMEN,-1)>0||bot.arenaSpecimen())&&!bot.arenaBeacon()&&count(new ResourceLocation("minecraft:iron_block"),-1)<bot.arenaIronNeeded()&&count(new ResourceLocation("minecraft:iron_ingot"),-1)<9;}
     static boolean useful(ItemStack s){
         if(s.isEmpty()||s.getItem().getRegistryName()==null)return false;
         String id=s.getItem().getRegistryName().toString();
@@ -83,7 +83,7 @@ final class SurvivorSeason {
             int beacon=count(new ResourceLocation("minecraft:beacon"),-1);
             status="final specimen ready; arena blocks="+iron+"/9; beacon="+beacon+"/1";
             if(!SurvivorCrafting.nearbyBench(bot))return false;
-            if(iron<9&&count(new ResourceLocation("minecraft:iron_ingot"),-1)>=9&&recipe("minecraft:iron_block"))return true;
+            if(iron<bot.arenaIronNeeded()&&count(new ResourceLocation("minecraft:iron_ingot"),-1)>=9&&recipe("minecraft:iron_block"))return true;
             if(beacon<1&&count(new ResourceLocation("minecraft:nether_star"),-1)>0&&(recipe("minecraft:beacon")||technology.produceOnce(new ResourceLocation("minecraft:beacon"),-1)))return true;
             return false;
         }
