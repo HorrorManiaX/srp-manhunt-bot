@@ -17,7 +17,7 @@ final class SurvivorLearningTeacher {
     private static boolean busy;
     private static long next;
     static synchronized void review(String context,SurvivorLearning.Skill[] skills){
-        if("false".equalsIgnoreCase(System.getenv("MANHUNT_AI_TEACHER_ENABLED"))||!MODEL.matches("[A-Za-z0-9_.:/-]{1,100}")||!SurvivorOllamaRuntime.ready())return;
+        if("false".equalsIgnoreCase(System.getenv("MANHUNT_AI_TEACHER_ENABLED"))||!SurvivorOllamaRuntime.localModel(MODEL)||!SurvivorOllamaRuntime.ready())return;
         long now=System.nanoTime();if(busy||now<next)return;
         busy=true;next=now+TimeUnit.SECONDS.toNanos(90);
         String evidence=SurvivorLearning.shared().summary(context,skills);
@@ -30,8 +30,9 @@ final class SurvivorLearningTeacher {
                 body.addProperty("system","You teach a Minecraft game agent. Review measured trials, rewards and failures. Suggest one legal skill to experiment with. Never invent commands, coordinates or Java code. Return only JSON with a single skill field.");
                 body.addProperty("prompt","Context: "+context+"; verified evidence: "+evidence+"; allowed: "+allowed);
                 JsonObject options=new JsonObject();options.addProperty("num_predict",48);options.addProperty("temperature",0.15);options.addProperty("num_ctx",1024);options.addProperty("num_thread",1);body.add("options",options);
-                HttpClient http=HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).followRedirects(HttpClient.Redirect.NEVER).build();
+                HttpClient http=SurvivorOllamaRuntime.localClient();
                 var req=HttpRequest.newBuilder(URI.create("http://127.0.0.1:11434/api/generate")).timeout(Duration.ofSeconds(30)).header("Content-Type","application/json").POST(HttpRequest.BodyPublishers.ofString(body.toString())).build();
+                SurvivorOllamaRuntime.requireLocalModel(MODEL);
                 var reply=http.send(req,HttpResponse.BodyHandlers.ofString());
                 if(reply.statusCode()!=200||reply.body().length()>32768)return;
                 String raw=new JsonParser().parse(reply.body()).getAsJsonObject().get("response").getAsString();
