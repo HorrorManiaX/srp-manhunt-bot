@@ -48,7 +48,8 @@ final class SurvivorWork {
     private int defenseDeficit;
     private net.minecraft.block.Block requestedOre;
     private boolean enabled,shelterQueued;
-    private int age,nextPlan,scanCursor,deadline;
+    private int age,nextPlan,scanCursor,deadline,lastWorkTick=-1;
+    private void advanceWorkClock(){int tick=bot.ageTicks();if(tick!=lastWorkTick){lastWorkTick=tick;age++;}}
     private BlockPos target,destination,bench;
     private IBlockState miningState;
     private float progress;
@@ -92,7 +93,7 @@ final class SurvivorWork {
         clear();
     }
     boolean recoveryHarvest(){
-        age=Math.max(age,bot.ageTicks());
+        advanceWorkClock();
         if(!enabled)return false;
         if(target!=null&&interacting()&&matches(target,task)&&SurvivorPermissions.allowed(bot,target,false))return true;
         if(age<nextCloseWood)return false;
@@ -448,7 +449,7 @@ final class SurvivorWork {
         return false;
     }
     void plan(boolean stressed){
-        age=Math.max(age,bot.ageTicks());
+        advanceWorkClock();
         updateTaskClock();
         if(!enabled||stressed&&age%10!=0)return;
         if(recoveryGoal!=null){
@@ -472,6 +473,7 @@ final class SurvivorWork {
         if(target!=null){gather.clear();return;}
         if(age<nextPlan)return;nextPlan=age+(scanOrigin!=null?3:10);
         var initial=stock();
+        if(recoveryHarvest())return;
         // One owner chooses the next meaningful prerequisite. Emergency combat and food
         // suspend it in SurvivorPlayer; they do not select a different campaign objective.
         if(performBasic(initial))return;
