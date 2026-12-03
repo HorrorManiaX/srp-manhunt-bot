@@ -332,7 +332,7 @@ final class SurvivorWork {
             else if(age>=expeditionDeadline){if(cityNavigator!=null)cityNavigator.failed(expedition,age);rememberArea(expedition,true);reject(expedition);expedition=null;destination=null;scanOrigin=null;scanCursor=0;}
             else{destination=expedition;searchStatus="exploring "+task+" at "+expedition;return true;}
         }
-        if(scanOrigin==null){scanOrigin=bot.getPosition();scanCursor=0;}
+        if(scanOrigin==null||scanOrigin.distanceSq(bot.getPosition())>=36){scanOrigin=bot.getPosition();scanCursor=0;}
         if(standable(scanOrigin))destination=scanOrigin;
         if(scanCursor==0&&requestedOre==null){
             BlockPos remembered=memory().recall(bot.getUniqueID(),task==SurvivorProgression.Task.WOOD?"wood":"stone",world().getTotalWorldTime(),12000);
@@ -349,7 +349,10 @@ final class SurvivorWork {
                 BlockPos approach=adjacent(p);if(approach!=null){salvage=p.toImmutable();destination=approach;deadline=age+400;searchStatus="city loot";return true;}
             }
         }
-        if(scanCursor<SCAN_SIZE)return true;
+        // Do not exhaust a huge stationary resource survey inside the protected spawn.
+        // Once the nearby scan is exhausted, leave through a legal walking route.
+        boolean protectedArea=bot.getServer().isBlockProtected(world(),bot.getPosition(),bot);
+        if(scanCursor<SCAN_SIZE&&!(protectedArea&&scanCursor>=1024))return true;
         failedScans++;
         if(age<nextExpedition)return true;
         nextExpedition=age+100;
@@ -366,6 +369,7 @@ final class SurvivorWork {
                 BlockPos p=column.up(dy);
                 if(rejected(p)||!standable(p)||SurvivorTerrain.safeExits(world(),p)==0)continue; // Moving is not a block placement.
                 double score=areaPenalty(p)*2+Math.abs(dy)*1.5+here.distanceSq(p)*.015+SurvivorCityTerrain.preference(world(),p);
+                if(protectedArea){if(bot.getServer().isBlockProtected(world(),p,bot))score+=100+Math.max(0,here.distanceSq(world().getSpawnPoint())-p.distanceSq(world().getSpawnPoint()));else score-=100;}
                 if(score<bestWaypointScore){bestWaypointScore=score;bestWaypoint=p;}
             }
         }

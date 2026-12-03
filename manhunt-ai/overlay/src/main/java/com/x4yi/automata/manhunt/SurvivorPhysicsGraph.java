@@ -45,8 +45,10 @@ final class SurvivorPhysicsGraph implements Graph {
         if(pose==null)return;
         long key=PackedPos.pack(to.x(),to.y(),to.z());
         double penalty=penalties==null?0:Math.max(0,penalties.get(key));
-        // A prior failure is a cost, never an impassable wall. All exits may have failed once.
-        out.add(new Edge(to,action,cost+Math.min(40,penalty*.25),pose.y()));
+        // One failure is a cost; three confirmed failures temporarily exclude the node.
+        // The entity's penalty map decays, so changed terrain can be reconsidered later.
+        if(penalty>=240)return;
+        out.add(new Edge(to,action,cost+Math.min(60,penalty*.35),pose.y()));
     }
     private Space withBlock(Space s,int x,int y,int z,Box[] boxes){
         return new SurvivorTickPhysics.Ground(){

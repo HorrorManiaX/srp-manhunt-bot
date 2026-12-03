@@ -37,7 +37,8 @@ public final class SurvivorServerNavigation {
     }
     private static void add(List<Edge> out,Long2FloatMap penalties,int x,int y,int z,byte action,double cost){
         double penalty=penalties==null?0:Math.max(0,penalties.get(PackedPos.pack(x,y,z)));
-        out.add(new Edge(new Cell(x,y,z),action,cost+Math.min(40,penalty*.25)));
+        if(penalty>=240)return;
+        out.add(new Edge(new Cell(x,y,z),action,cost+Math.min(60,penalty*.35)));
     }
     private static boolean breakable(INavigationWorldView w,int x,int y,int z){return w.isPassable(x,y,z)||w.getCellType(x,y,z)==BlockCellType.SOLID;}
     private static List<Edge> edges(INavigationWorldView w,Cell p,Long2FloatMap penalties,PathfindingSettings settings){

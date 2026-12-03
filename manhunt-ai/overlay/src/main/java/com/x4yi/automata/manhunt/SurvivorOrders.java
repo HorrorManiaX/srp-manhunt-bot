@@ -35,6 +35,10 @@ final class SurvivorOrders {
     private String customSpec="";
     private String mode="idle",status="idle";
     private BlockPos goal;
+    private BlockPos transit;
+    private int transitUntil;
+    private final java.util.LinkedHashMap<BlockPos,Integer> rejectedTransit=new java.util.LinkedHashMap<>();
+    private boolean rejectedTransit(BlockPos p){return p!=null&&rejectedTransit.getOrDefault(p,0)>bot.ageTicks();}
     private UUID follow;
     private String reconName="";
     private int reconSector,reconSeen=-1,reconSeenDim;
@@ -94,7 +98,7 @@ final class SurvivorOrders {
     SurvivorOrders(SurvivorPlayer bot){this.bot=bot;farm=new SurvivorFarmProcess(bot);explore=new SurvivorExploreProcess(bot);excavation=new SurvivorExcavation(bot);}
     String status(){return status;}
     boolean active(){return !"idle".equals(mode);}
-    void clear(){reconName="";reconSector=0;reconLast=null;reconSeen=-1;reconVisible=false;atlas.clear();excavation.clear();courierDestination=null;courierLoaded=0;explore.clear();farm.clear();farmRadius=0;customGoal=null;customOrigin=null;customSpec="";mode="idle";status="idle";goal=null;follow=null;transfer=ItemStack.EMPTY;remaining=0;failures=0;next=0;lastDestination=null;}
+    void clear(){transit=null;transitUntil=0;rejectedTransit.clear();reconName="";reconSector=0;reconLast=null;reconSeen=-1;reconVisible=false;atlas.clear();excavation.clear();courierDestination=null;courierLoaded=0;explore.clear();farm.clear();farmRadius=0;customGoal=null;customOrigin=null;customSpec="";mode="idle";status="idle";goal=null;follow=null;transfer=ItemStack.EMPTY;remaining=0;failures=0;next=0;lastDestination=null;}
     void go(BlockPos pos){clear();mode="goto";goal=pos;dim=bot.world.provider.getDimension();status="moving to "+pos;}
     boolean follow(EntityLivingBase entity){
         if(entity==null||entity==bot||entity.world!=bot.world||!entity.isEntityAlive()||ManhuntCompat.isHostile(entity))return false;
@@ -131,7 +135,7 @@ final class SurvivorOrders {
     }
     boolean exactNavigation(BlockPos anchor){return navigationGoal(anchor)!=null;}
     boolean wantsFarmLoot(ItemStack stack){return "farm".equals(mode)&&SurvivorFarmProcess.cropLoot(stack);}
-    void routeFailed(BlockPos p,int age){atlas.failed(p,age);if("farm".equals(mode)){farm.failed(p,age);next=0;lastDestination=null;}else if("explore".equals(mode)){explore.failed(p,age);next=0;lastDestination=null;}else if("excavate".equals(mode)){excavation.failed(p,age);next=0;lastDestination=null;}}
+    void routeFailed(BlockPos p,int age){atlas.failed(p,age);if("goto".equals(mode)&&p!=null){rejectedTransit.put(p.toImmutable(),age+400);while(rejectedTransit.size()>32)rejectedTransit.remove(rejectedTransit.keySet().iterator().next());transit=null;next=0;lastDestination=null;}if("farm".equals(mode)){farm.failed(p,age);next=0;lastDestination=null;}else if("explore".equals(mode)){explore.failed(p,age);next=0;lastDestination=null;}else if("excavate".equals(mode)){excavation.failed(p,age);next=0;lastDestination=null;}}
     void act(int age){if(dim!=bot.world.provider.getDimension())return;if("farm".equals(mode))farm.act(age);else if("excavate".equals(mode))excavation.act(age); }
     private boolean match(ItemStack item){
         return !item.isEmpty()&&!transfer.isEmpty()&&item.getItem()==transfer.getItem()&&(transfer.getMetadata()==32767||item.getMetadata()==transfer.getMetadata());
@@ -152,15 +156,15 @@ final class SurvivorOrders {
         return best;
     }
     private BlockPos toward(BlockPos p){
-        if(bot.getDistanceSqToCenter(p)<40*40&&bot.world.isBlockLoaded(p))return SurvivorTerrain.stand(bot.world,p)?p:near(p,1,false);
+        if(bot.getDistanceSqToCenter(p)<40*40&&bot.world.isBlockLoaded(p)&&!rejectedTransit(p)){BlockPos direct=SurvivorTerrain.stand(bot.world,p)?p:near(p,1,false);if(direct!=null&&!rejectedTransit(direct))return direct;}
         BlockPos mapped=atlas.next(bot,p);
-        if(mapped!=null)return mapped;
+        if(mapped!=null&&!rejectedTransit(mapped))return mapped;
         double angle=Math.atan2(p.getZ()+.5-bot.posZ,p.getX()+.5-bot.posX);
         BlockPos best=null;double score=bot.getPosition().distanceSq(p);
         for(double turn:new double[]{0,.35,-.35,.7,-.7,1.2,-1.2})for(int r:new int[]{24,16,8}){
             BlockPos col=bot.getPosition().add(Math.round(Math.cos(angle+turn)*r),0,Math.round(Math.sin(angle+turn)*r));
             for(int dy:new int[]{0,1,-1,3,-3,6,-6,12,-12}){
-                BlockPos q=col.up(dy);if(!SurvivorTerrain.stand(bot.world,q))continue;
+                BlockPos q=col.up(dy);if(rejectedTransit(q)||!SurvivorTerrain.stand(bot.world,q))continue;
                 double d=q.distanceSq(p);if(d<score){score=d;best=q;}
             }
         }
@@ -209,7 +213,11 @@ final class SurvivorOrders {
         }
         if("goto".equals(mode)){
             if(bot.getDistanceSqToCenter(goal)<4){clear();status="destination reached";return null;}
-            status="moving to "+goal;return lastDestination=toward(goal);
+            status="moving to "+goal;
+            // Keep a waypoint until reached, rejected or genuinely timed out, not every ten ticks.
+            if(transit==null||bot.getDistanceSqToCenter(transit)<4||rejectedTransit(transit)||age>=transitUntil){transit=toward(goal);transitUntil=age+600;}
+            if(transit==null)status="searching alternate passage to "+goal;
+            return lastDestination=transit;
         }
         if(bot.getDistanceSqToCenter(goal)>40*40)return lastDestination=toward(goal);
         if(!bot.world.isBlockLoaded(goal)||!SurvivorPermissions.interact(bot,goal)){
