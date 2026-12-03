@@ -466,6 +466,15 @@ public final class SurvivorPlayer extends EntityPlayerMP {
             if(items.length()>0)items.append(", ");
             items.append(i).append(":").append(s.getItem().getRegistryName()).append("@").append(s.getMetadata()).append(" x").append(s.getCount());
         }
+        if(ManhuntCompat.isParasite(this)){
+            var mission=SurvivorMemory.missions(this).mission(getUniqueID());
+            return getName()+" | track=VAGRANT | HP="+getHealth()+"/"+getMaxHealth()
+                +" | position="+getPosition()+" home="+home+" dimension="+world.provider.getDimension()+"\n"
+                +activity+" | mission="+mission.kind()+" | navigation="+navigation+" failures="+vagrantRouteFailures
+                +" pending="+(pending!=null)+" step="+step+"/"+path.length()+" ground="+onGround+"\n"
+                +"Historical tracked counters: "+SurvivorMemory.get((WorldServer)world).progress(getUniqueID())
+                +"\nInventory: "+(items.length()==0?"empty":items.toString());
+        }
         return getName()+" | HP="+getHealth()+"/"+getMaxHealth()+" hunger="+getFoodStats().getFoodLevel()+" | position="+getPosition()+" home="+home+" dimension="+world.provider.getDimension()+"\n"
             +activity()+" | auto="+autonomousEnabled()+" | industry="+industryEnabled()+" | chain="+taskArbiter.current()+" | orderTask="+orders.status()+" | schematic="+schematic.status()+" | boss="+bosses.status()+" | journey="+journey.status()+" | search="+work.searchStatus()+" | navigation="+navigation+" empty="+emptyRoutes+" resets="+routeResets+" (movement="+routeStuck+", idle="+routeIdle+", rejectedStep="+routeStepRejected+", last="+lastRouteFailure+") timeouts="+routeTimeouts+" bridges="+routeBuilt+" pendingTicks="+(pending==null?0:age-submittedAt)+" step="+step+"/"+path.length()+" goal="+plannedGoal+" | "+infrastructureStatus()+"\n"
             +"Historical tracked counters: "+SurvivorMemory.get((WorldServer)world).progress(getUniqueID())+"\nInventory: "+(items.length()==0?"empty":items.toString());
@@ -1076,6 +1085,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
             pending=null;step=0;
             if(submittedFrom!=null&&getPosition().distanceSq(submittedFrom)>4){path=PathResult.EMPTY;nextPlan=age+5;}
             else if(path.length()==0){vagrantRouteFailures++;nextPlan=age+20;}
+            SurvivorTrace.event(this,"vagrant_path_result","steps="+path.length()+" complete="+path.isComplete());
         }
         if(vagrantRouteFailures>=3||age-vagrantNavSince>=600){
             if(vagrantTarget==null){vagrantWander=null;nextVagrantWander=age;}
@@ -1087,6 +1097,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
             pending=PathfindingExecutor.submitServerGoal(world,getPosition(),vagrantNavGoal,2,
                 new PathfindingSettings(false,true,false,SurvivorSpatialPolicy.nodeBudget(stressed,searchDifficulty),2,0,SurvivorSpatialPolicy.timeBudget(stressed,searchDifficulty),true),cancelled,pathPenalties(vagrantNavGoal),null,new SurvivorContinuousPhysics.Pose(posX,posY,posZ),navigationPhysicsProfile());
             navigation="vagrant path planning";
+            SurvivorTrace.event(this,"vagrant_path_request","goal="+vagrantNavGoal);
         }else if(pending==null)walkLocal(vagrantNavGoal);
     }
     private boolean vagrantMode;
@@ -1100,7 +1111,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
     private BlockPos chooseVagrantWander(boolean hunt){
         BlockPos here=getPosition(),best=null;double bestScore=-Double.MAX_VALUE;
         vagrantVisited.entrySet().removeIf(e->e.getValue()<=age);
-        for(int i=0;i<32;i++){
+        for(int i=0;i<VagrantPatrolPolicy.samples(stressed);i++){
             int radius=hunt?12+getRNG().nextInt(25):5+getRNG().nextInt(15);
             double a=getRNG().nextDouble()*Math.PI*2;
             BlockPos col=here.add(Math.round(Math.cos(a)*radius),0,Math.round(Math.sin(a)*radius));
@@ -1114,7 +1125,20 @@ public final class SurvivorPlayer extends EntityPlayerMP {
                 break;
             }
         }
-        return best;
+        if(best!=null)return best;
+        // Hunt samples often lie outside a cave or loaded chunk. Use a short
+        // loaded step as a staging point before retrying a distant patrol.
+        int rotation=Math.floorMod(getUniqueID().hashCode()+age/40,8);
+        for(int radius:new int[]{2,4,6})for(int i=0;i<8;i++){
+            double angle=(i+rotation)*Math.PI/4;
+            BlockPos col=here.add(Math.round(Math.cos(angle)*radius),0,Math.round(Math.sin(angle)*radius));
+            for(int dy:new int[]{0,1,-1,2,-2}){
+                BlockPos p=col.up(dy);
+                if(!standable(p)||!world.getWorldBorder().contains(p)||vagrantVisited.containsKey(p))continue;
+                if(SurvivorTerrain.safeExits(world,p)>0)return p;
+            }
+        }
+        return null;
     }
     // Do not run human equipment, food, factories or anti-parasite tactics on a vagrant.
     // Reuse ordinary movement and Cotesia's own melee capability.
@@ -1190,9 +1214,13 @@ public final class SurvivorPlayer extends EntityPlayerMP {
                 activity="vagrant tracking last contact";navigateVagrant(vagrantContact);
             }else{
                 vagrantContact=null;
-                if(vagrantWander==null||getDistanceSqToCenter(vagrantWander)<4||age>=nextVagrantWander&&pending==null&&step>=path.length()){
+                boolean patrolIdle=pending==null&&step>=path.length();
+                if(VagrantPatrolPolicy.scan(age,nextVagrantWander,vagrantWander!=null,
+                    vagrantWander!=null&&getDistanceSqToCenter(vagrantWander)<4,patrolIdle)){
                     if(vagrantWander!=null)vagrantVisited.put(vagrantWander.toImmutable(),age+2400);
-                    nextVagrantWander=age+100;vagrantWander=chooseVagrantWander(hunt);
+                    vagrantWander=chooseVagrantWander(hunt);
+                    nextVagrantWander=age+VagrantPatrolPolicy.delay(vagrantWander!=null,stressed);
+                    if(vagrantWander==null)navigation="vagrant patrol deferred: no safe loaded waypoint";
                 }
                 if(vagrantWander!=null)navigateVagrant(vagrantWander);
                 if(pending==null&&step>=path.length()&&moveForward==0&&vagrantWander!=null)walkLocal(vagrantWander);
