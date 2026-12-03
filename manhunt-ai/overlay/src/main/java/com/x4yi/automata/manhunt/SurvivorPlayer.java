@@ -1093,6 +1093,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
     private BlockPos vagrantProgress, vagrantContact;
     private int vagrantProgressAt, vagrantContactUntil, vagrantRecoverUntil;
     private final java.util.LinkedHashMap<BlockPos,Integer> vagrantVisited=new java.util.LinkedHashMap<>();
+    void resetVagrantOrder(){invalidateRoute();vagrantWander=null;vagrantNavGoal=null;vagrantTarget=null;vagrantContact=null;vagrantRecoverUntil=0;physicalGoal=null;nextVagrantTargetScan=age;nextVagrantWander=age;vagrantProgress=null;}
     private boolean huntingOrder(){
         return "VAGRANT_HUNT".equals(SurvivorMemory.missions(this).mission(getUniqueID()).kind());
     }
@@ -1122,6 +1123,40 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         if(age%1200==0){var it=routeFailures.long2FloatEntrySet().iterator();while(it.hasNext()){var e=it.next();float v=e.getFloatValue()-40;if(v<=0)it.remove();else e.setValue(v);}}
         if(age>=nextTraceSnapshot){nextTraceSnapshot=age+200;SurvivorTrace.event(this,"snapshot",progressReport()+"\nterrain="+traceTerrain(getPosition()));}
         moveForward=0;moveStrafing=0;setSprinting(false);
+        var mission=SurvivorMemory.missions(this).mission(getUniqueID());
+        if("VAGRANT_HOLD".equals(mission.kind())){
+            activity="vagrant awaiting orders";onUpdateEntity();return;
+        }
+        if("VAGRANT_GOTO".equals(mission.kind())){
+            String[] xyz=mission.item().split(",");
+            if(xyz.length==3)try{
+                BlockPos goal=new BlockPos(Integer.parseInt(xyz[0]),Integer.parseInt(xyz[1]),Integer.parseInt(xyz[2]));
+                if(getDistanceSqToCenter(goal)<4){
+                    activity="vagrant at ordered position";onUpdateEntity();return;
+                }
+                // Follow loaded, safe intermediate waypoints for long trips; never teleport.
+                if(vagrantWander==null||getDistanceSqToCenter(vagrantWander)<4||age>=nextVagrantWander){
+                    nextVagrantWander=age+120;
+                    if(world.isBlockLoaded(goal)&&getDistanceSqToCenter(goal)<48*48&&standable(goal))vagrantWander=goal;
+                    else{
+                        double dx=goal.getX()-posX,dz=goal.getZ()-posZ,angle=Math.atan2(dz,dx);
+                        BlockPos best=null;double cost=Double.MAX_VALUE;
+                        for(int radius:new int[]{24,12,6})for(double offset:new double[]{0,.6,-.6,1.2,-1.2}){
+                            BlockPos col=getPosition().add(Math.round(Math.cos(angle+offset)*radius),0,Math.round(Math.sin(angle+offset)*radius));
+                            for(int dy:new int[]{0,1,-1,3,-3,6,-6}){
+                                BlockPos p=col.up(dy);
+                                if(!standable(p))continue;
+                                double score=p.distanceSq(goal);
+                                if(score<cost){best=p;cost=score;}
+                            }
+                        }
+                        vagrantWander=best;
+                    }
+                }
+                if(vagrantWander!=null)navigateVagrant(vagrantWander);
+                activity="vagrant moving on order";onUpdateEntity();return;
+            }catch(NumberFormatException ignored){}
+        }
         boolean hunt=huntingOrder();
         BlockPos here=getPosition();
         if(vagrantProgress==null||vagrantProgress.distanceSq(here)>=4){vagrantProgress=here.toImmutable();vagrantProgressAt=age;}
