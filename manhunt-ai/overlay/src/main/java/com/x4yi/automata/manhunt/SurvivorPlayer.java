@@ -1092,6 +1092,24 @@ public final class SurvivorPlayer extends EntityPlayerMP {
     private boolean vagrantMode;
     private BlockPos vagrantProgress, vagrantContact;
     private int vagrantProgressAt, vagrantContactUntil, vagrantRecoverUntil;
+    private static final SurvivorLearning.Skill[] PATROL_SKILLS={SurvivorLearning.Skill.PATROL_NEAR,SurvivorLearning.Skill.PATROL_WIDE,SurvivorLearning.Skill.PATROL_TRACK};
+    private SurvivorLearning.Skill patrolSkill;
+    private String patrolContext="";
+    private int patrolTrialEnd,patrolDamage,patrolFailures;
+    private void updatePatrolLearning(boolean hunt){
+        String ctx=hunt?"VAGRANT_HUNT":"VAGRANT_PATROL";
+        if(!ctx.equals(patrolContext)){patrolSkill=null;patrolContext=ctx;}
+        if(patrolSkill!=null&&age>=patrolTrialEnd){
+            double reward=patrolDamage>0?Math.min(4,1+patrolDamage*.1):-1;
+            var learner=SurvivorLearning.shared();learner.observe(ctx,patrolSkill,reward);
+            SurvivorTrace.event(this,"learning_outcome","context="+ctx+" skill="+patrolSkill+" reward="+reward+" verifiedDamage="+patrolDamage);
+            if(reward<0&&++patrolFailures>=2){SurvivorLearningTeacher.review(ctx,PATROL_SKILLS);patrolFailures=0;}
+            if(reward>0)patrolFailures=0;
+            patrolSkill=learner.choose(ctx,patrolSkill,reward<0,PATROL_SKILLS);vagrantWander=null;
+            patrolDamage=0;patrolTrialEnd=age+1200;
+        }
+        if(patrolSkill==null){patrolSkill=SurvivorLearning.shared().choose(ctx,null,false,PATROL_SKILLS);patrolDamage=0;patrolTrialEnd=age+1200;}
+    }
     private final java.util.LinkedHashMap<BlockPos,Integer> vagrantVisited=new java.util.LinkedHashMap<>();
     void resetVagrantOrder(){invalidateRoute();vagrantWander=null;vagrantNavGoal=null;vagrantTarget=null;vagrantContact=null;vagrantRecoverUntil=0;physicalGoal=null;nextVagrantTargetScan=age;nextVagrantWander=age;vagrantProgress=null;}
     private boolean huntingOrder(){
@@ -1101,7 +1119,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         BlockPos here=getPosition(),best=null;double bestScore=-Double.MAX_VALUE;
         vagrantVisited.entrySet().removeIf(e->e.getValue()<=age);
         for(int i=0;i<32;i++){
-            int radius=hunt?12+getRNG().nextInt(25):5+getRNG().nextInt(15);
+            int radius=patrolSkill==SurvivorLearning.Skill.PATROL_WIDE?20+getRNG().nextInt(23):patrolSkill==SurvivorLearning.Skill.PATROL_NEAR?5+getRNG().nextInt(12):hunt?12+getRNG().nextInt(25):5+getRNG().nextInt(15);
             double a=getRNG().nextDouble()*Math.PI*2;
             BlockPos col=here.add(Math.round(Math.cos(a)*radius),0,Math.round(Math.sin(a)*radius));
             for(int dy:new int[]{0,1,-1,3,-3,6,-6}){
@@ -1157,7 +1175,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
                 activity="vagrant moving on order";onUpdateEntity();return;
             }catch(NumberFormatException ignored){}
         }
-        boolean hunt=huntingOrder();
+        boolean hunt=huntingOrder();updatePatrolLearning(hunt);
         BlockPos here=getPosition();
         if(vagrantProgress==null||vagrantProgress.distanceSq(here)>=4){vagrantProgress=here.toImmutable();vagrantProgressAt=age;}
         else if(age-vagrantProgressAt>=160){
@@ -1182,7 +1200,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
             if(getDistanceSq(vagrantTarget)<=9){
                 if(pending!=null||step<path.length())invalidateRoute();vagrantNavGoal=null;
                 lookAt(vagrantTarget.posX,vagrantTarget.posY+vagrantTarget.getEyeHeight(),vagrantTarget.posZ);
-                if(age>=nextAttack){SurvivorFaction.nativeAttack(this,vagrantTarget);swingArm(EnumHand.MAIN_HAND);nextAttack=age+10;}
+                if(age>=nextAttack){float before=vagrantTarget.getHealth();SurvivorFaction.nativeAttack(this,vagrantTarget);patrolDamage+=Math.max(0,Math.round(before-vagrantTarget.getHealth()));swingArm(EnumHand.MAIN_HAND);nextAttack=age+10;}
             }else navigateVagrant(vagrantTarget.getPosition());
         }else{
             activity=hunt?"vagrant hunting patrol":"vagrant patrol";
@@ -1203,6 +1221,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
     public void drive() {
         if (!isEntityAlive()) return;
         age++;
+        if(age%200==1)SurvivorLearning.shared().tick();
         if(age%20==1){
             try{net.minecraft.advancements.CriteriaTriggers.INVENTORY_CHANGED.trigger(this,inventory);}
             catch(RuntimeException|LinkageError ex){if(age==1)AutomataMod.LOGGER.debug("AI inventory advancement unavailable",ex);}
@@ -1350,7 +1369,9 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         if(calm&&recoveringNavigation&&!foodReady&&support==null&&(pending==null&&step>=path.length()||isOnLadder())&&physicalRecovery(true)){
             activity="physical navigation recovery";onUpdateEntity();return;
         }
-        if(calm&&recoveringNavigation&&!foodReady&&support==null){chain=SurvivorTaskArbiter.Chain.RESOURCE;action=SurvivorBrain.Action.PATROL;jobGoal=recoveryNavigationGoal();}
+        if(calm&&recoveringNavigation&&!foodReady&&support==null){chain=SurvivorTaskArbiter.Chain.RESOURCE;action=SurvivorBrain.Action.PATROL;
+            if(escapeSkill!=SurvivorLearning.Skill.GRAPH_EXIT){moveForward=0;moveStrafing=0;onUpdateEntity();return;}
+            jobGoal=recoveryNavigationGoal();}
         else switch(chain){
             case FOOD -> {jobGoal=foodRecovery.destination();action=SurvivorBrain.Action.PATROL;}
             case SUPPORT -> {assistance=support;jobGoal=support;action=SurvivorBrain.Action.PATROL;}
@@ -2085,6 +2106,23 @@ public final class SurvivorPlayer extends EntityPlayerMP {
     }
     private int navigationFailures,buildRetry,recoveryScan,recoveryDeadline,buildRouteFailures;
     private boolean recoveringNavigation;
+    private static final SurvivorLearning.Skill[] ESCAPE_SKILLS={SurvivorLearning.Skill.LOCAL_EXIT,SurvivorLearning.Skill.MICRO_EXIT,SurvivorLearning.Skill.LEGAL_DIG,SurvivorLearning.Skill.GRAPH_EXIT};
+    private SurvivorLearning.Skill escapeSkill;
+    private String escapeContext="";
+    private int escapeTrialEnd,escapeTrialFailures;
+    private BlockPos escapeTrialStart;
+    private void startEscapeTrial(){
+        escapeContext=(world.provider.getDimension()==-1?"NETHER":world.provider.getDimension()==1?"END":"OVERWORLD")+"_ESCAPE_"+(world.canSeeSky(getPosition())?"OPEN":"ENCLOSED");
+        escapeSkill=SurvivorLearning.shared().choose(escapeContext,null,false,ESCAPE_SKILLS);escapeTrialStart=getPosition().toImmutable();escapeTrialEnd=age+200;
+        escapeTrialFailures=0;
+    }
+    private void escapeOutcome(double reward,String reason){
+        if(escapeSkill==null)return;
+        var learner=SurvivorLearning.shared();learner.observe(escapeContext,escapeSkill,reward);
+        SurvivorTrace.event(this,"learning_outcome","context="+escapeContext+" skill="+escapeSkill+" reward="+reward+" reason="+reason+" "+learner.summary(escapeContext,ESCAPE_SKILLS));
+        if(reward<0&&++escapeTrialFailures>=2){SurvivorLearningTeacher.review(escapeContext,ESCAPE_SKILLS);escapeTrialFailures=0;}
+        var previous=escapeSkill;escapeSkill=learner.choose(escapeContext,previous,reward<0,ESCAPE_SKILLS);escapeTrialEnd=age+200;escapeTrialStart=getPosition().toImmutable();
+    }
     private BlockPos progressAnchor,recoveryAnchor,recoveryTarget;
     private int lastPhysicalProgress;
     private final java.util.LinkedHashMap<BlockPos,Integer> recoveryRejected=new java.util.LinkedHashMap<>();
@@ -2174,6 +2212,10 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         return !world.getCollisionBoxes(null,body.offset(0,-.12,0)).isEmpty();
     }
     private boolean physicalRecovery(boolean allowDig){
+        // Trials isolate a real action family, so its result is attributable.
+        if(allowDig&&escapeSkill==SurvivorLearning.Skill.GRAPH_EXIT)return false;
+        if(allowDig&&escapeSkill==SurvivorLearning.Skill.MICRO_EXIT)return recoveryMicroStep();
+        if(allowDig&&escapeSkill==SurvivorLearning.Skill.LEGAL_DIG)return recoveryDig();
         if(recoveryLadder())return true;
         BlockPos here=getPosition();
         if(physicalGoal!=null&&(getDistanceSqToCenter(physicalGoal)<.55||age>=physicalUntil)){
@@ -2205,9 +2247,14 @@ public final class SurvivorPlayer extends EntityPlayerMP {
             }
             navigation="recovery: live collision detour";return true;
         }
-        if(recoveryMicroStep())return true;
-        // Only clear a legal, harvestable obstruction with a safe landing; never teleport or destroy claims.
-        if(!allowDig||!onGround||age<lastPhysicalProgress+160)return false;
+        if(!allowDig)return recoveryMicroStep();
+        // LOCAL_EXIT has no hidden mining fallback; a failed trial rotates to another skill.
+        return false;
+    }
+    private boolean recoveryDig(){
+        BlockPos here=getPosition();
+        // Native permissions and harvest events are still enforced.
+        if(!onGround||age<lastPhysicalProgress+160)return false;
         // Continue a legal escape excavation until it completes; do not reset every route request.
         if(routeDig!=null&&routeMine(routeDig,false,true))return true;
         for(EnumFacing f:EnumFacing.HORIZONTALS){
@@ -2233,12 +2280,16 @@ public final class SurvivorPlayer extends EntityPlayerMP {
             recoveringNavigation=true;recoveryAnchor=here.toImmutable();recoveryTarget=null;recoveryScan=age;
             recoveryDeadline=age+1200;buildRetry=age+1200;
             if(buildGoal!=null){skippedBlocks++;buildGoal=null;buildApproach=null;}
-            physicalGoal=null;recoveryMicroActive=false;journey.deferForRecovery(600);work.prepareRecovery();invalidateRoute();
+            physicalGoal=null;recoveryMicroActive=false;journey.deferForRecovery(600);work.prepareRecovery();invalidateRoute();startEscapeTrial();
             SurvivorTrace.event(this,"navigation_recovery_start","failures="+navigationFailures+" origin="+here);
         }
         if(recoveringNavigation&&(here.distanceSq(recoveryAnchor)>=25||recoveryTarget!=null&&here.distanceSq(recoveryAnchor)>=4&&atNavigationGoal(recoveryTarget))){
-            recoveringNavigation=false;navigationFailures=0;recoveryTarget=null;physicalGoal=null;recoveryMicroActive=false;work.afterPhysicalRecovery();journey.resumeAfterRecovery();invalidateRoute();
+            if(escapeTrialStart!=null&&here.distanceSq(escapeTrialStart)>=4)escapeOutcome(2.0,"left blocked position");
+            escapeSkill=null;recoveringNavigation=false;navigationFailures=0;recoveryTarget=null;physicalGoal=null;recoveryMicroActive=false;work.afterPhysicalRecovery();journey.resumeAfterRecovery();invalidateRoute();
             SurvivorTrace.event(this,"navigation_recovery_complete","reached="+here);
+        }else if(recoveringNavigation&&escapeSkill!=null&&age>=escapeTrialEnd){
+            escapeOutcome(-1.5,"escape trial did not leave blocked position");
+            physicalGoal=null;recoveryMicroActive=false;recoveryTarget=null;recoveryScan=age;recoveryDeadline=age+1200;invalidateRoute();
         }else if(recoveringNavigation&&age>=recoveryDeadline){
             if(recoveryTarget!=null)recoveryRejected.put(recoveryTarget.toImmutable(),age+2400);
             recoveryTarget=null;recoveryScan=age+40;recoveryDeadline=age+1200;invalidateRoute();
