@@ -45,7 +45,9 @@ public final class ManhuntLiveBridge {
         try{
             if(kind.equals("snapshot"))writeAtomic(mailbox.resolve("snapshot.json"),j.toString());
             else if(kind.equals("event")){
-                String filename=String.format(Locale.ROOT,"%019d-%s.json",System.currentTimeMillis(),id.replace(':','-'));
+                // Retry the same event at the same mailbox path, never a new file.
+                long emitted=j.has("emitted_at")?j.get("emitted_at").getAsLong():0L;
+                String filename=String.format(Locale.ROOT,"%019d-%s.json",emitted,id.replace(':','-'));
                 writeAtomic(mailbox.resolve("events").resolve(filename),j.toString());
                 synchronized(pending){pending.remove(id);}
             }else if(kind.equals("reply")&&id.matches("[A-Za-z0-9_-]{1,80}"))

@@ -95,6 +95,11 @@ public final class SurvivorPlayer extends EntityPlayerMP {
     private boolean stressed;
     private BlockPos lastThreat, plannedGoal, escapeGoal;
     private int lastThreatTick, stuckTicks, explosionUntil, nextHazardScan;
+    private int withdrawalHoldUntil;
+    private double targetRangeSq(EntityLivingBase e){
+        return e instanceof net.minecraft.entity.player.EntityPlayer?110*110:
+            !SurvivorParasiteTactics.path(e).isEmpty()?48*48:24*24;
+    }
     private int nextStrafe,strafeSide=1,lastDamageTick=-1000;
     private final SurvivorMovementWatch movementWatch=new SurvivorMovementWatch();
     private int routeStuck,routeIdle,routeStepRejected,searchDifficulty;
@@ -603,7 +608,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         EntityLivingBase best=null; double score=Double.MAX_VALUE;
         for(int i=0;i<Math.min(stressed?12:24,candidates.size());i++) {
             EntityLivingBase e=candidates.get(i);
-            if(!canEntityBeSeen(e)||e.isInvisible()&&getDistanceSq(e)>16) continue;
+            if(getDistanceSq(e)>targetRangeSq(e)||!canEntityBeSeen(e)||e.isInvisible()&&getDistanceSq(e)>16) continue;
             if(getDistanceSq(e)<=100)closeEnemies++;
             if(lethalSrp(e)&&getDistanceSq(e)<SurvivorParasiteTactics.minRange(e)*SurvivorParasiteTactics.minRange(e)){srpDanger=e.getPosition();srpRetreatUntil=age+240;}
             var threat=AdaptiveThreatAnalyzer.analyzeThreat(null,e);
@@ -1095,7 +1100,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         if(target==null && !stressed && age>=nextLootScan) {nextLootScan=age+40;scanLoot();}
         if(loot!=null && (loot.isDead || loot.cannotPickup() || !canAcceptLoot(loot.getItem()) || getDistanceSq(loot)>144)) loot=null;
         if(target==null)closeEnemies=0;
-        if (target != null && (target.world != world || !target.isEntityAlive() || !ManhuntCompat.isHostile(target) || getDistanceSq(target) > (target instanceof net.minecraft.entity.player.EntityPlayer?110*110:!SurvivorParasiteTactics.path(target).isEmpty()?48*48:24*24))) target = null;
+        if (target != null && (target.world != world || !target.isEntityAlive() || !ManhuntCompat.isHostile(target) || getDistanceSq(target) > targetRangeSq(target))) target = null;
         var reconMission=SurvivorMemory.missions(this).mission(getUniqueID());
         if("RECON".equals(reconMission.kind())&&!orders.observing()&&!orders.active()&&reconMission.item().matches("[A-Za-z0-9_]{1,16}"))orders.observe(reconMission.item(),reconMission.count());
         if(orders.observing()){
@@ -1151,6 +1156,12 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         if(action==SurvivorBrain.Action.RANGED&&gunSlot<0&&target!=null&&getDistanceSq(target)<9)action=!orders.observing()&&findMelee()>=0&&target.getHealth()<=getMaxHealth()*2?SurvivorBrain.Action.MELEE:SurvivorBrain.Action.RETREAT;
         if(target==null&&age<vagrantEvadeUntil&&vagrantDanger!=null&&getDistanceSqToCenter(vagrantDanger)<(orders.observing()?40*40:100*100)&&action!=SurvivorBrain.Action.EVADE)action=SurvivorBrain.Action.RETREAT;
         if(age<srpRetreatUntil&&srpDanger!=null&&getDistanceSqToCenter(srpDanger)<64*64&&action!=SurvivorBrain.Action.EVADE)action=SurvivorBrain.Action.RETREAT;
+        // A momentary loss of contact must not immediately reverse a withdrawal
+        // and send the agent back into the same threat on the following scan.
+        if(action==SurvivorBrain.Action.RETREAT&&target!=null)withdrawalHoldUntil=age+60;
+        if(target==null&&age<withdrawalHoldUntil&&action!=SurvivorBrain.Action.EVADE
+            &&action!=SurvivorBrain.Action.EAT&&lastThreat!=null&&getDistanceSqToCenter(lastThreat)<64*64)
+            action=SurvivorBrain.Action.RETREAT;
         boolean retreat=action==SurvivorBrain.Action.RETREAT || action==SurvivorBrain.Action.EVADE;
         activity=retreat?"retreat":action==SurvivorBrain.Action.EAT?"eat":target!=null?"combat":action==SurvivorBrain.Action.BUILD?"build":action==SurvivorBrain.Action.SCAVENGE?"scavenge":action==SurvivorBrain.Action.EAT?"eat":"patrol";
         // Compare only final arbitrated actions, not the preliminary brain suggestion.
@@ -2035,7 +2046,15 @@ public final class SurvivorPlayer extends EntityPlayerMP {
             double probe=Math.min(.75,distance),ux=distance<.01?0:dx/distance,uz=distance<.01?0:dz/distance;
             BlockPos near=new BlockPos(posX+ux*probe,posY,posZ+uz*probe);
             if(action==PathNodeAction.WALK&&distance<1.5&&(world.getBlockState(p).getBlock()==net.minecraft.init.Blocks.LADDER||world.isBlockLoaded(getPosition())&&world.getBlockState(getPosition()).getBlock()==net.minecraft.init.Blocks.LADDER&&standable(p))){moveForward=.5f;return;}
-            if(action==PathNodeAction.WALK&&!onGround&&!isInWater()&&Math.abs(dy)<1.5){moveForward=distance>.35?.35f:0;return;}
+            // A dry waypoint can be reached from a partially flooded stair or shore.
+            // Swimming steering handles the water-to-land transition without classifying
+            // the already occupied water cell as a new unsafe walking step.
+            if(action==PathNodeAction.WALK&&isInWater()&&distance<1.7&&Math.abs(dy)<1.5&&standable(p)){
+                if(swimRoute(p)){if(dy>.1||!onGround)handleJumpWater();return;}
+            }
+            if((action==PathNodeAction.WALK||action==PathNodeAction.JUMP)&&!onGround&&!isInWater()&&Math.abs(dy)<1.5){
+                moveForward=distance>.35?.35f:0;return;
+            }
             if(action==PathNodeAction.WALK||action==PathNodeAction.JUMP&&dy<=.6&&dy>=-.25){
                 String failure=SurvivorTerrain.routeWalkFailure(this,ux*Math.min(.25,distance),uz*Math.min(.25,distance));
                 if(failure!=null){

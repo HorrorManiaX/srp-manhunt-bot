@@ -75,7 +75,10 @@ public final class SurvivorService extends CommandBase {
         while(iterator.hasNext()){
             var entry=iterator.next();
             if(!pending.containsKey(entry.getKey())){
-                if(!bots.containsKey(entry.getKey()))broadcast(server,new SPacketPlayerListItem(SPacketPlayerListItem.Action.REMOVE_PLAYER,entry.getValue()));
+                if(!bots.containsKey(entry.getKey())){
+                    broadcast(server,new SPacketPlayerListItem(SPacketPlayerListItem.Action.REMOVE_PLAYER,entry.getValue()));
+                    endSession(server,entry.getValue(),"respawn_cancelled");
+                }
                 iterator.remove();
             }
         }
@@ -635,6 +638,9 @@ public final class SurvivorService extends CommandBase {
     @SubscribeEvent(priority=net.minecraftforge.fml.common.eventhandler.EventPriority.LOWEST,receiveCanceled=false)
     public void onDeath(net.minecraftforge.event.entity.living.LivingDeathEvent event){
         if(!event.getEntityLiving().world.isRemote&&event.getEntityLiving() instanceof SurvivorPlayer bot&&bots.get(key(bot.getName()))==bot){
+            SurvivorRoster deathRoster=SurvivorRoster.get((WorldServer)bot.world);
+            String deathKey=key(bot.getName());
+            if(deathRoster.retired(deathKey)||deathRoster.death(deathKey).getBoolean("pending"))return;
             SurvivorMemory memory=SurvivorMemory.get((WorldServer)bot.world);memory.count(bot.getUniqueID(),"deaths");
             if(event.getSource().getTrueSource() instanceof net.minecraft.entity.EntityLivingBase attacker){
                 String id=SurvivorParasiteTactics.path(attacker);
@@ -1274,18 +1280,24 @@ public final class SurvivorService extends CommandBase {
     }
     private void remove(MinecraftServer server, SurvivorPlayer bot) {remove(server,bot,true);}
     private void remove(MinecraftServer server, SurvivorPlayer bot,boolean announce) {
-        bots.remove(key(bot.getName()));
+        String k=key(bot.getName());
+        if(!bots.remove(k,bot))return;
         bot.cancelPlanning();
         bot.world.removeEntityDangerously(bot);
-        String k=key(bot.getName());
         boolean pending=!announce&&pendingProfiles(server).containsKey(k);
         if(pending){respawningProfiles.put(k,bot);}
         else{
             respawningProfiles.remove(k);
             broadcast(server,new SPacketPlayerListItem(SPacketPlayerListItem.Action.REMOVE_PLAYER,bot));
-            if(announce&&announcedSessions.remove(k)&&!shuttingDown){SurvivorTelemetry.event("leave",bot,"");announceLifecycle(server,bot,false);}
+            endSession(server,bot,SurvivorRoster.get((WorldServer)bot.world).retired(k)?"death_limit":announce?"":"respawn_cancelled");
         }
         updateAgentStatus(server);
+    }
+    private void endSession(MinecraftServer server,SurvivorPlayer bot,String reason){
+        if(!announcedSessions.remove(key(bot.getName()))||shuttingDown)return;
+        // A logical session ends only once, including a cancelled respawn.
+        SurvivorTelemetry.event("leave",bot,reason);
+        announceLifecycle(server,bot,false);
     }
     public void clear(MinecraftServer server) {
         for (SurvivorPlayer bot : new ArrayList<>(bots.values())) {
@@ -1293,7 +1305,10 @@ public final class SurvivorService extends CommandBase {
             if (owner != null) remove(owner, bot);
             else bot.cancelPlanning();
         }
-        if(server!=null)for(SurvivorPlayer old:respawningProfiles.values())broadcast(server,new SPacketPlayerListItem(SPacketPlayerListItem.Action.REMOVE_PLAYER,old));
+        if(server!=null)for(SurvivorPlayer old:respawningProfiles.values()){
+            broadcast(server,new SPacketPlayerListItem(SPacketPlayerListItem.Action.REMOVE_PLAYER,old));
+            endSession(server,old,"respawn_cancelled");
+        }
         respawningProfiles.clear();bots.clear();announcedSessions.clear(); assistance.clear(); dialogue.clear(); chatQueue.clear(); chatMemory.clear(); chatCooldown.clear(); chatRecent.clear(); modelPending.clear(); localPending.clear(); speech.clear(); nextPublicChat=0; nextAmbientChat=0; squadMessages.clear(); lastTickNanos=0; meanAiMs=0; meanTickMs=50; ticks=0; stressed=false;
     }
     /** Vanilla clients resolve SPacketSpawnPlayer through the tab profile map.
@@ -1538,7 +1553,7 @@ public final class SurvivorService extends CommandBase {
                 roster.forget(k);
                 if(roster.retired(k)){
                     population.suppress(k);
-                    SurvivorTelemetry.event("retired",bot,"death_limit");
+                    // The canonical leave event carries death_limit; do not emit a second lifecycle event.
                     AutomataMod.LOGGER.info("Manhunt AI {} permanently retired after repeated deaths",bot.getName());
                     remove(server,bot,true);
                 }else{population.lost(bot.getName(),true);remove(server,bot,false);}

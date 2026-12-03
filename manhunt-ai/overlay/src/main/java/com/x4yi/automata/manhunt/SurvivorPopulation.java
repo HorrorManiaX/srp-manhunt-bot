@@ -122,7 +122,7 @@ final class SurvivorPopulation {
             if(respawn(server,ow,service,stressed))return;
         }
         if(tick<nextJoin)return;
-        if(enabled&&!stressed&&ow!=null&&service.activeCount()<6&&restoreSaved(server,ow,service)){success();return;}
+        if(enabled&&!stressed&&ow!=null&&service.activeCount()<SurvivorPopulationPolicy.capacity(target)&&restoreSaved(server,ow,service)){success();return;}
         if(!SurvivorPopulationPolicy.mayJoin(enabled,stressed,service.activeCount(),target,tick,nextJoin)){status=!enabled?"disabled":stressed?"server load":service.activeCount()>=target?"full":"waiting";return;}
         WorldServer world=server.getWorld(0);
         if(world==null){status="overworld unavailable";nextJoin=tick+200;return;}
