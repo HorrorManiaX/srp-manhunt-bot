@@ -622,7 +622,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
             if(e==squadTarget&&age<squadUntil)value*=.45;
             if(value<score) {best=e;score=value;}
         }
-        for(SurvivorPlayer ally:world.getEntitiesWithinAABB(SurvivorPlayer.class,getEntityBoundingBox().grow(12)))if(ally!=this&&ally.isEntityAlive()&&canEntityBeSeen(ally))observedAllies.add(new double[]{ally.posX,ally.posZ});
+        for(SurvivorPlayer ally:world.getEntitiesWithinAABB(SurvivorPlayer.class,getEntityBoundingBox().grow(12)))if(ally!=this&&ally.isEntityAlive()&&!ManhuntCompat.isParasite(ally)&&canEntityBeSeen(ally))observedAllies.add(new double[]{ally.posX,ally.posZ});
         threatField=ThreatFieldEvaluator.computeThreatAssessment(posX,posZ,observedEnemies,observedAllies);
         if(distantVagrant!=null&&distantVagrant.isEntityAlive()&&distantVagrant.world==world&&ManhuntCompat.isHostile(distantVagrant)&&getDistanceSq(distantVagrant)<=10000&&canEntityBeSeen(distantVagrant))best=distantVagrant;
         if(best!=null) {boolean changed=target!=best;target=best;if(age>=explosionUntil){lastThreat=best.getPosition();lastThreatTick=age;}alertUntil=age+100;if(changed){lastEnemyHealth=best.getHealth();lastEnemyArmor=best.getTotalArmorValue();nextCombatAssessment=0;SurvivorService.INSTANCE.observedThreat(this,best);}}
@@ -1549,8 +1549,11 @@ public final class SurvivorPlayer extends EntityPlayerMP {
     }
     private boolean directedEvasion(){
         double dx=directedDodge[0],dz=directedDodge[1];
-        if(!safeFootstep(dx*.85,dz*.85)){dx=-dx;dz=-dz;if(!safeFootstep(dx*.85,dz*.85))return false;}
-        if(path.length()>0||pending!=null)invalidateRoute();cancelActiveUse();SurvivorWeapons.cancelReload(this);
+        // Reversing an unsafe dodge can run straight toward the attacker.
+        if(!safeFootstep(dx*.85,dz*.85))return false;
+        // A dodge temporarily owns steering, not the entire retreat route.
+        if(previousAction!=SurvivorBrain.Action.RETREAT&&(path.length()>0||pending!=null))invalidateRoute();
+        cancelActiveUse();SurvivorWeapons.cancelReload(this);
         lookAt(posX+dx*3,posY+getEyeHeight(),posZ+dz*3);
         float desired=(float)Math.toDegrees(Math.atan2(dz,dx))-90;
         double yaw=Math.toRadians(rotationYaw);moveForward=(float)(-Math.sin(yaw)*dx+Math.cos(yaw)*dz);moveStrafing=(float)(Math.cos(yaw)*dx+Math.sin(yaw)*dz);setSprinting(moveForward>.65&&getFoodStats().getFoodLevel()>6);
@@ -2162,16 +2165,16 @@ public final class SurvivorPlayer extends EntityPlayerMP {
             recoveringNavigation=true;recoveryAnchor=here.toImmutable();recoveryTarget=null;recoveryScan=age;
             recoveryDeadline=age+1200;buildRetry=age+1200;
             if(buildGoal!=null){skippedBlocks++;buildGoal=null;buildApproach=null;}
-            physicalGoal=null;journey.deferForRecovery(600);work.clear();invalidateRoute();
+            physicalGoal=null;journey.deferForRecovery(600);work.prepareRecovery();invalidateRoute();
             SurvivorTrace.event(this,"navigation_recovery_start","failures="+navigationFailures+" origin="+here);
         }
         if(recoveringNavigation&&(here.distanceSq(recoveryAnchor)>=25||recoveryTarget!=null&&here.distanceSq(recoveryAnchor)>=4&&atNavigationGoal(recoveryTarget))){
-            recoveringNavigation=false;navigationFailures=0;recoveryTarget=null;physicalGoal=null;recoveryRejected.clear();work.clear();work.afterPhysicalRecovery();journey.resumeAfterRecovery();invalidateRoute();
+            recoveringNavigation=false;navigationFailures=0;recoveryTarget=null;physicalGoal=null;recoveryRejected.clear();work.afterPhysicalRecovery();journey.resumeAfterRecovery();invalidateRoute();
             SurvivorTrace.event(this,"navigation_recovery_complete","reached="+here);
         }else if(recoveringNavigation&&age>=recoveryDeadline){
             if(recoveryTarget!=null)recoveryRejected.put(recoveryTarget.toImmutable(),age+2400);
             recoveryTarget=null;recoveryScan=age+40;recoveryDeadline=age+1200;invalidateRoute();
-            SurvivorTrace.event(this,"navigation_recovery_retry","origin="+here);
+            SurvivorTrace.event(this,"navigation_recovery_retry","origin="+here+" spawnProtected="+getServer().isBlockProtected((WorldServer)world,here,this));
         }
     }
     private BlockPos recoveryNavigationGoal(){
