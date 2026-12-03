@@ -23,6 +23,7 @@ final class SurvivorJourney {
     private int recoveryUntil,expeditionStart;
     private boolean prepared(){return bot.getHealth()>=bot.getMaxHealth()*.85f&&bot.getFoodStats().getFoodLevel()>=16&&bot.getTotalArmorValue()>=12&&bot.constructionStock()>=12&&bot.bestMelee()>=0;}
     void deferForRecovery(int ticks){if(bot.world.provider.getDimension()==0){recoveryUntil=Math.max(recoveryUntil,bot.ageTicks()+ticks);status="expedition deferred: survival recovery";}}
+    void resumeAfterRecovery(){recoveryUntil=0;expeditionStart=0;status="expedition resumed after physical recovery";}
     private boolean deferred(){return bot.world.provider.getDimension()==0&&bot.ageTicks()<recoveryUntil;}
     SurvivorJourney(SurvivorPlayer bot){this.bot=bot;construction=new SurvivorPortalConstruction(bot);stronghold=new SurvivorStrongholdSearch(bot);exitBuilder=new SurvivorExitPortal(bot);}
     ItemStack supplyNeed(){
