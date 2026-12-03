@@ -1061,15 +1061,15 @@ public final class SurvivorPlayer extends EntityPlayerMP {
     net.minecraft.util.DamageSource recentDamageCause(){return age-damageCauseAge<=100?recentDamageCause:null;}
     private EntityLivingBase vagrantTarget;
     private BlockPos vagrantWander;
-    private int nextVagrantScan,nextVagrantWander;
+    private int nextVagrantTargetScan,nextVagrantWander;
     private boolean vagrantMode;
     // Do not run human equipment, food, factories or anti-parasite tactics on a vagrant.
     // Reuse ordinary movement and Cotesia's own melee capability.
     private void driveVagrant(){
         if(!vagrantMode){vagrantMode=true;invalidateRoute();target=null;loot=null;SurvivorWeapons.cancelReload(this);cancelActiveUse();}
         moveForward=0;moveStrafing=0;setSprinting(false);
-        if(age>=nextVagrantScan){
-            nextVagrantScan=age+(stressed?30:10);
+        if(age>=nextVagrantTargetScan){
+            nextVagrantTargetScan=age+(stressed?30:10);
             EntityLivingBase best=null;double range=48*48;
             for(var entity:world.getEntitiesWithinAABB(EntityLivingBase.class,getEntityBoundingBox().grow(48),e->e instanceof net.minecraft.entity.player.EntityPlayer p&&e!=this&&e.isEntityAlive()&&ManhuntCompat.confirmedHuman(p))){
                 double d=getDistanceSq(entity);if(d<range&&canEntityBeSeen(entity)){best=entity;range=d;}
