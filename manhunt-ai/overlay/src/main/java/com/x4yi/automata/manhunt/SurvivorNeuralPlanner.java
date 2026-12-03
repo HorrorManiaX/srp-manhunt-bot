@@ -13,10 +13,8 @@ import static com.x4yi.automata.manhunt.SurvivorNeuralPolicy.Goal;
 
 /** Shared bounded loopback worker. Only immutable snapshots leave the server thread. */
 final class SurvivorNeuralPlanner {
-    private static final String MODEL=System.getenv().getOrDefault("MANHUNT_AI_NEURAL_MODEL",
-        System.getenv().getOrDefault("MANHUNT_AI_OLLAMA_MODEL",SurvivorOllamaRuntime.defaultModel())).trim();
-    private static final boolean ENABLED=!"false".equalsIgnoreCase(System.getenv("MANHUNT_AI_NEURAL_ENABLED"))
-        &&MODEL.matches("[A-Za-z0-9_.:/-]{1,100}");
+    private static final String MODEL=SurvivorOllamaRuntime.neuralModel();
+    private static final boolean ENABLED=SurvivorOllamaRuntime.neuralEnabled();
     private static final ThreadPoolExecutor EXECUTOR=new ThreadPoolExecutor(1,1,30,TimeUnit.SECONDS,
         new ArrayBlockingQueue<>(2),r->{Thread t=new Thread(r,"Manhunt-AI-strategy");t.setDaemon(true);return t;},
         new ThreadPoolExecutor.AbortPolicy());

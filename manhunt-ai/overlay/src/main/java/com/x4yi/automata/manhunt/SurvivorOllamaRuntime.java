@@ -16,20 +16,13 @@ import java.util.zip.ZipInputStream;
 /** Private, portable Ollama install; no administrator rights, shell scripts or global changes. */
 final class SurvivorOllamaRuntime {
     private static final String VERSION="v0.40.4";
-    private static final String DEFAULT_MODEL=selectModel();
-    private static String selectModel(){
-        // Conservative hardware-aware choice; keep a single model for chat and strategy.
-        try{
-            var os=java.lang.management.ManagementFactory.getOperatingSystemMXBean();
-            if(os instanceof com.sun.management.OperatingSystemMXBean physical
-                &&physical.getTotalMemorySize()>=24L*1024*1024*1024
-                &&physical.getFreeMemorySize()>=12L*1024*1024*1024)return "qwen2.5:7b";
-        }catch(RuntimeException|LinkageError ignored){}
-        return "qwen2.5:3b";
-    }
-    static String defaultModel(){return DEFAULT_MODEL;}
+    static String defaultModel(){return SurvivorLocalInference.MODEL;}
     private static final String BASE="http://127.0.0.1:11434";
-    private static final boolean AUTO=!"false".equalsIgnoreCase(System.getenv("MANHUNT_AI_OLLAMA_AUTOINSTALL"));
+    private static final boolean AUTO="true".equalsIgnoreCase(System.getenv("MANHUNT_AI_OLLAMA_AUTOINSTALL"));
+    static String dialogueModel(){return System.getenv().getOrDefault("MANHUNT_AI_OLLAMA_MODEL",defaultModel()).trim();}
+    static String neuralModel(){return System.getenv().getOrDefault("MANHUNT_AI_NEURAL_MODEL",dialogueModel()).trim();}
+    static boolean dialogueEnabled(){return SurvivorLocalInference.allowed(System.getenv("MANHUNT_AI_OLLAMA_ENABLED"),dialogueModel());}
+    static boolean neuralEnabled(){return SurvivorLocalInference.allowed(System.getenv("MANHUNT_AI_NEURAL_ENABLED"),neuralModel());}
     private static final Path ROOT=Path.of("config","manhunt-ai-runtime").toAbsolutePath().normalize();
     private static final HttpClient LOCAL=HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2))
         .followRedirects(HttpClient.Redirect.NEVER).build();
@@ -43,9 +36,8 @@ final class SurvivorOllamaRuntime {
     static String status(){return status;}
     static boolean ready(){return ready||!AUTO;}
     static synchronized void tick(){
+        if(!dialogueEnabled()&&!neuralEnabled()){status="local inference disabled";return;}
         if(!AUTO){status="automatic setup disabled";return;}
-        if("false".equalsIgnoreCase(System.getenv("MANHUNT_AI_OLLAMA_ENABLED"))
-            &&"false".equalsIgnoreCase(System.getenv("MANHUNT_AI_NEURAL_ENABLED")))return;
         if(running)return;
         long now=System.nanoTime();if(next!=0&&now-next<0)return;
         running=true;
@@ -78,10 +70,8 @@ final class SurvivorOllamaRuntime {
                 }
             }
             Set<String> wanted=new LinkedHashSet<>();
-            String dialog=System.getenv().getOrDefault("MANHUNT_AI_OLLAMA_MODEL",defaultModel()).trim();
-            if(!"false".equalsIgnoreCase(System.getenv("MANHUNT_AI_OLLAMA_ENABLED")))wanted.add(dialog);
-            if(!"false".equalsIgnoreCase(System.getenv("MANHUNT_AI_NEURAL_ENABLED")))
-                wanted.add(System.getenv().getOrDefault("MANHUNT_AI_NEURAL_MODEL",dialog).trim());
+            if(dialogueEnabled())wanted.add(dialogueModel());
+            if(neuralEnabled())wanted.add(neuralModel());
             for(String model:wanted){
                 if(!model.matches("[A-Za-z0-9_.:/-]{1,100}")||model.contains("..")||model.endsWith(":cloud"))
                     throw new IOException("invalid or cloud model; automatic setup supports local models only");
