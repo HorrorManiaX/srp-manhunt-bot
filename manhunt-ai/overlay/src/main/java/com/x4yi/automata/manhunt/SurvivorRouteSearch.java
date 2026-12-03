@@ -113,7 +113,7 @@ public final class SurvivorRouteSearch {
                     double score=ch+candidate.cost/COEFFICIENTS[i];
                     if(score<partialScores[i]){partialScores[i]=score;partial[i]=candidate;}
                 }
-                if(graph.allowsDetour()&&ch<=initial+4&&(edge.action==0||edge.action==6||edge.action==7)){
+                if(graph.allowsDetour()&&ch<=initial+4&&(edge.action==0||edge.action==9||edge.action==10)){
                     double moved=Math.abs(candidate.cell.x-start.x)+Math.abs(candidate.cell.y-start.y)+Math.abs(candidate.cell.z-start.z);
                     double score=ch+candidate.cost*.18-Math.min(8,moved)*.8+graph.detourPenalty(candidate.cell);
                     if(moved>=1&&score<detourScore){detourScore=score;detour=candidate;}
