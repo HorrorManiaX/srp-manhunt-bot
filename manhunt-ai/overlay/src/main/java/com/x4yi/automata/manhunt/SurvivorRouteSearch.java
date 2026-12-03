@@ -65,7 +65,7 @@ public final class SurvivorRouteSearch {
         Arrays.fill(partial,root);Arrays.fill(partialScores,initial);
         open.add(root);bestCost.put(new State(start,0),0d);
         pareto.computeIfAbsent(start,k->new TreeMap<>()).put(0,0d);
-        int expanded=0;Node detour=null;double detourScore=Double.POSITIVE_INFINITY;
+        int expanded=0;Node detour=null,rootExit=null;double detourScore=Double.POSITIVE_INFINITY,rootExitScore=Double.POSITIVE_INFINITY;
         while(!open.isEmpty()&&expanded<limit){
             if(cancelled.getAsBoolean())return new Route(List.of(),false,expanded);
             if(expanded>0&&System.nanoTime()-began>=nanos)break;
@@ -116,7 +116,8 @@ public final class SurvivorRouteSearch {
                 if(graph.allowsDetour()&&ch<=initial+4&&(edge.action==0||edge.action==9||edge.action==10)){
                     double moved=Math.abs(candidate.cell.x-start.x)+Math.abs(candidate.cell.y-start.y)+Math.abs(candidate.cell.z-start.z);
                     double score=ch+candidate.cost*.18-Math.min(8,moved)*.8+graph.detourPenalty(candidate.cell);
-                    if(moved>=1&&score<detourScore){detourScore=score;detour=candidate;}
+                    if(moved>=2&&score<detourScore){detourScore=score;detour=candidate;}
+                    if(current==root&&moved>=1&&score<rootExitScore){rootExitScore=score;rootExit=candidate;}
                 }
             }
         }
@@ -125,6 +126,7 @@ public final class SurvivorRouteSearch {
         for(int i=partial.length-1;i>=0;i--)if(partial[i]!=root&&goal.heuristic(partial[i].cell)<initial-1)return route(partial[i],false,expanded);
         if(closest!=root&&goal.heuristic(closest.cell)<initial-.05)return route(closest,false,expanded);
         if(detour!=null&&!open.isEmpty())return route(detour,false,expanded);
+        if(rootExit!=null&&expanded==1&&!open.isEmpty())return route(rootExit,false,expanded);
         return new Route(List.of(),false,expanded);
     }
     private static Route route(Node end,boolean complete,int expanded){
