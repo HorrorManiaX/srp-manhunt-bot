@@ -13,7 +13,8 @@ final class SurvivorLearning {
         MIXED, NATURAL_WOOD, CITY_SALVAGE, WIDE_SURVEY, RELOCATE,
         LOCAL_EXIT, MICRO_EXIT, LEGAL_DIG, GRAPH_EXIT,
         GUN_RECIPE, GUN_ALTERNATE, GUN_SCAVENGE,
-        PATROL_NEAR, PATROL_WIDE, PATROL_TRACK
+        PATROL_NEAR, PATROL_WIDE, PATROL_TRACK,
+        RETREAT_DISTANCE, RETREAT_COVER, RETREAT_EXITS
     }
     private static final Path FILE=Paths.get("config","manhunt-learning","experience.properties");
     private static final Path POLICY=Paths.get("config","manhunt-learning","skills.properties");
@@ -85,10 +86,24 @@ final class SurvivorLearning {
             }catch(IllegalArgumentException ignored){}
         }
     }
+    synchronized String report(){
+        int trials=0,positive=0;for(var t:tables.values())for(Stat s:t.values()){trials+=s.trials;if(s.mean>0)positive++;}
+        return "contexts="+tables.size()+" trials="+trials+" positiveSkills="+positive+" persistent="+loaded+" saved="+(revision==storedRevision);
+    }
     private static Properties read(Path p)throws IOException{
         Properties v=new Properties();
         if(Files.isRegularFile(p)&&Files.size(p)<=262144)try(InputStream in=Files.newInputStream(p)){v.load(in);}
         return v;
+    }
+    void flushOnShutdown(){
+        try{io.submit(()->{try{if(!loaded)restore(read(FILE));write(snapshot());}catch(IOException ignored){}}).get(2,TimeUnit.SECONDS);}
+        catch(InterruptedException ex){Thread.currentThread().interrupt();}catch(ExecutionException|TimeoutException ignored){}
+    }
+    private static void write(Properties saved)throws IOException{
+        Files.createDirectories(FILE.getParent());Path tmp=FILE.resolveSibling("experience.tmp");
+        try(OutputStream out=Files.newOutputStream(tmp)){saved.store(out,"ManhuntAI verified skill outcomes");}
+        try{Files.move(tmp,FILE,StandardCopyOption.REPLACE_EXISTING,StandardCopyOption.ATOMIC_MOVE);}
+        catch(AtomicMoveNotSupportedException e){Files.move(tmp,FILE,StandardCopyOption.REPLACE_EXISTING);}
     }
     /** Called on the server thread; actual disk I/O runs on a bounded daemon. */
     synchronized void tick(){
@@ -105,11 +120,7 @@ final class SurvivorLearning {
                     for(String c:policy.stringPropertyNames())try{hint(c,Skill.valueOf(policy.getProperty(c).trim()));}catch(IllegalArgumentException ignored){}
                 }
                 if(!initial&&version!=storedRevision){
-                    Files.createDirectories(FILE.getParent());
-                    Path tmp=FILE.resolveSibling("experience.tmp");
-                    try(OutputStream out=Files.newOutputStream(tmp)){saved.store(out,"ManhuntAI verified skill outcomes");}
-                    try{Files.move(tmp,FILE,StandardCopyOption.REPLACE_EXISTING,StandardCopyOption.ATOMIC_MOVE);}
-                    catch(AtomicMoveNotSupportedException e){Files.move(tmp,FILE,StandardCopyOption.REPLACE_EXISTING);}
+                    write(saved);
                     synchronized(this){storedRevision=version;}
                 }
             }catch(IOException|RuntimeException ex){/* Keep running from memory; retry next interval. */}
