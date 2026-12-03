@@ -20,10 +20,12 @@ final class SurvivorJourney {
     private int skulls(){int n=0;for(int i=0;i<36;i++){ItemStack s=bot.inventory.getStackInSlot(i);if(!s.isEmpty()&&s.getItem()==Items.SKULL&&s.getMetadata()==1)n+=s.getCount();}return n;}
     private int soulSand(){return count(net.minecraft.item.Item.getItemFromBlock(Blocks.SOUL_SAND));}
     private String status="idle";
-    private int recoveryUntil,expeditionStart;
+    private int recoveryUntil,expeditionStart,expeditionProgressAt,expeditionProgressCursor;
+    private BlockPos expeditionProgressPosition;
+    private String expeditionProgressStatus="";
     private boolean prepared(){return bot.getHealth()>=bot.getMaxHealth()*.85f&&bot.getFoodStats().getFoodLevel()>=16&&bot.getTotalArmorValue()>=12&&bot.constructionStock()>=12&&bot.bestMelee()>=0;}
     void deferForRecovery(int ticks){if(bot.world.provider.getDimension()==0){recoveryUntil=Math.max(recoveryUntil,bot.ageTicks()+ticks);status="expedition deferred: survival recovery";}}
-    void resumeAfterRecovery(){recoveryUntil=0;expeditionStart=0;status="expedition resumed after physical recovery";}
+    void resumeAfterRecovery(){recoveryUntil=0;expeditionStart=0;expeditionProgressAt=0;expeditionProgressPosition=null;status="expedition resumed after physical recovery";}
     private boolean deferred(){return bot.world.provider.getDimension()==0&&bot.ageTicks()<recoveryUntil;}
     SurvivorJourney(SurvivorPlayer bot){this.bot=bot;construction=new SurvivorPortalConstruction(bot);stronghold=new SurvivorStrongholdSearch(bot);exitBuilder=new SurvivorExitPortal(bot);}
     ItemStack supplyNeed(){
@@ -61,7 +63,19 @@ final class SurvivorJourney {
     private boolean needSand(){return bot.bosses().needsStar()&&soulSand()<4;}
     BlockPos plan(int age){
         if(deferred())return null;
-        if(bot.world.provider.getDimension()==0&&desired!=Integer.MIN_VALUE){if(expeditionStart==0)expeditionStart=age;if(age-expeditionStart>4800){expeditionStart=0;deferForRecovery(2400);return null;}}else expeditionStart=0;
+        if(bot.world.provider.getDimension()==0&&desired!=Integer.MIN_VALUE){
+            BlockPos here=bot.getPosition();
+            String progressStatus=constructPortal?construction.status():desired==1?stronghold.status():status;
+            if(expeditionStart==0||expeditionProgressPosition==null||expeditionProgressPosition.distanceSq(here)>=16||
+                expeditionProgressCursor!=cursor||!expeditionProgressStatus.equals(progressStatus)){
+                if(expeditionStart==0)expeditionStart=age;
+                expeditionProgressAt=age;expeditionProgressPosition=here;expeditionProgressCursor=cursor;expeditionProgressStatus=progressStatus;
+            }
+            if(age-expeditionProgressAt>=3600){
+                expeditionStart=0;expeditionProgressPosition=null;origin=null;portal=null;cursor=0;
+                deferForRecovery(600);return null;
+            }
+        }else{expeditionStart=0;expeditionProgressPosition=null;}
         if(bot.getHealth()<bot.getMaxHealth()*.65f||bot.getFoodStats().getFoodLevel()<12)return null;
         if(desired==Integer.MIN_VALUE&&bot.world.provider.getDimension()==0&&(bot.bosses().ritualActive()||bot.bosses().readyWither()&&bot.bosses().equipped()))return bot.bosses().witherPlan(age);
         if(desired==Integer.MIN_VALUE&&bot.world.provider.getDimension()==1){if(bot.bosses().hasEgg()||bot.bosses().specimen())request(0);else return bot.bosses().endPlan(age);}
