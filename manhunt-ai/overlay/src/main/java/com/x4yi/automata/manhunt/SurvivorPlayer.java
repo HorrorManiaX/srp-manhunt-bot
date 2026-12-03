@@ -379,6 +379,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         var mem=SurvivorMemory.get(world);long now=getServer().getWorld(0).getTotalWorldTime();
         var finding=diagnosis.observe(work.diagnosticSample(now,mem.counters(getUniqueID()),emptyRoutes,routeResets,routeTimeouts,taskArbiter.current().name(),stressed));
         if(finding==null)return;
+        if(calmForSupply()&&!recoveringNavigation&&!ManhuntCompat.isParasite(this)&&taskArbiter.current()==SurvivorTaskArbiter.Chain.RESOURCE)work.learnDiagnosis(finding.code());
         var saved=SurvivorMemory.missions(this);
         if(!saved.diagnosticDue(getUniqueID(),finding.code(),now))return;
         String evidence=finding.evidence()+" "+finding.suggestion();
@@ -392,7 +393,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         if(finding!=null){
             String answer=SurvivorSelfDiagnosis.chat(finding,1);
             if(finding.code().equals("ROUTE"))answer=SurvivorSelfDiagnosis.routeChat(answer,routeStuck,routeIdle,routeStepRejected,lastRouteFailure);
-            return answer+" "+SurvivorSelfDiagnosis.request(finding,1);
+            return answer+" Проверяю альтернативные стратегии по накопленному опыту.";
         }
         String previous=SurvivorMemory.missions(this).diagnostic(getUniqueID());
         return previous.isEmpty()?"Я ещё толком не успел понять, что мешает. "+spokenStatus():"Вот что было в прошлый раз: "+previous;
@@ -546,6 +547,13 @@ public final class SurvivorPlayer extends EntityPlayerMP {
     private int retreatTrialStart,retreatFailures;
     private float retreatStartHp;
     private BlockPos retreatStart;
+    void learningDeath(){
+        var learner=SurvivorLearning.shared();
+        if(retreatSkill!=null){learner.observe("HUMAN_RETREAT",retreatSkill,-4);SurvivorTrace.event(this,"learning_outcome","context=HUMAN_RETREAT skill="+retreatSkill+" reward=-4.0 reason=death");retreatSkill=null;}
+        if(escapeSkill!=null){learner.observe(escapeContext,escapeSkill,-4);SurvivorTrace.event(this,"learning_outcome","context="+escapeContext+" skill="+escapeSkill+" reward=-4.0 reason=death");escapeSkill=null;}
+        if(patrolSkill!=null&&!patrolContext.isEmpty()){learner.observe(patrolContext,patrolSkill,-4);SurvivorTrace.event(this,"learning_outcome","context="+patrolContext+" skill="+patrolSkill+" reward=-4.0 reason=death");patrolSkill=null;}
+        learner.tick();
+    }
     private void updateRetreatLearning(boolean starting){
         if(retreatSkill!=null){
             boolean escaped=age-retreatTrialStart>=40&&target==null&&!hardRetreat()&&retreatStart.distanceSq(getPosition())>=36;
