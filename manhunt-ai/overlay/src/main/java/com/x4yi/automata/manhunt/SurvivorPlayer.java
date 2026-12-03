@@ -351,6 +351,9 @@ public final class SurvivorPlayer extends EntityPlayerMP {
     ItemStack seasonMissingResource(){return season.missingResource();}
     boolean seasonWork(int age){return season.plan(age)||arena.plan(age);}
     boolean arenaSpecimen(){return arena.hasSpecimen();}
+    int arenaIronNeeded(){return arena.remainingFoundation();}
+    void saveCampaign(net.minecraft.nbt.NBTTagCompound n){work.saveCampaign(n);}
+    void loadCampaign(net.minecraft.nbt.NBTTagCompound n){work.loadCampaign(n);}
     boolean arenaBeacon(){return arena.hasBeacon();}
     SurvivorArena arena(){return arena;}
     boolean prepareArena(BlockPos p){return arena.request(p);}
