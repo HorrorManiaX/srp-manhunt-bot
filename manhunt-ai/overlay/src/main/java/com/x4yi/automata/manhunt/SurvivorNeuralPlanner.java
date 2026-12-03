@@ -16,7 +16,7 @@ final class SurvivorNeuralPlanner {
     private static final String MODEL=System.getenv().getOrDefault("MANHUNT_AI_NEURAL_MODEL",
         System.getenv().getOrDefault("MANHUNT_AI_OLLAMA_MODEL",SurvivorOllamaRuntime.defaultModel())).trim();
     private static final boolean ENABLED=!"false".equalsIgnoreCase(System.getenv("MANHUNT_AI_NEURAL_ENABLED"))
-        &&MODEL.matches("[A-Za-z0-9_.:/-]{1,100}");
+        &&SurvivorOllamaRuntime.localModel(MODEL);
     private static final ThreadPoolExecutor EXECUTOR=new ThreadPoolExecutor(1,1,30,TimeUnit.SECONDS,
         new ArrayBlockingQueue<>(2),r->{Thread t=new Thread(r,"Manhunt-AI-strategy");t.setDaemon(true);return t;},
         new ThreadPoolExecutor.AbortPolicy());
@@ -72,11 +72,11 @@ final class SurvivorNeuralPlanner {
                 +"Return only a JSON object with a single goal string, e.g. {\"goal\":\"DEFAULT\"}.");
             data.addProperty("prompt","Allowed goals: "+allowed+"\nServer observation: "+state);
             JsonObject opts=new JsonObject();opts.addProperty("num_predict",24);opts.addProperty("temperature",0.2);opts.addProperty("num_ctx",2048);opts.addProperty("num_thread",Math.max(1,Math.min(4,Integer.getInteger("manhunt.ai.ollama.threads",1))));data.add("options",opts);
-            if(http==null)http=HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2))
-                .followRedirects(HttpClient.Redirect.NEVER).build();
+            if(http==null)http=SurvivorOllamaRuntime.localClient();
             HttpRequest req=HttpRequest.newBuilder(URI.create("http://127.0.0.1:11434/api/generate"))
                 .timeout(Duration.ofSeconds(25)).header("Content-Type","application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(data.toString())).build();
+            SurvivorOllamaRuntime.requireLocalModel(MODEL);
             HttpResponse<String> reply=http.send(req,HttpResponse.BodyHandlers.ofString());
             if(reply.statusCode()!=200)throw new java.io.IOException("Ollama HTTP "+reply.statusCode()+(reply.statusCode()==404?" (model missing; run ollama pull "+MODEL+")":""));
             if(reply.body().length()>32768)throw new java.io.IOException("response too large");
