@@ -86,7 +86,24 @@ final class SurvivorWork {
         if(n.hasKey("ai2Gun",10)){campaignGun=new ItemStack(n.getCompoundTag("ai2Gun"));gunRetryAt=age+1200;}
     }
     private boolean hasAdminMissionExceptCampaign(){var m=SurvivorMemory.missions(bot).mission(bot.getUniqueID());return !m.kind().isEmpty()&&!m.kind().equals("CAMPAIGN")&&!m.result().startsWith("выполнено");}
-    void afterPhysicalRecovery(){routeRecoveryFailures=0;recoveryRetry=age+200;finishNeural(false);}
+    private int unproductiveRecoveries, blockedAreaUntil;
+    private BlockPos blockedResourceArea;
+    private double areaDistance(BlockPos p){
+        if(blockedResourceArea==null)return 0;
+        double dx=p.getX()-blockedResourceArea.getX(),dz=p.getZ()-blockedResourceArea.getZ();
+        return dx*dx+dz*dz;
+    }
+    boolean leavingResourceArea(){return blockedResourceArea!=null&&bot.ageTicks()<blockedAreaUntil&&areaDistance(bot.getPosition())<32*32;}
+    double recoveryBias(BlockPos p){return leavingResourceArea()?Math.sqrt(areaDistance(p))*3:0;}
+    void afterPhysicalRecovery(){
+        routeRecoveryFailures=0;recoveryRetry=age+40;finishNeural(false);
+        if(++unproductiveRecoveries>=3&&!leavingResourceArea()){
+            blockedResourceArea=bot.getPosition().toImmutable();blockedAreaUntil=bot.ageTicks()+12000;
+            unproductiveRecoveries=0;clear();
+            SurvivorTrace.event(bot,"resource_area_abandoned","origin="+blockedResourceArea+" reason=repeated recovery without harvest");
+        }
+    }
+    private void productiveProgress(){unproductiveRecoveries=0;blockedResourceArea=null;}
     void prepareRecovery(){
         // Blacklist the failed approach, not the entire resource type or campaign.
         if(target!=null&&!interacting()){reject(target);reject(destination);}
@@ -114,7 +131,7 @@ final class SurvivorWork {
     private boolean relocate(){
         BlockPos here=bot.getPosition();BlockPos best=null;double score=Double.MAX_VALUE;
         BlockPos atlasWaypoint=city().next(age,stock().logs()==0&&stock().planks()<4);
-        if(atlasWaypoint!=null&&!rejected(atlasWaypoint)){clear();requestedOre=null;recoveryGoal=atlasWaypoint;destination=atlasWaypoint;recoveryDeadline=age+1200;searchStatus="city atlas relocation";return true;}
+        if(atlasWaypoint!=null&&!rejected(atlasWaypoint)&&(!leavingResourceArea()||areaDistance(atlasWaypoint)>areaDistance(here)+64)){clear();requestedOre=null;recoveryGoal=atlasWaypoint;destination=atlasWaypoint;recoveryDeadline=age+1200;searchStatus="city atlas relocation";return true;}
         boolean city=SurvivorCityTerrain.active(world());long limit=System.nanoTime()+2_000_000L;
         int visited=0;
         for(int i=0;i<24&&(i==0||System.nanoTime()<limit);i++){
@@ -124,7 +141,8 @@ final class SurvivorWork {
             for(int dy:city?new int[]{0,-1,1,-4,4,-8,8,-16,16,-24,24}:new int[]{0,1,-1,2,-2}){
                 BlockPos pos=column.up(dy);
                 if(!rejected(pos)&&standable(pos)&&SurvivorTerrain.safeExits(world(),pos)>=2){
-                    double value=areaPenalty(pos)*2+Math.abs(dy)*1.5+here.distanceSq(pos)*.025+SurvivorCityTerrain.preference(world(),pos);
+                    double value=areaPenalty(pos)*2+Math.abs(dy)*1.5+here.distanceSq(pos)*.025+SurvivorCityTerrain.preference(world(),pos)-recoveryBias(pos)*3;
+                    if(leavingResourceArea()&&areaDistance(pos)<areaDistance(here)+16)continue;
                     if(value<score){score=value;best=pos;}
                 }
             }
@@ -182,7 +200,7 @@ final class SurvivorWork {
         return false;
     }
     String searchStatus(){var mission=SurvivorMemory.missions(bot).mission(bot.getUniqueID());return searchStatus+" | mission="+mission.kind()+":"+mission.result()+" | neural="+neural.status()+" | acquisition="+acquisition+" | tasks="+taskChain.status()+" | wood seen="+woodSeen+" denied="+woodDenied+" unreachable="+woodUnreachable+(target==null?"":" target="+target+" progress="+Math.round(progress*100)+"%");}
-    private void reject(BlockPos p){if(p==null)return;failedTargets.put(p.toImmutable(),age+2400);while(failedTargets.size()>64)failedTargets.remove(failedTargets.keySet().iterator().next());}
+    private void reject(BlockPos p){if(p==null)return;failedTargets.put(p.toImmutable(),age+2400);while(failedTargets.size()>512)failedTargets.remove(failedTargets.keySet().iterator().next());}
     private boolean rejected(BlockPos p){return failedTargets.getOrDefault(p,0)>age;}
     private SurvivorProgression.Task task=SurvivorProgression.Task.IDLE;
     SurvivorWork(SurvivorPlayer bot,BlockPos home) {this.bot=bot;this.home=home;role=SurvivorProgression.role(bot.getUniqueID().hashCode());technology=new SurvivorTechnology(bot);catalogueCraft=new SurvivorTechnology(bot);gather=new SurvivorGatherTask(bot);tree=new SurvivorTreeCare(bot);}
@@ -343,7 +361,10 @@ final class SurvivorWork {
             kind==SurvivorProgression.Task.STONE?(block==Blocks.STONE||block==Blocks.COBBLESTONE):false;
     }
     private boolean selectResource(BlockPos p){
-        if(rejected(p)||!matches(p,task))return false;
+        if(!matches(p,task))return false;
+        boolean immediatelyReachable=bot.getDistanceSqToCenter(p)<=16&&visible(p);
+        if(!immediatelyReachable&&(rejected(p)||blockedResourceArea!=null&&bot.ageTicks()<blockedAreaUntil&&areaDistance(p)<24*24))return false;
+        if(rejected(p))return false;
         boolean wood=task==SurvivorProgression.Task.WOOD&&requestedOre==null;
         if(wood)woodSeen++;
         if(!SurvivorPermissions.allowed(bot,p,false)){if(wood){woodDenied++;if(woodDenied%16==1)SurvivorTrace.event(bot,"resource_permission_denied","target="+p+" spawnProtected="+bot.getServer().isBlockProtected(world(),p,bot));}reject(p);return false;}
@@ -429,7 +450,7 @@ final class SurvivorWork {
     private boolean craft(Item output,boolean table){
         if(SurvivorCrafting.craftOutput(bot,output,table)){
             routeRecoveryFailures=Math.max(0,routeRecoveryFailures-1);
-            SurvivorTrace.event(bot,"craft","item="+output.getRegistryName()+" table="+table);memory().count(bot.getUniqueID(),"crafted");return true;
+            SurvivorTrace.event(bot,"craft","item="+output.getRegistryName()+" table="+table);memory().count(bot.getUniqueID(),"crafted");productiveProgress();return true;
         }
         return false;
     }
@@ -474,6 +495,7 @@ final class SurvivorWork {
         if(age<nextPlan)return;nextPlan=age+(scanOrigin!=null?3:10);
         var initial=stock();
         if(recoveryHarvest())return;
+        if(leavingResourceArea()){if(age>=recoveryRetry&&relocate())return;destination=null;searchStatus="leaving exhausted resource area";return;}
         // One owner chooses the next meaningful prerequisite. Emergency combat and food
         // suspend it in SurvivorPlayer; they do not select a different campaign objective.
         if(performBasic(initial))return;
@@ -940,7 +962,7 @@ final class SurvivorWork {
             BlockPos p=target;boolean natural=tree.natural(p,state);resetMining();
             boolean harvested=bot.interactionManager.tryHarvestBlock(p);
             if(harvested){
-                routeRecoveryFailures=Math.max(0,routeRecoveryFailures-1);memory().count(bot.getUniqueID(),"mined");tree.harvested(p,state,natural);bot.resourceHarvested(p);
+                productiveProgress();routeRecoveryFailures=Math.max(0,routeRecoveryFailures-1);memory().count(bot.getUniqueID(),"mined");tree.harvested(p,state,natural);bot.resourceHarvested(p);
                 if(requestedOre!=null&&com.x4yi.automata.ai.jobs.ModdedOreCatalog.isOreBlock(world(),p,state)){
                     veinBlock=requestedOre;veinMeta=requestedMeta;
                     for(EnumFacing f:EnumFacing.values()){
