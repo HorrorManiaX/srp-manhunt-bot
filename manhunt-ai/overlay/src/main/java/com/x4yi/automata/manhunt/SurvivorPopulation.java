@@ -31,6 +31,7 @@ final class SurvivorPopulation {
     private int sample,candidateCursor,resumeCursor;
     private String status="initializing";
     String status(){return status+"; next_attempt_ticks="+Math.max(0,nextJoin-tick)+"; failures="+failures+"; reinforce_pending="+pendingReinforcements+"; reinforce="+reinforcementStatus;}
+    String status(MinecraftServer server){WorldServer w=server.getWorld(0);if(w==null)return status();var roster=SurvivorRoster.get(w);long now=System.currentTimeMillis();return status()+"; human_cooldown_s="+Math.max(0,(roster.nextAdmission(false)-now+999)/1000)+"; vagrant_cooldown_s="+Math.max(0,(roster.nextAdmission(true)-now+999)/1000);}
     void init(){
         if(config!=null)return;
         config=new Configuration(new File(Loader.instance().getConfigDir(),"manhunt-ai.cfg"));
@@ -83,7 +84,7 @@ final class SurvivorPopulation {
     private void tickReinforcement(MinecraftServer server,WorldServer world,SurvivorService service,boolean stressed){
         if(tick<nextReinforcement)return;
         if(world!=null&&!SurvivorRoster.get(world).admissionReady(false,System.currentTimeMillis())){reinforcementStatus="human recruitment cooldown";nextReinforcement=tick+100;return;}
-        if(stressed||world==null||service.activeCount()>=6){
+        if(stressed||world==null||service.activeCount()>=6||service.activeHumans()>=5){
             reinforcementStatus=stressed?"waiting for server load":world==null?"waiting for overworld":"waiting for free slot";
             nextReinforcement=tick+100;return;
         }
@@ -201,7 +202,7 @@ final class SurvivorPopulation {
             roster.migrateRespawn(k,respawnSeconds);
             var d=roster.death(k);
             boolean vagrant=roster.vagrant(k,d);
-            if(vagrant&&service.activeVagrants()>0||!roster.admissionReady(vagrant,now))continue;
+            if((vagrant?service.activeVagrants()>0:service.activeHumans()>=5)||!roster.admissionReady(vagrant,now))continue;
             if(!SurvivorPopulationPolicy.mayRespawn(autoRespawn,respawnsPaused,suppressed.contains(k)||roster.retired(k),service.activeCount(),6,now,d.getLong("until"))||service.activeName(k)||roster.contains(k))continue;
             if(stressed&&srpEscape&&d.getBoolean("srpEscapeOffered")&&!d.getBoolean("srpEscapeAttempted"))continue;
             String name=d.getString("name");

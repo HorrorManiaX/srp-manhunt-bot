@@ -715,7 +715,7 @@ public final class SurvivorService extends CommandBase {
         }
         if(args.length==1&&args[0].equals("reinforce")){
             if(!population.reinforce(activeCount()))throw new CommandException("AI capacity full (active + queued reinforcements, maximum 6)");
-            sender.sendMessage(new TextComponentString("One NEW AI reinforcement queued; pending="+population.pendingReinforcements()+". Safe loaded site required; no retired AI will return."));return;
+            sender.sendMessage(new TextComponentString("One NEW human AI reinforcement queued; pending="+population.pendingReinforcements()+". Hourly faction cooldown and safe loaded site required; no retired AI will return."));return;
         }
         if(args.length==2&&args[0].equals("diagnose")){
             SurvivorPlayer bot=bots.get(key(args[1]));
@@ -729,7 +729,7 @@ public final class SurvivorService extends CommandBase {
             return;
         }
         if(args.length==2 && args[0].equals("population")&&args[1].equals("status")){
-            sender.sendMessage(new TextComponentString("Population: "+bots.size()+"/"+population.target()+"; "+population.status()));return;
+            sender.sendMessage(new TextComponentString("Population: humans="+activeHumans()+"/"+population.target()+"; vagrants="+activeVagrants()+"/1; "+population.status(server)));return;
         }
         if(args.length==2 && args[0].equals("population")){
             if(args[1].equals("off"))population.configure(false,population.target());
@@ -963,7 +963,7 @@ public final class SurvivorService extends CommandBase {
             sender.sendMessage(new TextComponentString("AI survivors: " + bots.size() + "/" + MAX
                 + " | population="+population.enabled()+"/"+population.target()+" | AI avg " + String.format(java.util.Locale.ROOT,"%.2f",meanAiMs) + " ms | tick interval " + String.format(java.util.Locale.ROOT,"%.1f",meanTickMs) + " ms | degraded=" + stressed));
             if(server.getWorld(0)!=null)sender.sendMessage(new TextComponentString("Permanently retired AI: "+SurvivorRoster.get(server.getWorld(0)).retiredNames()));
-            sender.sendMessage(new TextComponentString("Population: "+population.status()));
+            sender.sendMessage(new TextComponentString("Population: "+population.status(server)));
             sender.sendMessage(new TextComponentString(SurvivorWorldAtlas.status(server)));
             sender.sendMessage(new TextComponentString("Ollama setup: "+SurvivorOllamaRuntime.status()));
             sender.sendMessage(new TextComponentString("Ollama dialogue: "+dialogue.status()+" | strategy: "+SurvivorNeuralPlanner.connectionStatus()));
@@ -995,11 +995,16 @@ public final class SurvivorService extends CommandBase {
             population.unsuppress(name);
             sender.sendMessage(new TextComponentString("Resumed "+name+" at "+bots.get(key(name)).getPosition()+"; inventory and faction preserved"));return;
         }
+        SurvivorRoster roster=SurvivorRoster.get(world);var death=roster.death(key(name));
+        if(death.getBoolean("pending"))throw new CommandException("AI is awaiting its scheduled respawn; hourly death cooldown applies");
+        boolean vagrant=roster.vagrant(key(name),death);
+        if(!roster.admissionReady(vagrant,System.currentTimeMillis()))throw new CommandException("Faction recruitment cooldown: "+Math.max(0,(roster.nextAdmission(vagrant)-System.currentTimeMillis()+999)/1000)+"s remaining");
+        if(vagrant?activeVagrants()>0:activeHumans()>=5)throw new CommandException("Faction AI limit reached");
         UUID uuid = UUID.nameUUIDFromBytes(("ManhuntAI:" + name).getBytes(StandardCharsets.UTF_8));
         SurvivorPlayer bot = new SurvivorPlayer(server, world, new GameProfile(uuid, name), pos);
-        SurvivorRoster roster=SurvivorRoster.get(world);if(roster.recruited(key(name)))bot.inventory.clear();
+        if(roster.recruited(key(name)))bot.inventory.clear();
         if(!prepareLogin(world,bot)){bot.cancelPlanning();throw new CommandException("Could not load a collision-free login position");}
-        activate(server,world,bot);roster.markRecruited(key(name));roster.acknowledgeRespawn(key(name));population.unsuppress(name);
+        activate(server,world,bot);roster.markRecruited(key(name));roster.acknowledgeRespawn(key(name));roster.deferAdmission(com.x4yi.automata.compat.ManhuntCompat.isParasite(bot),System.currentTimeMillis());population.unsuppress(name);
         sender.sendMessage(new TextComponentString("Spawned " + name + " (AI, not counted as an authenticated user)"));
     }
     static boolean standable(WorldServer world,BlockPos pos){return SurvivorTerrain.stand(world,pos);}
@@ -1209,6 +1214,7 @@ public final class SurvivorService extends CommandBase {
         if(allowChoice&&roster.recruited(key(name))){
             if(!roster.restoreFaction(key(name),bot,roster.death(key(name)),true)){bot.cancelPlanning();throw new CommandException("Existing AI faction could not be restored");}
         }else if(!(allowChoice?SurvivorFaction.human(bot,true):SurvivorFaction.assigned(bot))){bot.cancelPlanning();throw new CommandException("Cotesia faction unavailable; AI not activated");}
+        if(com.x4yi.automata.compat.ManhuntCompat.isParasite(bot)&&activeVagrants()>0){bot.cancelPlanning();throw new CommandException("Only one vagrant AI can be active");}
         SurvivorSkins.apply(server,bot.getGameProfile());
         bot.ping=tpsIndicator(meanTickMs);
         broadcast(server, new SPacketPlayerListItem(SPacketPlayerListItem.Action.ADD_PLAYER, bot));
