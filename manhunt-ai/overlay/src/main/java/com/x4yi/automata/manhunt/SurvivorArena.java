@@ -15,6 +15,10 @@ final class SurvivorArena {
     boolean hasBeacon(){return origin!=null&&bot.world.isBlockLoaded(origin)&&bot.world.getBlockState(origin).getBlock()==Blocks.BEACON;}
     void save(net.minecraft.nbt.NBTTagCompound n){if(origin!=null)n.setLong("arenaOrigin",origin.toLong());n.setInteger("arenaDimension",bot.world.provider.getDimension());}
     void load(net.minecraft.nbt.NBTTagCompound n){if(n.hasKey("arenaOrigin")&&n.getInteger("arenaDimension")==bot.world.provider.getDimension())origin=BlockPos.fromLong(n.getLong("arenaOrigin"));}
+    int remainingFoundation(){
+        if(origin==null)return 9;
+        int remaining=0;for(int x=-1;x<=1;x++)for(int z=-1;z<=1;z++){BlockPos p=origin.add(x,-1,z);if(!bot.world.isBlockLoaded(p)||!mineral(p))remaining++;}return remaining;
+    }
     boolean hasSpecimen(){return origin!=null&&bot.world.isBlockLoaded(origin.east())&&new ResourceLocation("overlast:final_specimen").equals(bot.world.getBlockState(origin.east()).getBlock().getRegistryName());}
     boolean request(BlockPos p){
         if(p.distanceSq(bot.getPosition())>100||!bot.world.isBlockLoaded(p)||!bot.world.isAirBlock(p))return false;
@@ -22,6 +26,8 @@ final class SurvivorArena {
             BlockPos q=p.add(x,0,z);
             if(!bot.world.isBlockLoaded(q)||!bot.world.canSeeSky(q.up(6)))return false;
         }
+        if(!bot.world.isBlockLoaded(p.east())||!bot.world.isAirBlock(p.east())||!SurvivorPermissions.allowed(bot,p,true)||!SurvivorPermissions.allowed(bot,p.east(),true))return false;
+        for(int x=-1;x<=1;x++)for(int z=-1;z<=1;z++){BlockPos q=p.add(x,-1,z);if(!SurvivorPermissions.allowed(bot,q,true)||!bot.world.isAirBlock(q)&&!mineral(q))return false;}
         origin=p.toImmutable();status="site assigned";return true;
     }
     private boolean carrying(String id){
