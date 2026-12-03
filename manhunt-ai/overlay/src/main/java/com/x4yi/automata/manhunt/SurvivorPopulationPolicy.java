@@ -2,6 +2,10 @@ package com.x4yi.automata.manhunt;
 /** Pure scheduling policy. Capacity is always bounded and recovery is deliberately slow. */
 public final class SurvivorPopulationPolicy {
     private SurvivorPopulationPolicy(){}
+    public static final long FACTION_JOIN_INTERVAL_MS=3_600_000L;
+    public static long nextFactionJoin(long previous,long now){return Math.max(previous,now+FACTION_JOIN_INTERVAL_MS);}
+    public static boolean factionReady(long now,long due){return now>=due;}
+    public static boolean factionSlot(boolean vagrant,int humans,int vagrants,int target){return humans+vagrants<6&&(vagrant?vagrants==0:humans<Math.min(5,capacity(target)));}
     public static int joinDelay(java.util.Random random){return 1200+random.nextInt(10801);}
     public static int capacity(int requested){return Math.max(0,Math.min(6,requested));}
     public static boolean mayJoin(boolean enabled,boolean stressed,int active,int target,long now,long nextJoin){

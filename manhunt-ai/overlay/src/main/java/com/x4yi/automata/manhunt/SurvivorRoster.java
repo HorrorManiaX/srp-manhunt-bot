@@ -13,6 +13,12 @@ public final class SurvivorRoster extends WorldSavedData {
     public SurvivorRoster(){super(KEY);}
     public SurvivorRoster(String name){super(name);}
     private NBTTagCompound imported=new NBTTagCompound(), fatalities=new NBTTagCompound(), factions=new NBTTagCompound();
+    private long nextHumanAdmission,nextVagrantAdmission;
+    static boolean savedVagrant(NBTTagCompound n){return n!=null&&(n.getBoolean("vagrant")||n.getCompoundTag("cotesiaFaction").getBoolean("parasite"));}
+    boolean vagrant(String key,NBTTagCompound n){return savedVagrant(n)||(!n.hasKey("vagrant")&&!n.hasKey("cotesiaFaction")&&factions.getCompoundTag(key).getBoolean("parasite"));}
+    long nextAdmission(boolean vagrant){return vagrant?nextVagrantAdmission:nextHumanAdmission;}
+    boolean admissionReady(boolean vagrant,long now){return SurvivorPopulationPolicy.factionReady(now,nextAdmission(vagrant));}
+    void deferAdmission(boolean vagrant,long now){if(vagrant)nextVagrantAdmission=SurvivorPopulationPolicy.nextFactionJoin(nextVagrantAdmission,now);else nextHumanAdmission=SurvivorPopulationPolicy.nextFactionJoin(nextHumanAdmission,now);markDirty();}
     private static SurvivorRoster local(WorldServer world){
         var storage=world.getPerWorldStorage();
         SurvivorRoster roster=(SurvivorRoster)storage.getOrLoadData(SurvivorRoster.class,KEY);
@@ -58,6 +64,7 @@ public final class SurvivorRoster extends WorldSavedData {
         var d=death(key);if(d.getBoolean("pending"))return;
         int count=Math.min(1000000,Math.max(0,d.getInteger("count"))+1);
         long now=System.currentTimeMillis();
+        boolean vagrant=com.x4yi.automata.compat.ManhuntCompat.isParasite(bot);d.setBoolean("vagrant",vagrant);deferAdmission(vagrant,now);
         var recent=d.getTagList("recentDeaths",10);
         var kept=new NBTTagList();
         for(int i=0;i<recent.tagCount();i++){
@@ -68,8 +75,8 @@ public final class SurvivorRoster extends WorldSavedData {
         d.setTag("recentDeaths",kept);d.setInteger("recentCount",kept.tagCount());
         boolean retired=SurvivorPopulationPolicy.retire(count,kept.tagCount());
         d.setBoolean("retired",retired);
-        d.setInteger("count",count);d.setLong("until",System.currentTimeMillis()+1000L*SurvivorPopulationPolicy.respawnSeconds(seconds));
-        d.setBoolean("shortRespawn",true);d.setString("name",bot.getName());
+        d.setInteger("count",count);d.setLong("until",now+SurvivorPopulationPolicy.FACTION_JOIN_INTERVAL_MS);
+        d.setBoolean("shortRespawn",true);d.setBoolean("hourlyRespawn",true);d.setString("name",bot.getName());
         d.setBoolean("srpEscapeOffered",escapeOffered);d.setBoolean("srpEscapeAttempted",false);d.removeTag("srpEscapeDestination");
         d.setLong("home",bot.homePosition().toLong());
         d.setBoolean("autonomous",bot.autonomousEnabled());d.setBoolean("industry",bot.industryEnabled());d.setBoolean("backfill",bot.backfillEnabled());
@@ -89,9 +96,13 @@ public final class SurvivorRoster extends WorldSavedData {
     }
     void migrateRespawn(String key,int seconds){
         var d=fatalities.getCompoundTag(key);
-        if(!d.getBoolean("pending")||d.getBoolean("shortRespawn"))return;
-        d.setBoolean("shortRespawn",true);
-        d.setLong("until",Math.min(d.getLong("until"),System.currentTimeMillis()+1000L*SurvivorPopulationPolicy.respawnSeconds(seconds)));
+        if(!d.getBoolean("pending")||d.getBoolean("hourlyRespawn"))return;
+        d.setBoolean("hourlyRespawn",true);
+        var recent=d.getTagList("recentDeaths",10);long last=0;
+        for(int i=0;i<recent.tagCount();i++)last=Math.max(last,recent.getCompoundTagAt(i).getLong("time"));
+        if(last<=0)last=System.currentTimeMillis();
+        d.setLong("until",Math.max(d.getLong("until"),last+SurvivorPopulationPolicy.FACTION_JOIN_INTERVAL_MS));
+        deferAdmission(vagrant(key,d),last);
         markDirty();
     }
     void markEscapeAttempt(String key,BlockPos destination){
@@ -107,7 +118,7 @@ public final class SurvivorRoster extends WorldSavedData {
     boolean park(String key,SurvivorPlayer bot){
         if(retired(key)||(!contains(key)&&parked.getKeySet().size()>=32)||!bot.isEntityAlive())return false;
         NBTTagCompound n=new NBTTagCompound();
-        n.setString("name",bot.getName());
+        n.setString("name",bot.getName());n.setBoolean("vagrant",com.x4yi.automata.compat.ManhuntCompat.isParasite(bot));
         n.setString("uuid",bot.getUniqueID().toString());
         n.setLong("home",bot.homePosition().toLong());
         n.setLong("position",bot.getPosition().toLong());
@@ -178,6 +189,7 @@ public final class SurvivorRoster extends WorldSavedData {
         if(!goal.isEmpty())bot.techGoal(new net.minecraft.util.ResourceLocation(goal));
         bot.journey().load(n);bot.bosses().load(n);bot.arena().load(n);bot.schematic().load(n);bot.orders().load(n);bot.furnace().load(n);bot.revival().load(n);if(n.hasKey("collect",10))bot.restoreCollect(new net.minecraft.item.ItemStack(n.getCompoundTag("collect")));bot.inventory.markDirty();
     }
-    @Override public void readFromNBT(NBTTagCompound n){parked=n.getCompoundTag("parked");recruited=n.getCompoundTag("recruited");imported=n.getCompoundTag("imported");fatalities=n.getCompoundTag("fatalities");factions=n.getCompoundTag("factions");}
-    @Override public NBTTagCompound writeToNBT(NBTTagCompound n){n.setTag("parked",parked);n.setTag("recruited",recruited);n.setTag("imported",imported);n.setTag("fatalities",fatalities);n.setTag("factions",factions);return n;}
+    @Override public void readFromNBT(NBTTagCompound n){parked=n.getCompoundTag("parked");recruited=n.getCompoundTag("recruited");imported=n.getCompoundTag("imported");fatalities=n.getCompoundTag("fatalities");factions=n.getCompoundTag("factions");nextHumanAdmission=n.getLong("nextHumanAdmission");nextVagrantAdmission=n.getLong("nextVagrantAdmission");
+        for(String k:fatalities.getKeySet()){var d=fatalities.getCompoundTag(k);var recent=d.getTagList("recentDeaths",10);for(int i=0;i<recent.tagCount();i++){long last=recent.getCompoundTagAt(i).getLong("time");if(last>0)deferAdmission(vagrant(k,d),last);}}}
+    @Override public NBTTagCompound writeToNBT(NBTTagCompound n){n.setTag("parked",parked);n.setTag("recruited",recruited);n.setTag("imported",imported);n.setTag("fatalities",fatalities);n.setTag("factions",factions);n.setLong("nextHumanAdmission",nextHumanAdmission);n.setLong("nextVagrantAdmission",nextVagrantAdmission);return n;}
 }

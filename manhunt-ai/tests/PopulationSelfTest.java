@@ -28,6 +28,11 @@ public final class PopulationSelfTest {
         require(!SurvivorPopulationPolicy.mayRespawn(true,false,true,0,6,15000,15000),"removed");
         require(!SurvivorPopulationPolicy.mayRespawn(true,false,false,6,6,15000,15000),"full");
         require(!SurvivorPopulationPolicy.mayRespawn(true,false,false,0,6,14999,15000),"delay");
+        long due=SurvivorPopulationPolicy.nextFactionJoin(0,1000);
+        require(due==3601000&&!SurvivorPopulationPolicy.factionReady(due-1,due)&&SurvivorPopulationPolicy.factionReady(due,due),"one hour admission floor");
+        require(SurvivorPopulationPolicy.nextFactionJoin(due,2000)==3602000,"death extends cooldown");
+        require(SurvivorPopulationPolicy.factionSlot(true,4,0,4)&&!SurvivorPopulationPolicy.factionSlot(true,4,1,4),"one vagrant");
+        require(SurvivorPopulationPolicy.factionSlot(false,3,1,4)&&!SurvivorPopulationPolicy.factionSlot(false,4,1,4),"independent human quota");
         var rng=new java.util.Random(9001);
         for(int i=0;i<10000;i++){int delay=SurvivorPopulationPolicy.joinDelay(rng);require(delay>=1200&&delay<=12000,"join interval");}
         for(var need:SurvivorHelpPolicy.Need.values()){

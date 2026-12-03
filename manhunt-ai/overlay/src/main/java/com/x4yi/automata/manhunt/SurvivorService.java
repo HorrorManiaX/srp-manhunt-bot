@@ -54,7 +54,7 @@ public final class SurvivorService extends CommandBase {
         var roster=SurvivorRoster.get(world);
         for(String k:roster.pendingDeaths()){
             if(!population.awaitingRespawn(k)||bots.containsKey(k))continue;
-            var d=roster.death(k);String name=d.getString("name");
+            var d=roster.death(k);if(d.getBoolean("hourlyRespawn")||d.getLong("until")-System.currentTimeMillis()>30_000L)continue;String name=d.getString("name");
             if(name.isEmpty()||!name.matches("[A-Za-z0-9_]{1,16}")||server.getPlayerList().getPlayerByUsername(name)!=null)continue;
             UUID uuid=SurvivorRoster.uuid(d);
             if(server.getPlayerList().getPlayerByUUID(uuid)!=null)continue;
@@ -1004,6 +1004,8 @@ public final class SurvivorService extends CommandBase {
     }
     static boolean standable(WorldServer world,BlockPos pos){return SurvivorTerrain.stand(world,pos);}
     int activeCount(){return bots.size();}
+    int activeVagrants(){int count=0;for(SurvivorPlayer b:bots.values())if(b.isEntityAlive()&&com.x4yi.automata.compat.ManhuntCompat.isParasite(b))count++;return count;}
+    int activeHumans(){int count=0;for(SurvivorPlayer b:bots.values())if(b.isEntityAlive()&&!com.x4yi.automata.compat.ManhuntCompat.isParasite(b))count++;return count;}
     boolean activeName(String name){return bots.containsKey(key(name));}
     boolean parkedElsewhere(MinecraftServer server,String k){var n=SurvivorRoster.get(server.getWorld(0)).snapshot(k);return n!=null&&SurvivorRoster.dimension(n)!=0;}
     BlockPos overworldCamp(WorldServer world){for(SurvivorPlayer bot:bots.values())if(bot.world==world)return bot.homePosition();return null;}
@@ -1022,16 +1024,22 @@ public final class SurvivorService extends CommandBase {
     boolean homeTooClose(WorldServer world,BlockPos p){for(SurvivorPlayer bot:bots.values())if(bot.world==world&&bot.homePosition().distanceSq(p)<36)return true;return false;}
     boolean occupied(WorldServer world,BlockPos p){for(SurvivorPlayer bot:bots.values())if(bot.world==world&&bot.getDistanceSqToCenter(p)<16)return true;return false;}
     boolean autoSpawn(MinecraftServer server,WorldServer world,String name,BlockPos pos,boolean siegeKit)throws CommandException{
+        return autoSpawn(server,world,name,pos,siegeKit,false);
+    }
+    boolean autoSpawn(MinecraftServer server,WorldServer world,String name,BlockPos pos,boolean siegeKit,boolean vagrant)throws CommandException{
         name=plainName(name);
+        if(vagrant&&activeVagrants()>0)return false;
         String k=key(name);if(SurvivorRoster.get(world).retired(k)||bots.size()>=MAX||activeName(name)||server.getPlayerList().getPlayerByUsername(name)!=null||pos==null)return false;
         UUID uuid=UUID.nameUUIDFromBytes(("ManhuntAI:"+name).getBytes(StandardCharsets.UTF_8));
         SurvivorPlayer bot=new SurvivorPlayer(server,world,new GameProfile(uuid,name),pos);
         if(!prepareLogin(world,bot)){bot.cancelPlanning();return false;}
         SurvivorRoster roster=SurvivorRoster.get(world);
         if(roster.recruited(k)){bot.inventory.clear();}
-        else if(siegeKit)bot.equipSiegeStarter();
-        bot.autonomous(true);bot.industry(true);
-        activate(server,world,bot);roster.markRecruited(k);roster.acknowledgeRespawn(k);return true;
+        else if(siegeKit&&!vagrant)bot.equipSiegeStarter();
+        bot.autonomous(true);bot.industry(!vagrant);
+        if(vagrant){if(!SurvivorFaction.vagrant(bot)){bot.cancelPlanning();return false;}activate(server,world,bot,false);}
+        else activate(server,world,bot);
+        roster.markRecruited(k);roster.acknowledgeRespawn(k);roster.deferAdmission(vagrant,System.currentTimeMillis());return true;
     }
     boolean respawnDead(MinecraftServer server,WorldServer world,String k,String name,net.minecraft.nbt.NBTTagCompound death,boolean allowEscape)throws CommandException{
         if(SurvivorRoster.get(world).retired(k)||!name.matches("[A-Za-z0-9_]{1,16}")||!key(name).equals(k)||activeName(name)||bots.size()>=MAX||server.getPlayerList().getPlayerByUsername(name)!=null)return false;
@@ -1075,8 +1083,10 @@ public final class SurvivorService extends CommandBase {
         if(!roster.restoreFaction(k,bot,death,true)){
             bot.cancelPlanning();throw new CommandException("Saved Cotesia faction could not be restored; respawn deferred");
         }
-        activate(server,world,bot,false,false);
-        roster.markRecruited(k);roster.acknowledgeRespawn(k);
+        boolean vagrant=com.x4yi.automata.compat.ManhuntCompat.isParasite(bot);
+        if(vagrant&&activeVagrants()>0){bot.cancelPlanning();return false;}
+        activate(server,world,bot,false,true);
+        roster.markRecruited(k);roster.acknowledgeRespawn(k);roster.deferAdmission(vagrant,System.currentTimeMillis());
         SurvivorTelemetry.event("respawn",bot,escaped?"srp_escape":"");
         if(escaped)AutomataMod.LOGGER.info("Manhunt AI {} accepted native SRP escape offer",name);
         return true;

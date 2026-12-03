@@ -126,6 +126,20 @@ final class SurvivorFaction {
         }
         return false;
     }
+    static boolean vagrant(SurvivorPlayer bot){
+        if(!Loader.isModLoaded("srpcotesia"))return false;
+        try{
+            Object cap=capabilityInstance(bot);if(cap==null)return false;
+            Method decided=cap.getClass().getMethod("hasMadeDecision"),parasite=cap.getClass().getMethod("isParasite");
+            if(Boolean.TRUE.equals(decided.invoke(cap)))return Boolean.TRUE.equals(parasite.invoke(cap));
+            Class<?> choice=Class.forName("com.srpcotesia.init.EnumChoice");Object selected=null;
+            for(Object candidate:choice.getEnumConstants()){String name=((Enum<?>)candidate).name();if(name.equals("VAGRANT")||name.equals("PARASITE")){selected=candidate;break;}}
+            if(selected==null){AutomataMod.LOGGER.warn("No native Cotesia vagrant choice available");return false;}
+            Class<?> packet=Class.forName("com.srpcotesia.network.AcceptChoicePacket");
+            Object request=packet.getConstructor(choice).newInstance(selected);packet.getMethod("handle",EntityPlayerMP.class).invoke(request,bot);
+            return Boolean.TRUE.equals(decided.invoke(cap))&&Boolean.TRUE.equals(parasite.invoke(cap));
+        }catch(ReflectiveOperationException|RuntimeException|LinkageError ex){AutomataMod.LOGGER.warn("AI vagrant choice failed",ex);return false;}
+    }
     static boolean human(SurvivorPlayer bot){return human(bot,true);}
     static boolean human(SurvivorPlayer bot,boolean allowChoice){
         if(!Loader.isModLoaded("srpcotesia"))return true;
