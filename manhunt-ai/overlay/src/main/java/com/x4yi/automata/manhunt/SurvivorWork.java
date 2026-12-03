@@ -91,7 +91,7 @@ final class SurvivorWork {
     private static final SurvivorLearning.Skill[] ORE_SKILLS={SurvivorLearning.Skill.MIXED,SurvivorLearning.Skill.WIDE_SURVEY,SurvivorLearning.Skill.RELOCATE};
     private SurvivorLearning.Skill resourceSkill;
     private String resourceContext="";
-    private int resourceEpisodeEnd,resourceFailures;
+    private int resourceEpisodeEnd,resourceFailures,resourceSuccesses;
     private boolean resourceRelocated;
     private String resourceContext(){
         String terrain=SurvivorCityTerrain.active(world())?"CITY":"WILD";
@@ -105,9 +105,10 @@ final class SurvivorWork {
         learner.observe(resourceContext,resourceSkill,reward);
         SurvivorTrace.event(bot,"learning_outcome","context="+resourceContext+" skill="+resourceSkill+" reward="+reward+" reason="+reason+" "+learner.summary(resourceContext,resourceSkills(resourceContext)));
         if(reward<0&&++resourceFailures>=2){SurvivorLearningTeacher.review(resourceContext,resourceSkills(resourceContext));resourceFailures=0;}
-        if(reward>0)resourceFailures=0;
+        if(reward>0){resourceFailures=0;resourceSuccesses++;}else resourceSuccesses=0;
         var prior=resourceSkill;
-        resourceSkill=learner.choose(resourceContext,prior,reward<0,resourceSkills(resourceContext));
+        // Exploit a productive tactic for several harvests; then explore alternatives.
+        if(reward<0||resourceSuccesses%4==0)resourceSkill=learner.choose(resourceContext,prior,reward<0,resourceSkills(resourceContext));
         resourceEpisodeEnd=age+600;resourceRelocated=false;
     }
     private void ensureResourceSkill(){
@@ -117,8 +118,7 @@ final class SurvivorWork {
         }
     }
     private void resourceWatchdog(){
-        if(resourceSkill==null||!resourceContext.equals(resourceContext())||age<resourceEpisodeEnd)return;
-        if(target!=null&&interacting()){resourceEpisodeEnd=age+100;return;}
+        if(resourceSkill==null||recoveryGoal==null&&!resourceContext.equals(resourceContext())||age<resourceEpisodeEnd)return;
         resourceOutcome(-1.5,"no verified resource progress");
         if(target!=null){reject(target);reject(destination);}
         if(recoveryGoal!=null){reject(recoveryGoal);recoveryGoal=null;}
@@ -156,6 +156,7 @@ final class SurvivorWork {
         boolean needWood=!s.stonePickaxe()&&s.planks()<4&&s.logs()==0||!s.bench()&&s.planks()<4&&s.logs()==0;
         if(!needWood)return false;
         if(task!=SurvivorProgression.Task.WOOD||requestedOre!=null){clear();requestedOre=null;task=SurvivorProgression.Task.WOOD;}
+        ensureResourceSkill();
         BlockPos here=bot.getPosition();
         // Search the immediate interaction radius first, before committing to a distant route.
         for(int i=0;i<64;i++){
@@ -192,7 +193,7 @@ final class SurvivorWork {
     void routeFailed(BlockPos p){
         if(p==null)return;
         if(cityNavigator!=null)cityNavigator.failed(p,age);
-        if(p.equals(recoveryGoal)){rememberArea(p,true);reject(p);recoveryGoal=null;clear();finishNeural(false);recoveryRetry=age+40;return;}
+        if(p.equals(recoveryGoal)){resourceOutcome(-1,"relocation path failed");rememberArea(p,true);reject(p);recoveryGoal=null;clear();finishNeural(false);recoveryRetry=age+40;return;}
         if(p.equals(gather.destination())){routeRecoveryFailures=Math.min(20,routeRecoveryFailures+1);gather.routeFailed(p);if(routeRecoveryFailures>=3)recoveryRetry=age;return;}
         if(destination==null||!p.equals(destination))return;
         if(target!=null&&bot.getDistanceSqToCenter(target)<=16&&visible(target)){destination=bot.getPosition();return;}
@@ -200,7 +201,7 @@ final class SurvivorWork {
         if(routeRecoveryFailures>=3)recoveryRetry=age;
         if(!p.equals(failedRouteGoal)){failedRouteGoal=p;failedRouteCount=0;}
         if(++failedRouteCount<2)return;
-        resourceOutcome(-1.0,"repeated resource route failure");
+        if(resourceContext.equals(resourceContext()))resourceOutcome(-1.0,"repeated resource route failure");
         rememberArea(p,true);
         reject(p);reject(target);reject(expedition);reject(salvage);clear();failedRouteGoal=null;failedRouteCount=0;searchStatus="route rejected";
     }
@@ -226,7 +227,10 @@ final class SurvivorWork {
             ItemStack offer=source.copy();int before=offer.getCount();bot.inventory.addItemStackToInventory(offer);int moved=before-offer.getCount();
             if(moved>0){c.decrStackSize(i,moved);movedTotal+=moved;}
         }
-        if(movedTotal>0){c.markDirty();bot.inventory.markDirty();memory().count(bot.getUniqueID(),"loot");}
+        if(movedTotal>0){c.markDirty();bot.inventory.markDirty();memory().count(bot.getUniqueID(),"loot");
+            if(resourceSkill!=null&&resourceContext.equals(resourceContext()))resourceOutcome(1.0,"verified chest loot");
+            productiveProgress();
+        }
         reject(salvage);clear();return true;
     }
     private final java.util.LinkedHashMap<BlockPos,Integer> failedTargets=new java.util.LinkedHashMap<>();
@@ -237,7 +241,7 @@ final class SurvivorWork {
         for(ItemStack need:new ItemStack[]{technology.missingResource(),bot.seasonMissingResource(),bot.journey().supplyNeed(),collectGoal,bot.schematic().need(),bot.projectTurretNeed(),catalogueCraft.missingResource(),gather.wanted()})if(!need.isEmpty()&&need.getItem()==stack.getItem()&&(need.getMetadata()==32767||need.getMetadata()==stack.getMetadata()))return true;
         return false;
     }
-    String searchStatus(){var mission=SurvivorMemory.missions(bot).mission(bot.getUniqueID());return searchStatus+" | mission="+mission.kind()+":"+mission.result()+" | neural="+neural.status()+" | acquisition="+acquisition+" | tasks="+taskChain.status()+" | wood seen="+woodSeen+" denied="+woodDenied+" unreachable="+woodUnreachable+(target==null?"":" target="+target+" progress="+Math.round(progress*100)+"%");}
+    String searchStatus(){var mission=SurvivorMemory.missions(bot).mission(bot.getUniqueID());return searchStatus+" | learning="+resourceSkill+"/"+resourceContext+" | mission="+mission.kind()+":"+mission.result()+" | neural="+neural.status()+" | acquisition="+acquisition+" | tasks="+taskChain.status()+" | wood seen="+woodSeen+" denied="+woodDenied+" unreachable="+woodUnreachable+(target==null?"":" target="+target+" progress="+Math.round(progress*100)+"%");}
     private void reject(BlockPos p){if(p==null)return;failedTargets.put(p.toImmutable(),age+2400);while(failedTargets.size()>512)failedTargets.remove(failedTargets.keySet().iterator().next());}
     private boolean rejected(BlockPos p){return failedTargets.getOrDefault(p,0)>age;}
     private SurvivorProgression.Task task=SurvivorProgression.Task.IDLE;
@@ -514,6 +518,7 @@ final class SurvivorWork {
     }
     void plan(boolean stressed){
         advanceWorkClock();
+        if(gunSkill!=null&&SurvivorWeapons.loadedGun(bot)>=0)weaponLearningSuccess();
         updateTaskClock();
         if(!enabled||stressed&&age%10!=0)return;
         if(resourceSkill!=null&&(target!=null||recoveryGoal!=null||expedition!=null||task==SurvivorProgression.Task.WOOD||task==SurvivorProgression.Task.STONE))resourceWatchdog();
@@ -595,17 +600,47 @@ final class SurvivorWork {
         SurvivorTrace.event(bot,"campaign_stage",(campaign==null?"ASSESS":campaign.name())+" -> "+next.name());
         campaign=next;
     }
+    private static final SurvivorLearning.Skill[] GUN_SKILLS={SurvivorLearning.Skill.GUN_RECIPE,SurvivorLearning.Skill.GUN_ALTERNATE,SurvivorLearning.Skill.GUN_SCAVENGE};
+    private SurvivorLearning.Skill gunSkill;
+    private int gunTrialEnd,gunFailures,gunScan;
+    private void weaponLearningSuccess(){
+        if(gunSkill==null)return;
+        SurvivorLearning.shared().observe("HUMAN_WEAPON",gunSkill,4.0);
+        SurvivorTrace.event(bot,"learning_outcome","context=HUMAN_WEAPON skill="+gunSkill+" reward=4.0 reason=loaded gun ready");
+        gunSkill=null;gunFailures=0;
+    }
+    private boolean searchWeaponLoot(){
+        BlockPos here=bot.getPosition();long stop=System.nanoTime()+700_000L;
+        for(int i=0;i<96&&System.nanoTime()<stop;i++){
+            int[] o=SurvivorExplorationPolicy.scanOffset(Math.floorMod(gunScan++,SurvivorExplorationPolicy.SCAN_SIZE));
+            BlockPos p=here.add(o[0],o[1],o[2]);
+            if(world().isBlockLoaded(p)&&world().getBlockState(p).getBlock() instanceof net.minecraft.block.BlockChest&&visible(p)&&naturalChest(p)){
+                BlockPos approach=adjacent(p);if(approach!=null){salvage=p.toImmutable();destination=approach;deadline=age+400;searchStatus="weapon loot search";return true;}
+            }
+        }
+        if(gunScan%512<96&&age>=recoveryRetry)return relocate();
+        return false;
+    }
     private boolean campaignWeapon(){
-        if(SurvivorWeapons.loadedGun(bot)>=0)return true;
+        if(SurvivorWeapons.loadedGun(bot)>=0){weaponLearningSuccess();return true;}
+        var learner=SurvivorLearning.shared();
+        if(gunSkill==null){gunSkill=learner.choose("HUMAN_WEAPON",null,false,GUN_SKILLS);gunTrialEnd=age+2400;}
+        else if(age>=gunTrialEnd){
+            learner.observe("HUMAN_WEAPON",gunSkill,-1.5);
+            SurvivorTrace.event(bot,"learning_outcome","context=HUMAN_WEAPON skill="+gunSkill+" reward=-1.5 reason=no loaded weapon");
+            if(++gunFailures>=2){SurvivorLearningTeacher.review("HUMAN_WEAPON",GUN_SKILLS);gunFailures=0;}
+            gunSkill=learner.choose("HUMAN_WEAPON",gunSkill,true,GUN_SKILLS);gunTrialEnd=age+2400;campaignGun=ItemStack.EMPTY;gunRetryAt=0;
+        }
         if(SurvivorEquipment.hasGun(bot)){
             if(SurvivorWeapons.craftAmmo(bot))return false;
             ItemStack ammo=SurvivorWeapons.ammoNeed(bot);
             if(!ammo.isEmpty())acquire(ammo);
             return false;
         }
+        if(gunSkill==SurvivorLearning.Skill.GUN_SCAVENGE){searchWeaponLoot();return false;}
         if(campaignGun.isEmpty()||age>=gunRetryAt){
             campaignGun=SurvivorEquipment.gunNeed(bot,gunRotation++);
-            gunRetryAt=age+2400;
+            gunRetryAt=age+(gunSkill==SurvivorLearning.Skill.GUN_ALTERNATE?400:2400);
         }
         if(!campaignGun.isEmpty())acquire(campaignGun);
         return false;
