@@ -1389,6 +1389,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         if(calm&&recoveringNavigation&&!foodReady&&support==null&&work.recoveryHarvest()){
             invalidateRoute();moveForward=0;moveStrafing=0;work.act();activity="recovery resource harvest";onUpdateEntity();return;
         }
+        if(calm&&recoveringNavigation&&!foodReady&&support==null&&age<escapePauseUntil){moveForward=0;moveStrafing=0;activity="learning: blocked terrain, waiting to resurvey";onUpdateEntity();return;}
         if(calm&&recoveringNavigation&&!foodReady&&support==null&&(pending==null&&step>=path.length()||isOnLadder())&&physicalRecovery(true)){
             activity="physical navigation recovery";onUpdateEntity();return;
         }
@@ -2132,19 +2133,29 @@ public final class SurvivorPlayer extends EntityPlayerMP {
     private static final SurvivorLearning.Skill[] ESCAPE_SKILLS={SurvivorLearning.Skill.LOCAL_EXIT,SurvivorLearning.Skill.MICRO_EXIT,SurvivorLearning.Skill.LEGAL_DIG,SurvivorLearning.Skill.GRAPH_EXIT};
     private SurvivorLearning.Skill escapeSkill;
     private String escapeContext="";
-    private int escapeTrialEnd,escapeTrialFailures;
+    private int escapeTrialEnd,escapeTrialFailures,escapePauseUntil;
+    private final java.util.EnumSet<SurvivorLearning.Skill> escapeFailedHere=java.util.EnumSet.noneOf(SurvivorLearning.Skill.class);
     private BlockPos escapeTrialStart;
     private void startEscapeTrial(){
         escapeContext=(world.provider.getDimension()==-1?"NETHER":world.provider.getDimension()==1?"END":"OVERWORLD")+"_ESCAPE_"+(world.canSeeSky(getPosition())?"OPEN":"ENCLOSED");
         escapeSkill=SurvivorLearning.shared().choose(escapeContext,null,false,ESCAPE_SKILLS);escapeTrialStart=getPosition().toImmutable();escapeTrialEnd=age+200;
-        escapeTrialFailures=0;
+        escapeTrialFailures=0;escapeFailedHere.clear();escapePauseUntil=0;
     }
     private void escapeOutcome(double reward,String reason){
         if(escapeSkill==null)return;
         var learner=SurvivorLearning.shared();learner.observe(escapeContext,escapeSkill,reward);
         SurvivorTrace.event(this,"learning_outcome","context="+escapeContext+" skill="+escapeSkill+" reward="+reward+" reason="+reason+" "+learner.summary(escapeContext,ESCAPE_SKILLS));
         if(reward<0&&++escapeTrialFailures>=2){SurvivorLearningTeacher.review(escapeContext,ESCAPE_SKILLS);escapeTrialFailures=0;}
-        var previous=escapeSkill;escapeSkill=learner.choose(escapeContext,previous,reward<0,ESCAPE_SKILLS);escapeTrialEnd=age+200;escapeTrialStart=getPosition().toImmutable();
+        if(reward<0)escapeFailedHere.add(escapeSkill);else escapeFailedHere.clear();
+        var previous=escapeSkill;
+        var options=java.util.Arrays.stream(ESCAPE_SKILLS).filter(s->!escapeFailedHere.contains(s)).toArray(SurvivorLearning.Skill[]::new);
+        if(options.length==0){
+            escapeFailedHere.clear();escapePauseUntil=age+200;
+            options=ESCAPE_SKILLS;
+            SurvivorTrace.event(this,"learning_exhausted","context="+escapeContext+" no legal escape found; bounded backoff");
+        }
+        escapeSkill=learner.choose(escapeContext,previous,reward<0,options);
+        escapeTrialEnd=Math.max(age,escapePauseUntil)+200;escapeTrialStart=getPosition().toImmutable();
     }
     private BlockPos progressAnchor,recoveryAnchor,recoveryTarget;
     private int lastPhysicalProgress;
