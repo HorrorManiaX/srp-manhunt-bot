@@ -28,11 +28,37 @@ final class SurvivorOllamaRuntime {
         return "qwen2.5:3b";
     }
     static String defaultModel(){return DEFAULT_MODEL;}
+    // No configurable provider, cloud model, proxy or external API fallback.
+    static boolean localModel(String name){
+        return name!=null&&Set.of("qwen2.5:3b","qwen2.5:7b").contains(name);
+    }
+    static HttpClient localClient(){
+        return HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2))
+            .proxy(java.net.ProxySelector.of(null)).followRedirects(HttpClient.Redirect.NEVER).build();
+    }
+    // Also verify the actual installed model on an existing, externally managed Ollama.
+    // Called only by inference workers, never on a Minecraft tick.
+    static void requireLocalModel(String model)throws Exception{
+        if(!localModel(model)||!hasModel(model))throw new IOException("local-only model unavailable");
+        JsonObject query=new JsonObject();query.addProperty("model",model);
+        var reply=LOCAL.send(HttpRequest.newBuilder(URI.create(BASE+"/api/show"))
+            .timeout(Duration.ofSeconds(5)).header("Content-Type","application/json")
+            .POST(HttpRequest.BodyPublishers.ofString(query.toString())).build(),HttpResponse.BodyHandlers.ofString());
+        if(reply.statusCode()!=200||reply.body().length()>2000000)throw new IOException("cannot verify local model");
+        JsonObject info=new JsonParser().parse(reply.body()).getAsJsonObject();
+        for(String key:new String[]{"remote_host","remote_model","cloud","remoteHost","remoteModel"}){
+            if(info.has(key)&&!info.get(key).isJsonNull()&&!info.get(key).toString().equals("false")&&!info.get(key).toString().equals("\"\""))
+                throw new IOException("cloud model rejected");
+        }
+        if(!info.has("details")||!info.get("details").isJsonObject())throw new IOException("model metadata missing");
+        var details=info.getAsJsonObject("details");
+        if(!details.has("format")||!"gguf".equalsIgnoreCase(details.get("format").getAsString()))
+            throw new IOException("only locally installed GGUF models allowed");
+    }
     private static final String BASE="http://127.0.0.1:11434";
     private static final boolean AUTO=!"false".equalsIgnoreCase(System.getenv("MANHUNT_AI_OLLAMA_AUTOINSTALL"));
     private static final Path ROOT=Path.of("config","manhunt-ai-runtime").toAbsolutePath().normalize();
-    private static final HttpClient LOCAL=HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2))
-        .followRedirects(HttpClient.Redirect.NEVER).build();
+    private static final HttpClient LOCAL=localClient();
     private static volatile String status="not started";
     private static volatile boolean running,ready;
     private static volatile long next;
@@ -83,7 +109,7 @@ final class SurvivorOllamaRuntime {
             if(!"false".equalsIgnoreCase(System.getenv("MANHUNT_AI_NEURAL_ENABLED")))
                 wanted.add(System.getenv().getOrDefault("MANHUNT_AI_NEURAL_MODEL",dialog).trim());
             for(String model:wanted){
-                if(!model.matches("[A-Za-z0-9_.:/-]{1,100}")||model.contains("..")||model.endsWith(":cloud"))
+                if(!localModel(model))
                     throw new IOException("invalid or cloud model; automatic setup supports local models only");
                 if(!hasModel(model)){
                     stage("downloading model "+model);
@@ -93,6 +119,7 @@ final class SurvivorOllamaRuntime {
                         .POST(HttpRequest.BodyPublishers.ofString(body.toString())).build(),HttpResponse.BodyHandlers.ofString());
                     if(reply.statusCode()!=200||!hasModel(model))throw new IOException("model pull failed: HTTP "+reply.statusCode());
                 }
+                requireLocalModel(model);
             }
             if(!ready)stage("ready; local models available");
             ready=true;success=true;
@@ -115,7 +142,9 @@ final class SurvivorOllamaRuntime {
         var r=tags();if(r.statusCode()!=200)return false;
         String wanted=model.contains(":")?model:model+":latest";
         for(var e:new JsonParser().parse(r.body()).getAsJsonObject().getAsJsonArray("models")){
-            var o=e.getAsJsonObject();if(o.has("name")&&wanted.equals(o.get("name").getAsString()))return true;
+            var o=e.getAsJsonObject();
+            if(o.has("name")&&wanted.equals(o.get("name").getAsString())&&o.has("size")&&o.get("size").getAsLong()>=100000000L
+                &&!o.has("remote_host")&&!o.has("remote_model"))return true;
         }
         return false;
     }
@@ -136,6 +165,11 @@ final class SurvivorOllamaRuntime {
         pb.environment().put("OLLAMA_MAX_LOADED_MODELS","1");
         pb.environment().put("OLLAMA_KEEP_ALIVE","10m");
         pb.environment().put("OLLAMA_NO_CLOUD","1");
+        // Do not pass account/API credentials to the private inference process.
+        for(String k:new ArrayList<>(pb.environment().keySet())){
+            String name=k.toUpperCase(Locale.ROOT);
+            if(name.startsWith("OPENAI_")||name.startsWith("CODEX_")||name.equals("OLLAMA_API_KEY")||name.equals("OLLAMA_TOKEN"))pb.environment().remove(k);
+        }
         pb.redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.appendTo(ROOT.resolve("ollama.log").toFile()));
         owned=pb.start();
         if(!hook){Runtime.getRuntime().addShutdownHook(new Thread(SurvivorOllamaRuntime::stopOwned,"Manhunt-AI-Ollama-stop"));hook=true;}
