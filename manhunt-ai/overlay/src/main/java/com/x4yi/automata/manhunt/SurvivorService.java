@@ -697,6 +697,7 @@ public final class SurvivorService extends CommandBase {
             SurvivorRoster deathRoster=SurvivorRoster.get((WorldServer)bot.world);
             String deathKey=key(bot.getName());
             if(deathRoster.retired(deathKey)||deathRoster.death(deathKey).getBoolean("pending"))return;
+            bot.learningDeath();
             SurvivorMemory memory=SurvivorMemory.get((WorldServer)bot.world);memory.count(bot.getUniqueID(),"deaths");
             if(event.getSource().getTrueSource() instanceof net.minecraft.entity.EntityLivingBase attacker){
                 String id=SurvivorParasiteTactics.path(attacker);
