@@ -442,29 +442,20 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         };
     }
     String kupolReport(SurvivorChatPolicy.SquadReport type,boolean trusted,String commander){
-        int variant=getRNG().nextInt(12);
-        String header=SurvivorChatPolicy.radioHeader(getName(),commander,trusted,variant);
-        if(!trusted)return header+" Подробности только командованию. Приём.";
-        if(orders.observing())return header+" "+orders.reconReport()+" "+spokenStatus()+" Приём.";
-        String activity=SurvivorFastChat.casual(spokenStatus());
-        if(!activity.isEmpty())activity=Character.toUpperCase(activity.charAt(0))+activity.substring(1);
-        String ending=switch(variant%4){case 0 -> " Приём.";case 1 -> " Доклад окончен.";case 2 -> " Остаюсь на связи.";default -> "";};
+        String call=SurvivorChatPolicy.radioCallsign(getName())+": ";
+        if(!trusted)return call+"только командованию.";
+        if(revival.downed())return call+"ранен, нужна помощь.";
+        var enemy=visibleEnemy();
+        String hp="; "+Math.round(getHealth())+"/"+Math.round(getMaxHealth())+" ХП.";
         if(type==SurvivorChatPolicy.SquadReport.SITUATION){
-            var phase=SurvivorSrpPhase.state((WorldServer)world);
-            var enemy=visibleEnemy();
-            String report=SurvivorChatPolicy.radioSituation(enemy!=null,enemy==null?"":enemy.getName(),enemy==null?0:Math.round(getDistance(enemy)),world.canSeeSky(getPosition()),world.provider.getDimension(),phase.phase(),Math.round(getHealth()),Math.round(getMaxHealth()),variant);
-            if(revival.downed())report+=" Тяжело ранен, передвигаться не могу.";
-            if(dangerousHere())report+=" Позиция опасна.";
-            return header+" "+report+" "+activity+"."+ending;
+            if(enemy!=null)return call+enemy.getName()+", "+Math.round(getDistance(enemy))+" м"+hp;
+            return call+(dangerousHere()?"опасная позиция":"контактов нет")+", "+(world.canSeeSky(getPosition())?"снаружи":"в здании")+hp;
         }
-        var c=SurvivorMemory.get((WorldServer)world).counters(getUniqueID());
-        String plan=work.factualPlan();
-        if(plan.startsWith("сейчас: ")&&plan.contains(". дальше: "))plan="Следующая цель: "+plan.substring(plan.indexOf(". дальше: ")+10);
-        String counters="За всё время: добыча "+c.mined()+", крафт "+c.crafted()+", установлено блоков "+c.placed()+".";
-        String problem=navigationBlocked()?" Маршрут заблокирован, ищу обход.":"";
-        var mission=SurvivorMemory.missions(this).mission(getUniqueID());
-        if(SurvivorKupolBase.KIND.equals(mission.kind()))plan="Общая база: "+mission.result();
-        return header+" "+activity+". "+plan.replaceAll("[.]+$","")+". "+counters+problem+ending;
+        if(orders.observing())return call+"веду наблюдение"+hp;
+        if(navigationBlocked()||recoveringNavigation)return call+"ищу обход"+hp;
+        String task=SurvivorFastChat.casual(spokenStatus()).replaceAll("[\\r\\n]+"," ").trim();
+        if(task.length()>65){int cut=task.lastIndexOf(' ',65);task=task.substring(0,cut>20?cut:65)+"…";}
+        return call+task.replaceAll("[.!]+$","")+hp;
     }
     String dialogueContext(){return "характер: "+SurvivorPersonality.description(personality())+"; хп "+Math.round(getHealth())+"/"+Math.round(getMaxHealth())+"; "+spokenStatus()+"; стройка: "+SurvivorFastChat.buildReport(placedBlocks,skippedBlocks,fortification.size()+(buildGoal==null?0:1),navigationBlocked());}
     String technologyGoalId(){return work.goalId();}
@@ -1318,6 +1309,9 @@ public final class SurvivorPlayer extends EntityPlayerMP {
             calm&&work.campaignInfrastructure()&&(lavaTrap.destination()!=null||defenseStation.destination()!=null||vehicles.destination()!=null||autoTurret.destination()!=null),
             calm));
         updateNavigationRecovery(calm);
+        if(calm&&recoveringNavigation&&!foodReady&&support==null&&work.recoveryHarvest()){
+            invalidateRoute();moveForward=0;moveStrafing=0;work.act();activity="recovery resource harvest";onUpdateEntity();return;
+        }
         if(calm&&recoveringNavigation&&!foodReady&&support==null&&(pending==null&&step>=path.length()||isOnLadder())&&physicalRecovery(true)){
             activity="physical navigation recovery";onUpdateEntity();return;
         }
@@ -1895,7 +1889,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         int best=-1;float speed=com.x4yi.automata.ai.EquipmentSelector.scoreToolForBlock(ItemStack.EMPTY,(WorldServer)world,p,state);
         for(int i=0;i<36;i++){ItemStack stack=inventory.getStackInSlot(i);if(stack.isEmpty()||!com.x4yi.automata.ai.EquipmentSelector.hasSafeDurability(stack))continue;float value=com.x4yi.automata.ai.EquipmentSelector.scoreToolForBlock(stack,(WorldServer)world,p,state);if(value>speed){best=i;speed=value;}}
         if(best>=0)equipInventorySlot(best);
-        if(!block.canHarvestBlock(world,p,this))return false;
+        if(!block.canHarvestBlock(world,p,this)&&!(recoveringNavigation&&recoveryBreakable(state,p)))return false;
         faceBlock(p);moveForward=0;moveStrafing=0;
         float delta=state.getPlayerRelativeBlockHardness(this,world,p);
         if(!Float.isFinite(delta)||delta<=0||++routeDigTicks>240)return false;
@@ -2075,7 +2069,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         var b=state.getBlock();var id=b.getRegistryName();
         if(id==null||state.getMaterial().isLiquid()||b.hasTileEntity(state)||state.getBlockHardness(world,p)<0)return false;
         String s=id.toString();
-        return s.equals("minecraft:concrete")||s.equals("minecraft:stained_hardened_clay")||s.equals("srparasites:parasitestain")||s.equals("srparasites:cooked_flesh");
+        return s.equals("minecraft:concrete")||s.equals("minecraft:stained_hardened_clay")||s.equals("srparasites:parasitestain")||s.equals("srparasites:cooked_flesh")||s.equals("srparasites:hair_follicle_block");
     }
     private boolean recoveryLadder(){
         BlockPos here=getPosition();
@@ -2113,16 +2107,20 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         if(recoveryLadder())return true;
         BlockPos here=getPosition();
         if(physicalGoal!=null&&(here.equals(physicalGoal)||age>=physicalUntil)){
-            if(!here.equals(physicalGoal))recoveryRejected.put(physicalGoal,age+600);
+            recoveryRejected.put(physicalGoal,age+(here.equals(physicalGoal)?120:600));
             physicalGoal=null;
         }
         if(physicalGoal==null){
             double best=-Double.MAX_VALUE;
-            for(EnumFacing f:EnumFacing.HORIZONTALS)for(int dy:new int[]{0,1,-1}){
+            for(EnumFacing f:EnumFacing.HORIZONTALS)for(int dy:new int[]{0,1,-1,-2,-3}){
                 BlockPos q=here.offset(f).up(dy);
+                if(dy<-1){
+                    boolean clear=true;for(int y=dy+1;y<=1;y++){BlockPos air=here.offset(f).up(y);if(!world.isBlockLoaded(air)||SurvivorTerrain.hazardous(world,air)||!CellClassifier.isPassable(world,air)){clear=false;break;}}
+                    if(!clear)continue;
+                }
                 if(recoveryRejected.getOrDefault(q,0)>age||!recoveryStand(q))continue;
                 if(dy>0&&(!world.isBlockLoaded(here.up(2))||!CellClassifier.isPassable(world,here.up(2))))continue;
-                double score=q.distanceSq(recoveryAnchor==null?here:recoveryAnchor)-Math.abs(dy)*.4;
+                double score=q.distanceSq(recoveryAnchor==null?here:recoveryAnchor)-Math.abs(dy)*.4+(SurvivorTerrain.safeExits(world,q)>0?3:0);
                 if(score>best){best=score;physicalGoal=q;}
             }
             physicalUntil=age+60;
@@ -2139,6 +2137,8 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         }
         // Only clear a legal, harvestable obstruction with a safe landing; never teleport or destroy claims.
         if(!allowDig||!onGround||age<lastPhysicalProgress+160)return false;
+        // Continue a legal escape excavation until it completes; do not reset every route request.
+        if(routeDig!=null&&routeMine(routeDig,false,true))return true;
         for(EnumFacing f:EnumFacing.HORIZONTALS){
             BlockPos q=here.offset(f);
             if(!world.isBlockLoaded(q)||!world.isBlockLoaded(q.up())||!world.isBlockLoaded(q.down())||SurvivorTerrain.hazardous(world,q.down())||!CellClassifier.isSolidSupport(world,q.down()))continue;
