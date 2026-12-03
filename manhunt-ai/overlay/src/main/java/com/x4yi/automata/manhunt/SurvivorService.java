@@ -149,8 +149,21 @@ public final class SurvivorService extends CommandBase {
         }
     }
     private boolean consoleOnly(ICommandSender sender){return sender.getCommandSenderEntity()==null&&sender.canUseCommand(4,"manhuntai");}
+    private static boolean vagrantHuntOrder(String msg){
+        String lower=msg.toLowerCase(java.util.Locale.ROOT);
+        return (lower.contains("убей")||lower.contains("уничтожь")||lower.contains("охоться")||lower.contains("атакуй")||lower.contains("hunt")||lower.contains("attack"))&&(lower.contains("людей")||lower.contains("человек")||lower.contains("выживших")||lower.contains("humans"));
+    }
     private String adminOrder(SurvivorPlayer bot,int level,String name,String msg){
         if(!SurvivorAdminPolicy.authorized(level))return null;
+        if(vagrantHuntOrder(msg)){
+            if(!com.x4yi.automata.compat.ManhuntCompat.isParasite(bot))return "Я на стороне людей. Своих не атакую.";
+            var memory=SurvivorMemory.missions(bot);
+            var old=memory.mission(bot.getUniqueID());
+            if(!SurvivorAdminPolicy.canReplace(level,old.result().startsWith("выполнено")?0:old.priority()))return "Выполняю приказ более высокого приоритета.";
+            memory.mission(bot.getUniqueID(),new SurvivorMemory.Mission("VAGRANT_HUNT","",1,level,name,msg.substring(0,Math.min(500,msg.length())),"принято; поиск людей"));
+            bot.cancelPlanning();
+            return "Принял. Начинаю охоту на людей; буду искать и преследовать подтверждённые цели.";
+        }
         var order=SurvivorAdminPolicy.parse(msg);
         if(order.kind()==SurvivorAdminPolicy.Kind.NONE)return null;
         if(SurvivorKupolBase.matches(msg))return SurvivorKupolBase.assign(java.util.List.of(bot),level,name,msg).getOrDefault(bot,"Не удалось назначить проект.");
@@ -1393,8 +1406,12 @@ public final class SurvivorService extends CommandBase {
             ManhuntLiveBridge.event("player_kill",killer.getName(),victim.getName(),false);
     }
     @SubscribeEvent public void liveAdvancement(net.minecraftforge.event.entity.player.AdvancementEvent event){
-        if(event.getEntityPlayer() instanceof EntityPlayerMP player&&!(player instanceof SurvivorPlayer)&&!(player instanceof net.minecraftforge.common.util.FakePlayer)&&event.getAdvancement().getDisplay()!=null)
-            ManhuntLiveBridge.event("advancement",player.getName(),event.getAdvancement().getDisplay().getTitle().getUnformattedText(),false);
+        if(event.getEntityPlayer() instanceof EntityPlayerMP player&&!(player instanceof net.minecraftforge.common.util.FakePlayer)&&event.getAdvancement().getDisplay()!=null){
+            boolean ai=player instanceof SurvivorPlayer;
+            ManhuntLiveBridge.event("advancement",player.getName(),event.getAdvancement().getDisplay().getTitle().getUnformattedText(),ai);
+            // Vanilla PlayerAdvancements handles the in-game announcement itself; avoid duplicate broadcasts.
+            if(ai)player.getAdvancements().save();
+        }
     }
     private int nextHumanHelp;
     private void rememberStaffChat(EntityPlayerMP sender,SurvivorPlayer bot,String msg,String answer){
@@ -1433,7 +1450,7 @@ public final class SurvivorService extends CommandBase {
             bot.autonomous(true);bot.industry(true);bot.cancelPlanning();
             reply="Ладно, меняю маршрут и продолжаю работу. "+bot.spokenStatus();
             SurvivorTrace.event(bot,"staff_resume","replan requested");
-        }else if(order.kind()!=SurvivorAdminPolicy.Kind.NONE){
+        }else if(order.kind()!=SurvivorAdminPolicy.Kind.NONE||vagrantHuntOrder(msg)){
             reply=adminOrder(bot,2,sender.getName(),msg);
         }else{
             reply=bot.factualQuestion(msg);
