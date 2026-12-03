@@ -59,6 +59,18 @@ final class SurvivorTaskChain {
             default: return null;
         }
     }
+    // Mandatory prerequisites only. Optional reserves and shelters must never restart
+    // the campaign when a fully equipped bot spends its last plank or stick.
+    Task selectBasic(Stock s){
+        Need desired;
+        if(!s.stonePickaxe())desired=need(Task.STONE_PICKAXE,1);
+        else if(!s.sword())desired=need(Task.SWORD,1);
+        else if(!s.axe())desired=need(Task.AXE,1);
+        else if(!s.bench())desired=need(Task.BENCH,1);
+        else desired=need(Task.IDLE,0);
+        if(root==null||!root.need.equals(desired))root=new Node(desired);
+        active.clear();return root.tick(s,active,0);
+    }
     Task select(Stock s,Role role){
         // Food recovery is separately preemptive; never let missing food deadlock tool crafting.
         Need desired;
