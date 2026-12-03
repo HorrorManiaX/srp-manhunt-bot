@@ -17,7 +17,7 @@ final class SurvivorSeason {
     SurvivorSeason(SurvivorPlayer bot){this.bot=bot;technology=new SurvivorTechnology(bot);}
     String status(){return status;}
     ItemStack missingResource(){return technology.missingResource();}
-    boolean needsIron(){return (count(SPECIMEN,-1)>0||bot.arenaSpecimen())&&count(new ResourceLocation("minecraft:iron_block"),-1)<9&&count(new ResourceLocation("minecraft:iron_ingot"),-1)<81;}
+    boolean needsIron(){return (count(SPECIMEN,-1)>0||bot.arenaSpecimen())&&!bot.arenaBeacon()&&count(new ResourceLocation("minecraft:iron_block"),-1)<9&&count(new ResourceLocation("minecraft:iron_ingot"),-1)<9;}
     static boolean useful(ItemStack s){
         if(s.isEmpty()||s.getItem().getRegistryName()==null)return false;
         String id=s.getItem().getRegistryName().toString();
@@ -48,10 +48,10 @@ final class SurvivorSeason {
         // Elect the most advanced nearby agent, transfer only real materials at close range.
         if(team.size()<2)return;
         for(SurvivorPlayer from:team){
-            if(!from.autonomousEnabled()||!from.calmForSupply())continue;
+            if(com.x4yi.automata.compat.ManhuntCompat.isParasite(from)||!from.autonomousEnabled()||!from.calmForSupply())continue;
             SurvivorPlayer to=null;int best=progress(from);
             for(SurvivorPlayer other:team){
-                if(other==from||!other.autonomousEnabled()||!other.calmForSupply()||other.world!=from.world||from.getDistanceSq(other)>9||!from.canEntityBeSeen(other))continue;
+                if(other==from||com.x4yi.automata.compat.ManhuntCompat.isParasite(other)||!other.autonomousEnabled()||!other.calmForSupply()||other.world!=from.world||from.getDistanceSq(other)>9||!from.canEntityBeSeen(other))continue;
                 int value=progress(other);
                 if(value>best||value==best&&(to==null?other.getName().compareTo(from.getName())<0:other.getName().compareTo(to.getName())<0)){best=value;to=other;}
             }
@@ -78,6 +78,7 @@ final class SurvivorSeason {
         if(age<next)return false;next=age+100;
         if(!net.minecraftforge.fml.common.Loader.isModLoaded("srparasites"))return false;
         if(count(SPECIMEN,-1)>0||bot.arenaSpecimen()){
+            if(bot.arenaBeacon()){status="arena beacon placed";technology.clear();return false;}
             int iron=count(new ResourceLocation("minecraft:iron_block"),-1);
             int beacon=count(new ResourceLocation("minecraft:beacon"),-1);
             status="final specimen ready; arena blocks="+iron+"/9; beacon="+beacon+"/1";
