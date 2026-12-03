@@ -42,7 +42,7 @@ final class SurvivorWork {
     private enum Campaign { TOOLS, EQUIPMENT, EXPEDITION, SPECIMEN, ARENA, FINAL_BATTLE }
     private Campaign campaign;
     private ItemStack campaignGun=ItemStack.EMPTY;
-    private int gunRotation,gunRetryAt,gunProgressAt,lastGunCount=-1;
+    private int gunRotation,gunRetryAt;
     private int nextCampaignAction;
     private boolean industry;
     private int defenseDeficit;
@@ -69,7 +69,21 @@ final class SurvivorWork {
     boolean relocating(){return recoveryGoal!=null;}
     boolean campaignEquipped(){return stock().stonePickaxe()&&bot.getTotalArmorValue()>=12&&bot.bestMelee()>=0;}
     boolean campaignInfrastructure(){return bot.arenaBeacon()||SurvivorKupolBase.active(bot);}
-    boolean campaignReadyToTravel(){return campaignEquipped()&&!hasAdminMissionExceptCampaign();}
+    boolean campaignReadyToTravel(){
+        return campaignEquipped()&&has(Items.IRON_PICKAXE,Items.DIAMOND_PICKAXE)&&!hasAdminMissionExceptCampaign()
+            &&(!net.minecraftforge.fml.common.Loader.isModLoaded("modularwarfare")||SurvivorWeapons.loadedGun(bot)>=0)
+            &&(bot.bosses().hasEgg()||bot.bosses().specimen()||SurvivorEquipment.dragonReady(bot));
+    }
+    void saveCampaign(net.minecraft.nbt.NBTTagCompound n){
+        if(campaign!=null)n.setString("ai2Campaign",campaign.name());
+        n.setInteger("ai2GunRotation",gunRotation);
+        if(!campaignGun.isEmpty())n.setTag("ai2Gun",campaignGun.writeToNBT(new net.minecraft.nbt.NBTTagCompound()));
+    }
+    void loadCampaign(net.minecraft.nbt.NBTTagCompound n){
+        try{campaign=Campaign.valueOf(n.getString("ai2Campaign"));}catch(IllegalArgumentException ex){campaign=null;}
+        gunRotation=Math.max(0,n.getInteger("ai2GunRotation"));
+        if(n.hasKey("ai2Gun",10)){campaignGun=new ItemStack(n.getCompoundTag("ai2Gun"));gunRetryAt=age+1200;}
+    }
     private boolean hasAdminMissionExceptCampaign(){var m=SurvivorMemory.missions(bot).mission(bot.getUniqueID());return !m.kind().isEmpty()&&!m.kind().equals("CAMPAIGN")&&!m.result().startsWith("выполнено");}
     void afterPhysicalRecovery(){routeRecoveryFailures=0;recoveryRetry=age+200;finishNeural(false);}
     private boolean relocate(){
@@ -219,7 +233,7 @@ final class SurvivorWork {
             if(s.getItem() instanceof ItemFood)food+=s.getCount();
             if(s.getItem() instanceof ItemBlock b && b.getBlock()!=Blocks.CRAFTING_TABLE && b.getBlock().getDefaultState().isFullCube() && !b.getBlock().hasTileEntity(b.getBlock().getDefaultState()))blocks+=s.getCount();
         }
-        boolean knownBench=bench!=null && bench.distanceSq(bot.getPosition())<40*40 && world().isBlockLoaded(bench)&&world().getBlockState(bench).getBlock()==Blocks.CRAFTING_TABLE;
+        boolean knownBench=bench!=null && !rejected(bench) && bench.distanceSq(bot.getPosition())<40*40 && world().isBlockLoaded(bench)&&world().getBlockState(bench).getBlock()==Blocks.CRAFTING_TABLE;
         return new SurvivorProgression.Stock(food,count(Item.getItemFromBlock(Blocks.LOG),Item.getItemFromBlock(Blocks.LOG2)),
             count(Item.getItemFromBlock(Blocks.PLANKS)),count(Items.STICK),count(Item.getItemFromBlock(Blocks.COBBLESTONE)),
             knownBench||has(Item.getItemFromBlock(Blocks.CRAFTING_TABLE)),
@@ -398,7 +412,7 @@ final class SurvivorWork {
         if(bench!=null && !rejected(bench) && bench.distanceSq(bot.getPosition())<40*40&&world().isBlockLoaded(bench)&&world().getBlockState(bench).getBlock()==Blocks.CRAFTING_TABLE){destination=adjacent(bench);if(destination!=null&&!rejected(destination))return false;bench=null;}
         BlockPos old=memory().recall(bot.getUniqueID(),"bench",world().getTotalWorldTime(),Long.MAX_VALUE);
         if(old!=null&&!rejected(old)&&old.distanceSq(bot.getPosition())<40*40&&world().isBlockLoaded(old)&&world().getBlockState(old).getBlock()==Blocks.CRAFTING_TABLE){destination=adjacent(old);if(destination!=null&&!rejected(destination)){bench=old;return false;}}
-        if(!has(Item.getItemFromBlock(Blocks.CRAFTING_TABLE))){craft(Item.getItemFromBlock(Blocks.CRAFTING_TABLE),false);return false;}
+        if(!has(Item.getItemFromBlock(Blocks.CRAFTING_TABLE))){if(!craft(Item.getItemFromBlock(Blocks.CRAFTING_TABLE),false))acquire(new ItemStack(Item.getItemFromBlock(Blocks.PLANKS),4,32767));return false;}
         for(EnumFacing f:EnumFacing.HORIZONTALS){
             BlockPos p=bot.getPosition().offset(f,2);
             if(world().isBlockLoaded(p)&&world().isAirBlock(p)&&world().isBlockLoaded(p.down())&&CellClassifier.isSolidSupport(world(),p.down())&&SurvivorPermissions.allowed(bot,p,true)){
@@ -504,10 +518,6 @@ final class SurvivorWork {
         return false;
     }
     private void campaignPlan(SurvivorProgression.Stock s){
-        if(SurvivorFinalBattle.current()!=null){setCampaign(Campaign.FINAL_BATTLE);}
-        else if(bot.bosses().specimen())setCampaign(Campaign.ARENA);
-        else if(!bot.bosses().hasEgg()||bot.bosses().needsStar())setCampaign(Campaign.EXPEDITION);
-        else setCampaign(Campaign.SPECIMEN);
         boolean ironTool=has(Items.IRON_PICKAXE,Items.DIAMOND_PICKAXE);
         if(!ironTool||bot.getTotalArmorValue()<12){
             setCampaign(Campaign.EQUIPMENT);
@@ -530,17 +540,22 @@ final class SurvivorWork {
         if(SurvivorWeapons.loadedGun(bot)<0&&net.minecraftforge.fml.common.Loader.isModLoaded("modularwarfare")){
             setCampaign(Campaign.EQUIPMENT);campaignWeapon();return;
         }
-        if(s.food()<4&&acquire(new ItemStack(Items.BREAD,4)))return;
+        // Food is owned by SurvivorFood, which uses real farms, hunting and cooking.
         if(bot.constructionStock()<12){mineOre(Blocks.STONE);return;}
+        if(SurvivorFinalBattle.current()!=null)setCampaign(Campaign.FINAL_BATTLE);
+        else if(bot.bosses().needsStar()||!bot.bosses().specimen()&&!bot.bosses().hasEgg())setCampaign(Campaign.EXPEDITION);
+        else if(bot.bosses().specimen())setCampaign(Campaign.ARENA);
+        else setCampaign(Campaign.SPECIMEN);
         if(bot.bosses().specimen()||campaign==Campaign.SPECIMEN){
-            if(!SurvivorCrafting.nearbyBench(bot)&&!bot.arenaBeacon()){ensureBench();return;}
             if(bot.seasonWork(age))return;
+            if(!SurvivorCrafting.nearbyBench(bot)&&!bot.arenaBeacon()){ensureBench();return;}
             if(bot.seasonNeedsIron()){industrialStep(true);return;}
             if(acquire(bot.seasonMissingResource()))return;
         }
         if(campaign==Campaign.EXPEDITION){
             if(bot.journey().expeditionActive()){searchStatus="campaign expedition: awaiting native journey";return;}
             // Collect legitimate lure components while a portal or boss prerequisite is prepared.
+            if(!SurvivorCrafting.nearbyBench(bot)&&!bot.bosses().specimen()){ensureBench();return;}
             if(bot.seasonWork(age))return;
             if(acquire(bot.seasonMissingResource()))return;
         }
@@ -828,7 +843,7 @@ final class SurvivorWork {
         if(!forceIron&&ironTool&&!bot.seasonNeedsIron()&&(!SurvivorEquipment.needsIron(bot)||count(Items.IRON_INGOT)>=12))return false;
         Item ore=Item.getItemFromBlock(Blocks.IRON_ORE),furnace=Item.getItemFromBlock(Blocks.FURNACE);
         if(!ironTool&&count(Items.IRON_INGOT)>=3){
-            if(count(Items.STICK)<2){if(!craft(Items.STICK,false))return false;return true;}
+            if(count(Items.STICK)<2){if(!craft(Items.STICK,false))return acquire(new ItemStack(Items.STICK,2));return true;}
             if(!stock().bench()&&stock().planks()<4)return false;
             if(ensureBench())return craft(Items.IRON_PICKAXE,true);
             return destination!=null||bot.hasBuildRequest();
