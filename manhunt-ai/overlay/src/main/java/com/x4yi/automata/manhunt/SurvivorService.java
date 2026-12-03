@@ -261,14 +261,17 @@ public final class SurvivorService extends CommandBase {
     private boolean handleKupol(MinecraftServer server,UUID sender,String msg,boolean trustedReport,int level,String commander,EntityPlayerMP player){
         String payload=kupolPayload(msg);
         if(payload==null)return false;
+        // A squad address is exclusive to living human AI. Never dispatch it to Cotesia.
+        var squad=new ArrayList<SurvivorPlayer>();
+        for(var b:bots.values())if(b.isEntityAlive()&&!com.x4yi.automata.compat.ManhuntCompat.isParasite(b)&&com.x4yi.automata.compat.ManhuntCompat.confirmedHuman(b))squad.add(b);
+        if(squad.isEmpty())return true;
         if(SurvivorReconPolicy.requested(payload)){
             String requested=SurvivorReconPolicy.name(payload);
             if(requested.isEmpty())for(EntityPlayerMP p:server.getPlayerList().getPlayers())
                 if(java.util.regex.Pattern.compile("(?i)(?<![A-Za-z0-9_])"+java.util.regex.Pattern.quote(p.getName())+"(?![A-Za-z0-9_])").matcher(payload).find()){requested=p.getName();break;}
             EntityPlayerMP observed=requested.isEmpty()?null:server.getPlayerList().getPlayerByUsername(requested);
             int sector=0;
-            for(var b:bots.values()){
-                if(!b.isEntityAlive())continue;
+            for(var b:squad){
                 String answer;
                 if(!SurvivorAdminPolicy.authorized(level))answer="Приказы принимаю только от командования.";
                 else if(requested.isEmpty())answer="Назовите ник игрока для наблюдения.";
@@ -288,9 +291,9 @@ public final class SurvivorService extends CommandBase {
         }
         if(SurvivorKupolBase.matches(payload)){
             if(!SurvivorAdminPolicy.authorized(level)){
-                for(var b:bots.values())if(b.isEntityAlive())kupolReply(server,b,SurvivorChatPolicy.radioHeader(b.getName(),commander,false,0)+" Приказы принимаю только от командования.");
+                for(var b:squad)kupolReply(server,b,SurvivorChatPolicy.radioHeader(b.getName(),commander,false,0)+" Приказы принимаю только от командования.");
             }else{
-                for(var e:SurvivorKupolBase.assign(bots.values(),level,commander,payload).entrySet()){
+                for(var e:SurvivorKupolBase.assign(squad,level,commander,payload).entrySet()){
                     var b=e.getKey();kupolReply(server,b,SurvivorChatPolicy.radioHeader(b.getName(),commander,true,b.getRNG().nextInt(4))+" "+e.getValue());
                 }
             }
@@ -316,8 +319,7 @@ public final class SurvivorService extends CommandBase {
         modelPending.remove(sender);chatQueue.removeIf(t->t.sender().equals(sender));
         lastTelegramAddress.remove(sender);lastTelegramAddressTick.remove(sender);
         telegramMemory.remove(sender);chatMemory.remove(sender);
-        for(SurvivorPlayer bot:new ArrayList<>(bots.values())){
-            if(!bot.isEntityAlive())continue;
+        for(SurvivorPlayer bot:squad){
             if(!action&&report!=SurvivorChatPolicy.SquadReport.NONE){
                 kupolReply(server,bot,bot.kupolReport(report,trustedReport,commander));continue;
             }
@@ -1408,9 +1410,18 @@ public final class SurvivorService extends CommandBase {
     @SubscribeEvent public void liveAdvancement(net.minecraftforge.event.entity.player.AdvancementEvent event){
         if(event.getEntityPlayer() instanceof EntityPlayerMP player&&!(player instanceof net.minecraftforge.common.util.FakePlayer)&&event.getAdvancement().getDisplay()!=null){
             boolean ai=player instanceof SurvivorPlayer;
-            ManhuntLiveBridge.event("advancement",player.getName(),event.getAdvancement().getDisplay().getTitle().getUnformattedText(),ai);
-            // Vanilla PlayerAdvancements handles the in-game announcement itself; avoid duplicate broadcasts.
-            if(ai)player.getAdvancements().save();
+            var advancement=event.getAdvancement();
+            if(ai){
+                // Only real, publicly announced completions; skip tab roots and hidden triggers.
+                if(advancement.getParent()==null||!advancement.getDisplay().shouldAnnounceToChat())return;
+                var data=player.getEntityData();
+                var sent=data.getCompoundTag("ManhuntAnnouncedAdvancements");
+                String id=advancement.getId().toString();
+                if(sent.getBoolean(id))return;
+                sent.setBoolean(id,true);data.setTag("ManhuntAnnouncedAdvancements",sent);
+                player.getAdvancements().save();
+            }
+            ManhuntLiveBridge.event("advancement",player.getName(),advancement.getDisplay().getTitle().getUnformattedText(),ai);
         }
     }
     private int nextHumanHelp;
