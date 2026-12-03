@@ -193,7 +193,7 @@ final class SurvivorOllamaRuntime {
     }
     private static Path install()throws Exception{
         Asset a=asset();
-        long disk=DEFAULT_MODEL.endsWith(":7b")?12L:8L;
+        long disk=8L;
         if(Files.getFileStore(ROOT).getUsableSpace()<disk*1024*1024*1024)throw new IOException("need at least "+disk+" GiB free disk for portable Ollama and model");
         Path archive=ROOT.resolve(a.name()+".verified-download");
         Path staging=Files.createTempDirectory(ROOT,"extract-");
