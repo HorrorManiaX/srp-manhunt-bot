@@ -2101,7 +2101,39 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         }
     }
     private BlockPos physicalGoal;
+    private double recoveryMicroX,recoveryMicroZ;
+    private int recoveryMicroUntil,recoveryMicroRetry,recoveryMicroCursor;
+    private boolean recoveryMicroActive;
     private int physicalUntil, ladderRecoveryUntil, ladderRecoveryRetry;
+    // A block-centred graph cannot represent every legal position at the edge of a
+    // partial collision box. Use short, real collision-checked steering to exit it.
+    private boolean recoveryMicroStep(){
+        if(recoveryMicroActive){
+            if(age<recoveryMicroUntil&&Math.hypot(recoveryMicroX-posX,recoveryMicroZ-posZ)>.12){
+                lookAt(recoveryMicroX,posY+getEyeHeight(),recoveryMicroZ);
+                moveForward=.38f;moveStrafing=0;setSneaking(false);setSprinting(false);
+                navigation="recovery: fractional collision escape";return true;
+            }
+            recoveryMicroActive=false;recoveryMicroRetry=age+10;
+        }
+        if(age<recoveryMicroRetry||!onGround)return false;
+        recoveryMicroRetry=age+10;
+        var body=getEntityBoundingBox().contract(.001,0,.001);
+        for(int i=0;i<16;i++){
+            int k=Math.floorMod(recoveryMicroCursor+i,16);
+            double a=k*Math.PI/8,dx=Math.cos(a)*.55,dz=Math.sin(a)*.55;
+            if(!SurvivorTerrain.routeWalk(this,dx,dz))continue;
+            BlockPos p=new BlockPos(posX+dx,posY,posZ+dz);
+            if(recoveryRejected.getOrDefault(p,0)>age&&!p.equals(getPosition()))continue;
+            recoveryMicroCursor=k+3;
+            recoveryMicroX=posX+dx;recoveryMicroZ=posZ+dz;
+            recoveryMicroUntil=age+14;recoveryMicroActive=true;
+            lookAt(recoveryMicroX,posY+getEyeHeight(),recoveryMicroZ);
+            moveForward=.38f;moveStrafing=0;setSneaking(false);setSprinting(false);
+            navigation="recovery: fractional collision escape";return true;
+        }
+        recoveryMicroCursor+=3;return false;
+    }
     private BlockPos ladderRecoveryOrigin;
     private boolean recoveryBreakable(net.minecraft.block.state.IBlockState state,BlockPos p){
         var b=state.getBlock();var id=b.getRegistryName();
@@ -2144,21 +2176,21 @@ public final class SurvivorPlayer extends EntityPlayerMP {
     private boolean physicalRecovery(boolean allowDig){
         if(recoveryLadder())return true;
         BlockPos here=getPosition();
-        if(physicalGoal!=null&&(here.equals(physicalGoal)||age>=physicalUntil)){
+        if(physicalGoal!=null&&(getDistanceSqToCenter(physicalGoal)<.55||age>=physicalUntil)){
             recoveryRejected.put(physicalGoal,age+(here.equals(physicalGoal)?120:600));
             physicalGoal=null;
         }
         if(physicalGoal==null){
             double best=-Double.MAX_VALUE;
-            for(EnumFacing f:EnumFacing.HORIZONTALS)for(int dy:new int[]{0,1,-1,-2,-3}){
-                BlockPos q=here.offset(f).up(dy);
+            for(int[] d:new int[][]{{1,0},{-1,0},{0,1},{0,-1},{1,1},{1,-1},{-1,1},{-1,-1}})for(int dy:new int[]{0,1,-1,-2,-3}){
+                BlockPos q=here.add(d[0],dy,d[1]);
                 if(dy<-1){
-                    boolean clear=true;for(int y=dy+1;y<=1;y++){BlockPos air=here.offset(f).up(y);if(!world.isBlockLoaded(air)||SurvivorTerrain.hazardous(world,air)||!CellClassifier.isPassable(world,air)){clear=false;break;}}
+                    boolean clear=true;for(int y=dy+1;y<=1;y++){BlockPos air=here.add(d[0],y,d[1]);if(!world.isBlockLoaded(air)||SurvivorTerrain.hazardous(world,air)||!CellClassifier.isPassable(world,air)){clear=false;break;}}
                     if(!clear)continue;
                 }
                 if(recoveryRejected.getOrDefault(q,0)>age||!recoveryStand(q))continue;
                 if(dy>0&&(!world.isBlockLoaded(here.up(2))||!CellClassifier.isPassable(world,here.up(2))))continue;
-                double score=q.distanceSq(recoveryAnchor==null?here:recoveryAnchor)-Math.abs(dy)*.4+(SurvivorTerrain.safeExits(world,q)>0?3:0);
+                double score=q.distanceSq(recoveryAnchor==null?here:recoveryAnchor)-Math.abs(dy)*.4+(SurvivorTerrain.safeExits(world,q)>0?3:0)+work.recoveryBias(q);
                 if(score>best){best=score;physicalGoal=q;}
             }
             physicalUntil=age+60;
@@ -2173,6 +2205,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
             }
             navigation="recovery: live collision detour";return true;
         }
+        if(recoveryMicroStep())return true;
         // Only clear a legal, harvestable obstruction with a safe landing; never teleport or destroy claims.
         if(!allowDig||!onGround||age<lastPhysicalProgress+160)return false;
         // Continue a legal escape excavation until it completes; do not reset every route request.
@@ -2200,11 +2233,11 @@ public final class SurvivorPlayer extends EntityPlayerMP {
             recoveringNavigation=true;recoveryAnchor=here.toImmutable();recoveryTarget=null;recoveryScan=age;
             recoveryDeadline=age+1200;buildRetry=age+1200;
             if(buildGoal!=null){skippedBlocks++;buildGoal=null;buildApproach=null;}
-            physicalGoal=null;journey.deferForRecovery(600);work.prepareRecovery();invalidateRoute();
+            physicalGoal=null;recoveryMicroActive=false;journey.deferForRecovery(600);work.prepareRecovery();invalidateRoute();
             SurvivorTrace.event(this,"navigation_recovery_start","failures="+navigationFailures+" origin="+here);
         }
         if(recoveringNavigation&&(here.distanceSq(recoveryAnchor)>=25||recoveryTarget!=null&&here.distanceSq(recoveryAnchor)>=4&&atNavigationGoal(recoveryTarget))){
-            recoveringNavigation=false;navigationFailures=0;recoveryTarget=null;physicalGoal=null;recoveryRejected.clear();work.afterPhysicalRecovery();journey.resumeAfterRecovery();invalidateRoute();
+            recoveringNavigation=false;navigationFailures=0;recoveryTarget=null;physicalGoal=null;recoveryMicroActive=false;work.afterPhysicalRecovery();journey.resumeAfterRecovery();invalidateRoute();
             SurvivorTrace.event(this,"navigation_recovery_complete","reached="+here);
         }else if(recoveringNavigation&&age>=recoveryDeadline){
             if(recoveryTarget!=null)recoveryRejected.put(recoveryTarget.toImmutable(),age+2400);
@@ -2230,7 +2263,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
                 var pose=SurvivorContinuousPhysics.stance(space,q.getX(),q.getY(),q.getZ());
                 if(pose==null)continue;
                 boolean direct=SurvivorContinuousPhysics.walk(space,from,pose)||r<=2&&dy>=0&&dy<=1&&SurvivorTickPhysics.reaches(space,from,pose,true,false,false);
-                double value=(direct?0:25)+Math.abs(dy)*3+Math.abs(r-4)+Math.min(20,routeFailures.get(PackedPos.pack(q.getX(),q.getY(),q.getZ()))*.15)+SurvivorMemory.get((WorldServer)world).areaPenalty(getUniqueID(),world.provider.getDimension(),q,world.getTotalWorldTime())*.3+SurvivorCityTerrain.preference(world,q);
+                double value=(direct?0:25)+Math.abs(dy)*3+Math.abs(r-4)+Math.min(20,routeFailures.get(PackedPos.pack(q.getX(),q.getY(),q.getZ()))*.15)+SurvivorMemory.get((WorldServer)world).areaPenalty(getUniqueID(),world.provider.getDimension(),q,world.getTotalWorldTime())*.3+SurvivorCityTerrain.preference(world,q)-work.recoveryBias(q);
                 if(value<score){score=value;best=q.toImmutable();}
             }
         }
