@@ -1,51 +1,38 @@
 package com.x4yi.automata.manhunt;
 
-import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.util.DamageSource;
-import net.minecraft.util.text.translation.I18n;
-import java.util.Locale;
+import net.minecraft.util.text.ITextComponent;
+import net.minecraft.util.text.TextComponentTranslation;
 
-/** Plain text for headless servers and the SFTP mailbox; never send an unresolved translation key. */
+/** Use the same native death component as EntityPlayerMP.onDeath for humans and AI. */
 final class SurvivorDeathMessages {
     private SurvivorDeathMessages(){}
+
     static String format(EntityLivingBase victim,DamageSource source){
-        String name=victim.getName();
-        if(source==null)return name+" погиб (причина не зарегистрирована)";
-        String type=source.getDamageType();
-        if(type==null||type.isEmpty())type="unknown";
-        String key=type.toLowerCase(Locale.ROOT);
-        Entity attacker=source.getTrueSource();
-        if(attacker==victim)attacker=null;
-        if(attacker==null&&source.getImmediateSource()!=victim)attacker=source.getImmediateSource();
-        String reason=switch(key){
-            case "fall" -> "разбился при падении";
-            case "inwall" -> "задохнулся в блоках";
-            case "drown" -> "утонул";
-            case "starve" -> "умер от голода";
-            case "lava" -> "сгорел в лаве";
-            case "infire","onfire","hotfloor" -> "сгорел";
-            case "cactus" -> "погиб от кактуса";
-            case "outofworld" -> "выпал из мира";
-            case "flyintowall" -> "разбился о стену";
-            case "wither" -> "погиб от иссушения";
-            case "magic","indirectmagic" -> "погиб от магии";
-            case "explosion","explosion.player" -> "погиб от взрыва";
-            case "arrow","thrown","fireball" -> "погиб от снаряда";
-            case "player","mob" -> "убит";
-            case "parasite_mouth" -> "погиб от укуса паразита";
-            case "generic","unknown" -> "погиб (общий урон)";
-            default -> "погиб (урон: "+type+")";
-        };
-        if(attacker!=null){
-            String killer=attacker.getName();
-            if(killer.startsWith("entity.")&&killer.endsWith(".name")){
-                String translated=I18n.translateToLocal(killer);
-                if(!translated.equals(killer))killer=translated;
-                else {var id=net.minecraft.entity.EntityList.getKey(attacker);if(id!=null)killer=id.toString();}
+        // CombatTracker preserves kill attribution, fall context and named weapons.
+        ITextComponent message=null;
+        try{
+            message=victim.getCombatTracker().getDeathMessage();
+            // The late tick fallback may run after vanilla cleared the combat history.
+            if(source!=null && (message==null || (message instanceof TextComponentTranslation
+                && "death.attack.generic".equals(((TextComponentTranslation)message).getKey())))){
+                ITextComponent direct=source.getDeathMessage(victim);
+                if(direct!=null)message=direct;
             }
-            return name+" — "+reason+"; источник: "+killer;
+        }catch(RuntimeException ignored){
+            // A modded damage source must not prevent death processing.
+            if(source!=null){
+                try{message=source.getDeathMessage(victim);}catch(RuntimeException ignoredSource){}
+            }
         }
-        return name+" "+reason;
+        if(message!=null){
+            try{
+                String text=message.getUnformattedText();
+                if(text!=null&&!text.trim().isEmpty()&&!text.startsWith("death.attack.")&&!text.startsWith("death.fell."))return text;
+            }catch(RuntimeException ignored){}
+        }
+        // Only used when a mod cannot supply a valid native message.
+        return new TextComponentTranslation("death.attack.generic",victim.getDisplayName()).getUnformattedText();
     }
 }
