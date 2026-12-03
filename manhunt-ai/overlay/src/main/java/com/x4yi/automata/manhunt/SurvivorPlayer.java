@@ -1784,6 +1784,8 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         if(p.getY()>posY+.1){
             lookAt(posX-facing.getXOffset(),posY+getEyeHeight(),posZ-facing.getZOffset());
             moveForward=.65f;
+            // A ladder may start one block above the current standing surface.
+            if(onGround&&!isOnLadder()&&p.getY()>here.getY())jump();
         }else{moveForward=0;moveStrafing=0;}
         return true;
     }
