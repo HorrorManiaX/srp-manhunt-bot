@@ -135,8 +135,10 @@ public final class SurvivorRoster extends WorldSavedData {
         return saved;
     }
     boolean restoreFaction(String key,SurvivorPlayer bot,NBTTagCompound source,boolean legacyHuman){
-        if(SurvivorFaction.human(bot,false)){rememberFaction(key,bot);return true;}
+        // The entity's loaded ForgeCaps are authoritative on ordinary reconnect.
+        if(SurvivorFaction.assigned(bot)){rememberFaction(key,bot);return true;}
         if(SurvivorFaction.restore(bot,source.getCompoundTag("cotesiaFaction"))
+            ||SurvivorFaction.restorePlayerData(bot,source.getCompoundTag("player"))
             ||SurvivorFaction.restore(bot,factions.getCompoundTag(key))
             ||SurvivorFaction.restore(bot,death(key).getCompoundTag("cotesiaFaction"))){
             rememberFaction(key,bot);return true;

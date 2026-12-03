@@ -615,6 +615,7 @@ public final class SurvivorService extends CommandBase {
     @SubscribeEvent(priority=net.minecraftforge.fml.common.eventhandler.EventPriority.LOWEST,receiveCanceled=false)
     public void onSrpDamage(net.minecraftforge.event.entity.living.LivingDamageEvent event){
         if(event.getEntityLiving().world.isRemote||!(event.getEntityLiving() instanceof SurvivorPlayer bot)||event.getAmount()<=0)return;
+        bot.rememberDamageCause(event.getSource());
         if(event.getSource().getTrueSource() instanceof net.minecraft.entity.EntityLivingBase attacker){
             String id=SurvivorParasiteTactics.path(attacker);
             if(!id.isEmpty())SurvivorMemory.get((WorldServer)bot.world).rememberSrpDamage(bot.getUniqueID(),id,event.getAmount(),bot.getPosition(),bot.world.getTotalWorldTime(),false);
@@ -650,7 +651,7 @@ public final class SurvivorService extends CommandBase {
             boolean parasite=SurvivorSrpEscape.parasiteDeath(event);
             boolean escape=parasite&&population.srpEscape()&&SurvivorSrpEscape.offered(bot);
             roster.recordDeath(key(bot.getName()),bot,population.respawnSeconds(parasite),escape);roster.forget(key(bot.getName()));
-            SurvivorTelemetry.event("death",bot,event.getSource().getDeathMessage(bot).getUnformattedText());
+            SurvivorTelemetry.event("death",bot,SurvivorDeathMessages.format(bot,event.getSource()));
         }
         if(event.getEntityLiving().world.isRemote)return;
         if(event.getSource().getTrueSource() instanceof SurvivorPlayer bot && bots.get(key(bot.getName()))==bot && com.x4yi.automata.compat.ManhuntCompat.isHostile(event.getEntityLiving())){
@@ -1197,7 +1198,7 @@ public final class SurvivorService extends CommandBase {
         SurvivorRoster roster=SurvivorRoster.get(world);
         if(allowChoice&&roster.recruited(key(name))){
             if(!roster.restoreFaction(key(name),bot,roster.death(key(name)),true)){bot.cancelPlanning();throw new CommandException("Existing AI faction could not be restored");}
-        }else if(!SurvivorFaction.human(bot,allowChoice)){bot.cancelPlanning();throw new CommandException("Cotesia HUMAN selection failed; AI not activated");}
+        }else if(!(allowChoice?SurvivorFaction.human(bot,true):SurvivorFaction.assigned(bot))){bot.cancelPlanning();throw new CommandException("Cotesia faction unavailable; AI not activated");}
         SurvivorSkins.apply(server,bot.getGameProfile());
         bot.ping=tpsIndicator(meanTickMs);
         broadcast(server, new SPacketPlayerListItem(SPacketPlayerListItem.Action.ADD_PLAYER, bot));
@@ -1220,7 +1221,6 @@ public final class SurvivorService extends CommandBase {
         }
     }
     private boolean park(MinecraftServer server,SurvivorPlayer bot){
-        if(com.x4yi.automata.compat.ManhuntCompat.isParasite(bot))return false;
         if(!SurvivorRoster.get((WorldServer)bot.world).park(key(bot.getName()),bot))return false;
         remove(server,bot);return true;
     }
@@ -1371,7 +1371,7 @@ public final class SurvivorService extends CommandBase {
     @SubscribeEvent(priority=net.minecraftforge.fml.common.eventhandler.EventPriority.LOWEST,receiveCanceled=false)
     public void liveHumanDeath(net.minecraftforge.event.entity.living.LivingDeathEvent event){
         if(event.getEntityLiving() instanceof EntityPlayerMP player&&!(player instanceof SurvivorPlayer)&&!(player instanceof net.minecraftforge.common.util.FakePlayer))
-            ManhuntLiveBridge.event("death",player.getName(),event.getSource().getDeathMessage(player).getUnformattedText(),false);
+            ManhuntLiveBridge.event("death",player.getName(),SurvivorDeathMessages.format(player,event.getSource()),false);
         if(event.getEntityLiving() instanceof EntityPlayerMP victim&&event.getSource().getTrueSource() instanceof EntityPlayerMP killer
             &&!(killer instanceof SurvivorPlayer)&&!(killer instanceof net.minecraftforge.common.util.FakePlayer)&&killer!=victim)
             ManhuntLiveBridge.event("player_kill",killer.getName(),victim.getName(),false);
@@ -1553,7 +1553,10 @@ public final class SurvivorService extends CommandBase {
             }
             if(!bot.isEntityAlive()){
                 var roster=SurvivorRoster.get((WorldServer)bot.world);String k=key(bot.getName());
-                if(!roster.retired(k)&&!roster.death(k).getBoolean("pending"))roster.recordDeath(k,bot,population.respawnSeconds());
+                if(!roster.retired(k)&&!roster.death(k).getBoolean("pending")){
+                    roster.recordDeath(k,bot,population.respawnSeconds());
+                    SurvivorTelemetry.event("death",bot,SurvivorDeathMessages.format(bot,bot.recentDamageCause()));
+                }
                 roster.forget(k);
                 if(roster.retired(k)){
                     population.suppress(k);
@@ -1563,8 +1566,8 @@ public final class SurvivorService extends CommandBase {
                 }else{population.lost(bot.getName(),true);remove(server,bot,false);}
                 continue;
             }
-            if(com.x4yi.automata.compat.ManhuntCompat.isParasite(bot)||server.getPlayerList().getPlayerByUsername(bot.getName())!=null){
-                if(com.x4yi.automata.compat.ManhuntCompat.isParasite(bot))SurvivorRoster.get((WorldServer)bot.world).forget(key(bot.getName()));else SurvivorRoster.get((WorldServer)bot.world).park(key(bot.getName()),bot);
+            if(server.getPlayerList().getPlayerByUsername(bot.getName())!=null){
+                SurvivorRoster.get((WorldServer)bot.world).park(key(bot.getName()),bot);
                 population.lost(bot.getName(),false);remove(server,bot);continue;
             }
             try {

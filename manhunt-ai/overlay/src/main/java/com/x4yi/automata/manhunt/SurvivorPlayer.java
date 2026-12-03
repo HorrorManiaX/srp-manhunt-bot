@@ -1055,9 +1055,51 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         }
     }
     @Override public boolean isServerWorld(){return !world.isRemote;}
+    private net.minecraft.util.DamageSource recentDamageCause;
+    private int damageCauseAge=-10000;
+    void rememberDamageCause(net.minecraft.util.DamageSource source){recentDamageCause=source;damageCauseAge=age;}
+    net.minecraft.util.DamageSource recentDamageCause(){return age-damageCauseAge<=100?recentDamageCause:null;}
+    private EntityLivingBase vagrantTarget;
+    private BlockPos vagrantWander;
+    private int nextVagrantScan,nextVagrantWander;
+    private boolean vagrantMode;
+    // Do not run human equipment, food, factories or anti-parasite tactics on a vagrant.
+    // Reuse ordinary movement and Cotesia's own melee capability.
+    private void driveVagrant(){
+        if(!vagrantMode){vagrantMode=true;invalidateRoute();target=null;loot=null;SurvivorWeapons.cancelReload(this);cancelActiveUse();}
+        moveForward=0;moveStrafing=0;setSprinting(false);
+        if(age>=nextVagrantScan){
+            nextVagrantScan=age+(stressed?30:10);
+            EntityLivingBase best=null;double range=48*48;
+            for(var entity:world.getEntitiesWithinAABB(EntityLivingBase.class,getEntityBoundingBox().grow(48),e->e instanceof net.minecraft.entity.player.EntityPlayer p&&e!=this&&e.isEntityAlive()&&ManhuntCompat.confirmedHuman(p))){
+                double d=getDistanceSq(entity);if(d<range&&canEntityBeSeen(entity)){best=entity;range=d;}
+            }
+            vagrantTarget=best;
+        }
+        if(vagrantTarget!=null&&vagrantTarget.isEntityAlive()&&vagrantTarget.world==world&&canEntityBeSeen(vagrantTarget)){
+            activity="vagrant hunt";
+            if(getDistanceSq(vagrantTarget)<=9){
+                lookAt(vagrantTarget.posX,vagrantTarget.posY+vagrantTarget.getEyeHeight(),vagrantTarget.posZ);
+                if(age>=nextAttack){SurvivorFaction.nativeAttack(this,vagrantTarget);swingArm(EnumHand.MAIN_HAND);nextAttack=age+10;}
+            }else walkLocal(vagrantTarget.getPosition());
+        }else{
+            activity="vagrant patrol";
+            if(age>=nextVagrantWander||vagrantWander==null||getDistanceSqToCenter(vagrantWander)<4){
+                nextVagrantWander=age+100;vagrantWander=null;
+                for(int i=0;i<12;i++){
+                    BlockPos p=getPosition().add(getRNG().nextInt(25)-12,0,getRNG().nextInt(25)-12);
+                    if(standable(p)){vagrantWander=p;break;}
+                }
+            }
+            if(vagrantWander!=null)walkLocal(vagrantWander);
+        }
+        onUpdateEntity();
+    }
     public void drive() {
         if (!isEntityAlive()) return;
         age++;
+        if(ManhuntCompat.isParasite(this)){driveVagrant();return;}
+        if(vagrantMode){vagrantMode=false;vagrantTarget=null;vagrantWander=null;invalidateRoute();}
         if(bridgeSneak){setSneaking(false);bridgeSneak=false;}
         if(age>=nextTraceSnapshot){nextTraceSnapshot=age+200;SurvivorTrace.event(this,"snapshot",progressReport()+"\nterrain="+traceTerrain(getPosition())+" ground="+onGround+" motion="+motionX+","+motionY+","+motionZ+" strategy="+SurvivorNeuralPlanner.connectionStatus());}
         if(age%20==1&&!stressed)work.bootstrapNeural();

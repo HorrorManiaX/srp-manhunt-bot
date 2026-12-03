@@ -7,14 +7,29 @@ import java.lang.reflect.Method;
 /** Use the same server handler as Cotesia's initial choice GUI. Do not change a real player. */
 final class SurvivorFaction {
     private SurvivorFaction(){}
-    // Persist only the native Cotesia capability, not inventory or death effects.
+    // A returning AI may be a human or a vagrant. Never replay The Choice to restore it.
+    private static Object capabilityInstance(SurvivorPlayer bot)throws ReflectiveOperationException{
+        return Class.forName("com.srpcotesia.capability.CapabilityParasitePlayer").getMethod("get",EntityPlayer.class).invoke(null,bot);
+    }
+    static boolean assigned(SurvivorPlayer bot){
+        if(!Loader.isModLoaded("srpcotesia"))return true;
+        try{
+            Object cap=capabilityInstance(bot);
+            return cap!=null&&(Boolean.TRUE.equals(cap.getClass().getMethod("hasMadeDecision").invoke(cap))
+                ||Boolean.TRUE.equals(cap.getClass().getMethod("isParasite").invoke(cap)));
+        }catch(ReflectiveOperationException|RuntimeException|LinkageError e){return false;}
+    }
+    // Persist native Cotesia data, including biomass, bloom, unlocks and adaptations.
     @SuppressWarnings({"rawtypes","unchecked"})
     static net.minecraft.nbt.NBTTagCompound capture(SurvivorPlayer bot){
-        if(!Loader.isModLoaded("srpcotesia")||!human(bot,false))return null;
+        if(!Loader.isModLoaded("srpcotesia")||!assigned(bot))return null;
         try{
             Class<?> provider=Class.forName("com.srpcotesia.capability.CapabilityParasitePlayer");
             Object instance=provider.getMethod("get",EntityPlayer.class).invoke(null,bot);
+            if(instance==null)return null;
             var result=new net.minecraft.nbt.NBTTagCompound();
+            result.setBoolean("parasite",Boolean.TRUE.equals(instance.getClass().getMethod("isParasite").invoke(instance)));
+            result.setBoolean("decision",Boolean.TRUE.equals(instance.getClass().getMethod("hasMadeDecision").invoke(instance)));
             net.minecraft.nbt.NBTBase data=null;
             if(instance instanceof net.minecraftforge.common.util.INBTSerializable serializable){
                 data=(net.minecraft.nbt.NBTBase)serializable.serializeNBT();
@@ -22,7 +37,8 @@ final class SurvivorFaction {
             }
             if(data==null){
                 var capability=(net.minecraftforge.common.capabilities.Capability)provider.getField("PARASITE_PLAYER_CAPABILITY").get(null);
-                data=capability.writeNBT(instance,null);
+                var facing=(net.minecraft.util.EnumFacing)provider.getField("DEFAULT_FACING").get(null);
+                data=capability.writeNBT(instance,facing);
             }
             if(data==null)return null;
             result.setTag("data",data.copy());
@@ -34,7 +50,6 @@ final class SurvivorFaction {
     @SuppressWarnings({"rawtypes","unchecked"})
     static boolean restore(SurvivorPlayer bot,net.minecraft.nbt.NBTTagCompound saved){
         if(!Loader.isModLoaded("srpcotesia"))return true;
-        if(human(bot,false))return true;
         if(!saved.hasKey("data"))return false;
         try{
             Class<?> provider=Class.forName("com.srpcotesia.capability.CapabilityParasitePlayer");
@@ -44,12 +59,35 @@ final class SurvivorFaction {
             if(saved.getBoolean("serializable")&&instance instanceof net.minecraftforge.common.util.INBTSerializable serializable)serializable.deserializeNBT(data);
             else{
                 var capability=(net.minecraftforge.common.capabilities.Capability)provider.getField("PARASITE_PLAYER_CAPABILITY").get(null);
-                capability.readNBT(instance,null,data);
+                var facing=(net.minecraft.util.EnumFacing)provider.getField("DEFAULT_FACING").get(null);
+                capability.readNBT(instance,facing,data);
             }
-            return human(bot,false);
+            // Explicit metadata is only written for a previously assigned native capability.
+            if(saved.hasKey("parasite")){
+                instance.getClass().getMethod("setIsParasite",boolean.class).invoke(instance,saved.getBoolean("parasite"));
+                instance.getClass().getMethod("setDecision",boolean.class).invoke(instance,true);
+            }
+            return assigned(bot);
         }catch(ReflectiveOperationException|RuntimeException|LinkageError e){
             AutomataMod.LOGGER.warn("Could not restore AI Cotesia faction for respawn",e);return false;
         }
+    }
+    /** Older snapshots already contain the complete native capability in ForgeCaps. */
+    static boolean restorePlayerData(SurvivorPlayer bot,net.minecraft.nbt.NBTTagCompound player){
+        if(!Loader.isModLoaded("srpcotesia"))return true;
+        var caps=player.getCompoundTag("ForgeCaps");
+        if(!caps.hasKey("srpcotesia:parasite_player"))return false;
+        var saved=new net.minecraft.nbt.NBTTagCompound();
+        saved.setTag("data",caps.getTag("srpcotesia:parasite_player").copy());
+        return restore(bot,saved);
+    }
+    static boolean nativeAttack(SurvivorPlayer bot,net.minecraft.entity.EntityLivingBase target){
+        try{
+            Object cap=capabilityInstance(bot);
+            if(cap==null||!Boolean.TRUE.equals(cap.getClass().getMethod("isParasite").invoke(cap)))return false;
+            return Boolean.TRUE.equals(cap.getClass().getMethod("attackEntityAsMobMinimum",EntityPlayer.class,net.minecraft.entity.EntityLivingBase.class,float.class)
+                .invoke(cap,bot,target,1f));
+        }catch(ReflectiveOperationException|RuntimeException|LinkageError e){return false;}
     }
     /** Migrate a previously admitted human AI without replaying the initial choice packet. */
     static boolean restoreLegacyHuman(SurvivorPlayer bot){
