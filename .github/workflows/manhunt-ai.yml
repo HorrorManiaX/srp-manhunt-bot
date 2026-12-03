@@ -110,6 +110,8 @@ jobs:
           java -cp /tmp/manhunt-ai-test com.x4yi.automata.manhunt.LocalInferenceSelfTest
           javac -encoding UTF-8 -cp /tmp/manhunt-ai-test -d /tmp/manhunt-ai-test manhunt-ai/overlay/src/main/java/com/x4yi/automata/manhunt/VagrantPatrolPolicy.java manhunt-ai/tests/VagrantPatrolSelfTest.java
           java -cp /tmp/manhunt-ai-test com.x4yi.automata.manhunt.VagrantPatrolSelfTest
+          javac -encoding UTF-8 -cp /tmp/manhunt-ai-test -d /tmp/manhunt-ai-test manhunt-ai/tests/VagrantPhysicalSelfTest.java
+          java -cp /tmp/manhunt-ai-test com.x4yi.automata.manhunt.VagrantPhysicalSelfTest
       - name: Build and test
         working-directory: automata-upstream
         run: bash gradlew build --no-daemon
