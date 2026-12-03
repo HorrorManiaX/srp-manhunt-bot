@@ -39,6 +39,11 @@ final class SurvivorWork {
     private ItemStack collectGoal=ItemStack.EMPTY;
     private int catalogueSource;
     private String acquisition="idle";
+    private enum Campaign { TOOLS, EQUIPMENT, EXPEDITION, SPECIMEN, ARENA, FINAL_BATTLE }
+    private Campaign campaign;
+    private ItemStack campaignGun=ItemStack.EMPTY;
+    private int gunRotation,gunRetryAt,gunProgressAt,lastGunCount=-1;
+    private int nextCampaignAction;
     private boolean industry;
     private int defenseDeficit;
     private net.minecraft.block.Block requestedOre;
@@ -62,6 +67,10 @@ final class SurvivorWork {
     private int areaPenalty(BlockPos p){return memory().areaPenalty(bot.getUniqueID(),world().provider.getDimension(),p,world().getTotalWorldTime());}
     private void rememberArea(BlockPos p,boolean failed){if(p!=null)memory().visitRegion(bot.getUniqueID(),world().provider.getDimension(),p,world().getTotalWorldTime(),failed);}
     boolean relocating(){return recoveryGoal!=null;}
+    boolean campaignEquipped(){return stock().stonePickaxe()&&bot.getTotalArmorValue()>=12&&bot.bestMelee()>=0;}
+    boolean campaignInfrastructure(){return bot.arenaBeacon()||SurvivorKupolBase.active(bot);}
+    boolean campaignReadyToTravel(){return campaignEquipped()&&!hasAdminMissionExceptCampaign();}
+    private boolean hasAdminMissionExceptCampaign(){var m=SurvivorMemory.missions(bot).mission(bot.getUniqueID());return !m.kind().isEmpty()&&!m.kind().equals("CAMPAIGN")&&!m.result().startsWith("выполнено");}
     void afterPhysicalRecovery(){routeRecoveryFailures=0;recoveryRetry=age+200;finishNeural(false);}
     private boolean relocate(){
         BlockPos here=bot.getPosition();BlockPos best=null;double score=Double.MAX_VALUE;
@@ -90,10 +99,10 @@ final class SurvivorWork {
         if(p==null)return;
         if(cityNavigator!=null)cityNavigator.failed(p,age);
         if(p.equals(recoveryGoal)){rememberArea(p,true);reject(p);recoveryGoal=null;clear();finishNeural(false);recoveryRetry=age+40;return;}
-        if(p.equals(gather.destination())){routeRecoveryFailures=Math.min(20,routeRecoveryFailures+1);gather.routeFailed(p);if(routeRecoveryFailures>=3){bot.journey().deferForRecovery(1200);neural.requestRecovery();}return;}
+        if(p.equals(gather.destination())){routeRecoveryFailures=Math.min(20,routeRecoveryFailures+1);gather.routeFailed(p);if(routeRecoveryFailures>=3)recoveryRetry=age;return;}
         if(destination==null||!p.equals(destination))return;
         routeRecoveryFailures=Math.min(20,routeRecoveryFailures+1);
-        if(routeRecoveryFailures>=3){bot.journey().deferForRecovery(1200);neural.requestRecovery();}
+        if(routeRecoveryFailures>=3)recoveryRetry=age;
         if(!p.equals(failedRouteGoal)){failedRouteGoal=p;failedRouteCount=0;}
         if(++failedRouteCount<3)return;
         rememberArea(p,true);
@@ -171,7 +180,7 @@ final class SurvivorWork {
         var s=stock();
         return "Брёвна "+s.logs()+", доски "+s.planks()+", камень "+s.stone()+", еда "+s.food()+". Верстак "+(s.bench()?"есть":"нет")+", каменная кирка "+(s.stonePickaxe()?"есть":"нет")+".";
     }
-    String status(){return role.name()+"/"+(enabled?task.name():"DISABLED")+"/industry="+industry+(technology.active()?" goal="+technology.status():"");}
+    String status(){return role.name()+"/"+(enabled?task.name():"DISABLED")+"/campaign="+(campaign==null?"ASSESS":campaign)+"/industry="+industry+(technology.active()?" goal="+technology.status():"");}
     boolean goal(net.minecraft.util.ResourceLocation id){return technology.setGoal(id);}
     boolean collect(net.minecraft.util.ResourceLocation id,int meta,int count){
         Item item=net.minecraftforge.fml.common.registry.ForgeRegistries.ITEMS.getValue(id);
@@ -352,7 +361,7 @@ final class SurvivorWork {
         // Do not exhaust a huge stationary resource survey inside the protected spawn.
         // Once the nearby scan is exhausted, leave through a legal walking route.
         boolean protectedArea=bot.getServer().isBlockProtected(world(),bot.getPosition(),bot);
-        if(scanCursor<SCAN_SIZE&&!(protectedArea&&scanCursor>=1024))return true;
+        if(scanCursor<SCAN_SIZE&&!(protectedArea&&scanCursor>=1024)&&!(SurvivorCityTerrain.active(world())&&scanCursor>=6144))return true;
         failedScans++;
         if(age<nextExpedition)return true;
         nextExpedition=age+100;
@@ -386,9 +395,9 @@ final class SurvivorWork {
     }
     private boolean ensureBench(){
         if(SurvivorCrafting.nearbyBench(bot)){destination=null;return true;}
-        if(bench!=null && bench.distanceSq(bot.getPosition())<40*40&&world().isBlockLoaded(bench)&&world().getBlockState(bench).getBlock()==Blocks.CRAFTING_TABLE){destination=adjacent(bench);if(destination!=null)return false;bench=null;}
+        if(bench!=null && !rejected(bench) && bench.distanceSq(bot.getPosition())<40*40&&world().isBlockLoaded(bench)&&world().getBlockState(bench).getBlock()==Blocks.CRAFTING_TABLE){destination=adjacent(bench);if(destination!=null&&!rejected(destination))return false;bench=null;}
         BlockPos old=memory().recall(bot.getUniqueID(),"bench",world().getTotalWorldTime(),Long.MAX_VALUE);
-        if(old!=null&&old.distanceSq(bot.getPosition())<40*40&&world().isBlockLoaded(old)&&world().getBlockState(old).getBlock()==Blocks.CRAFTING_TABLE){destination=adjacent(old);if(destination!=null){bench=old;return false;}}
+        if(old!=null&&!rejected(old)&&old.distanceSq(bot.getPosition())<40*40&&world().isBlockLoaded(old)&&world().getBlockState(old).getBlock()==Blocks.CRAFTING_TABLE){destination=adjacent(old);if(destination!=null&&!rejected(destination)){bench=old;return false;}}
         if(!has(Item.getItemFromBlock(Blocks.CRAFTING_TABLE))){craft(Item.getItemFromBlock(Blocks.CRAFTING_TABLE),false);return false;}
         for(EnumFacing f:EnumFacing.HORIZONTALS){
             BlockPos p=bot.getPosition().offset(f,2);
@@ -424,70 +433,43 @@ final class SurvivorWork {
         if(target!=null){gather.clear();return;}
         if(age<nextPlan)return;nextPlan=age+(scanOrigin!=null?3:10);
         var initial=stock();
-        if(missionWork(initial))return;
+        // One owner chooses the next meaningful prerequisite. Emergency combat and food
+        // suspend it in SurvivorPlayer; they do not select a different campaign objective.
+        if(performBasic(initial))return;
         if(!collectGoal.isEmpty()){
             if(exactCount(collectGoal)>=collectGoal.getCount()){collectGoal=ItemStack.EMPTY;gather.clear();acquisition="collection complete";}
-            else if(acquire(collectGoal))return;
+            else{acquire(collectGoal);return;}
         }
+        if(hasAdminMissionExceptCampaign()&&missionWork(initial))return;
         ItemStack schematicNeed=bot.schematic().need();
-        if(!schematicNeed.isEmpty()&&acquire(schematicNeed))return;
+        if(!schematicNeed.isEmpty()){acquire(schematicNeed);return;}
         if(SurvivorKupolBase.active(bot)&&SurvivorKupolBase.center(bot)!=null){
             ItemStack turretNeed=bot.projectTurretNeed();
-            if(!turretNeed.isEmpty()&&exactCount(turretNeed)<turretNeed.getCount()&&acquire(turretNeed))return;
-            if(bot.projectTurretSite()!=null&&!SurvivorCrafting.nearbyBench(bot)&&(stock().bench()||stock().planks()>=4)){ensureBench();return;}
-            if(!stock().bench()&&stock().planks()>=4){ensureBench();return;}
-            // Fall through only for essential tool recovery. Do not start unrelated industry/expeditions.
-            if(stock().stonePickaxe()&&stock().bench()&&stock().sword()){destination=null;return;}
+            if(!turretNeed.isEmpty()&&exactCount(turretNeed)<turretNeed.getCount()){acquire(turretNeed);return;}
+            if(bot.projectTurretSite()!=null&&!SurvivorCrafting.nearbyBench(bot)){ensureBench();return;}
+            destination=null;return;
         }
-        if(routeRecoveryFailures>=3&&age>=recoveryRetry&&collectGoal.isEmpty()&&!bot.schematic().active()&&!hasAdminMission()){
-            if(routeRecoveryFailures>=5){if(neuralGoal!=SurvivorNeuralPolicy.Goal.DEFAULT)finishNeural(false);if(relocate())return;}
-            if(neuralWork())return;
+        if(technology.active()){
+            if(age>=nextTech){nextTech=age+20;
+                if(!SurvivorCrafting.nearbyBench(bot)){ensureBench();return;}
+                if(technology.step(true)){memory().count(bot.getUniqueID(),"crafted");return;}
+                if(acquire(technology.missingResource()))return;
+            }
+            if(destination()!=null)return;
         }
-        ItemStack journeyNeed=bot.journey().supplyNeed();
-        if(!journeyNeed.isEmpty()){
-            String key=journeyNeed.getItem().getRegistryName()+":"+journeyNeed.getCount()+":"+exactCount(journeyNeed);
-            if(!key.equals(journeyNeedKey)){journeyNeedKey=key;journeyNeedSince=age;}
-            if(age-journeyNeedSince>=600&&bot.world.provider.getDimension()==0){
-                bot.journey().deferForRecovery(2400);clear();requestedOre=null;journeyNeedKey="";searchStatus="expedition supply stalled; rebuilding survival stock";
-                routeRecoveryFailures=Math.max(3,routeRecoveryFailures);neural.requestRecovery();
-            }else if(acquire(journeyNeed))return;
-        }else journeyNeedKey="";
-        ItemStack rangedNeed=SurvivorEquipment.rangedNeed(bot);
-        if(!rangedNeed.isEmpty()&&stock().stonePickaxe()&&acquire(rangedNeed))return;
+        if(routeRecoveryFailures>=3&&age>=recoveryRetry){
+            // A navigation failure changes the local approach, not the strategic objective.
+            if(relocate())return;
+        }
         if(expedition!=null&&findResource())return;
-        if(world().provider.getDimension()==-1&&count(Item.getItemFromBlock(Blocks.SOUL_SAND))<4){if(mineOre(Blocks.SOUL_SAND))return;}
-        if(!bot.journey().expeditionActive()&&bot.seasonWork(age))return;
-        if(age>=nextEquipment){
-            nextEquipment=age+100;
-            if(SurvivorEquipment.improve(bot)){memory().count(bot.getUniqueID(),"crafted");return;}
-        }
-        if(age>=nextDefenseMaterials){
-            nextDefenseMaterials=age+200;
-            defenseDeficit=SurvivorDefense.neededBlocks(bot.missingWallBlocks(),bot.constructionStock());
-        }
-        if(technology.active()&&age>=nextTech){nextTech=age+40;
-            boolean table=SurvivorCrafting.nearbyBench(bot);
-            if(!table&&stock().bench())ensureBench();
-            if(technology.step(table)){memory().count(bot.getUniqueID(),"crafted");return;}if(acquire(technology.missingResource()))return;}
-        if(!bot.journey().expeditionActive()&&!bot.schematic().active()&&defenseDeficit>0 && has(Items.STONE_PICKAXE,Items.IRON_PICKAXE,Items.DIAMOND_PICKAXE)&&count(Item.getItemFromBlock(Blocks.COBBLESTONE))<Math.min(32,defenseDeficit+4)){
-            if(task!=SurvivorProgression.Task.STONE||requestedOre!=null){clear();requestedOre=null;task=SurvivorProgression.Task.STONE;}
-            if(findResource())return;
-            defenseDeficit=0;scanCursor=0;
-        }
-        if(industry&&has(Items.STONE_PICKAXE,Items.IRON_PICKAXE,Items.DIAMOND_PICKAXE)&&has(Items.WOODEN_AXE,Items.STONE_AXE,Items.IRON_AXE,Items.DIAMOND_AXE)){
-            if(age>=nextSeasonResource){nextSeasonResource=age+100;if(acquire(bot.seasonMissingResource()))return;}
-            if(industrialStep())return;
-        }
-        if(collectGoal.isEmpty()&&!technology.active()&&!bot.journey().expeditionActive()&&!bot.schematic().active()&&neuralWork())return;
-        // An active fallback goal owns its resource survey across planning ticks; do not
-        // reset the scan cursor when the normal stock policy returns IDLE.
-        if(!idleObjective.isEmpty()&&age<idleDeadline&&exactCount(idleObjective)<idleObjective.getCount()&&collectGoal.isEmpty()&&!hasAdminMission()&&!technology.active()&&!bot.journey().expeditionActive()&&!bot.schematic().active()){
-            if(acquire(idleObjective))return;
-            idleObjective=ItemStack.EMPTY;
-        }
-        SurvivorProgression.Task next=taskChain.select(stock(),role);
-        if(next!=task || requestedOre!=null){clear();requestedOre=null;task=next;}
-        else if(gather.destination()!=null)gather.clear();
+        if(!industry){if(!productiveIdle())destination=null;return;}
+        campaignPlan(initial);
+    }
+    private boolean performBasic(SurvivorProgression.Stock stock){
+        SurvivorProgression.Task next=taskChain.selectBasic(stock);
+        if(next==SurvivorProgression.Task.IDLE)return false;
+        setCampaign(Campaign.TOOLS);
+        if(next!=task||requestedOre!=null){clear();requestedOre=null;task=next;}
         switch(task){
             case WOOD,STONE -> findResource();
             case PLANKS -> craft(Item.getItemFromBlock(Blocks.PLANKS),false);
@@ -497,22 +479,77 @@ final class SurvivorWork {
             case STONE_PICKAXE -> {if(ensureBench())craft(Items.STONE_PICKAXE,true);}
             case AXE -> {if(ensureBench())craft(Items.STONE_AXE,true);}
             case SWORD -> {if(ensureBench()&&!craft(Items.STONE_SWORD,true))craft(Items.WOODEN_SWORD,true);}
-            case SHELTER -> {bot.fortify();shelterQueued=true;}
-            default -> {if(!productiveIdle())destination=null;}
+            default -> {}
         }
+        return true;
     }
-    void bootstrapNeural(){
-        if(!enabled||routeRecoveryFailures>=3)return;
-        var stock=stock();
-        if(stock.stonePickaxe()&&stock.bench()&&stock.sword()&&stock.food()>=2&&stock.sticks()>=2)return;
-        var phase=SurvivorSrpPhase.state(world());
-        var legal=SurvivorNeuralPolicy.early(stock,world().provider.getDimension()==0);
-        var mission=SurvivorMemory.missions(bot).mission(bot.getUniqueID());
-        var suggestion=neural.decide("early progression phase="+phase.phase()+" generation="+phase.generation()+" stock="+stock+" current="+task+" search="+searchStatus+" mission="+mission.kind()+"; basic tools remain mandatory",legal,phase.phase());
-        // Early suggestions are advisory; never skip the prerequisites for basic tools.
-        if(target==null&&salvage==null&&expedition==null&&suggestion==SurvivorNeuralPolicy.Goal.WOOD&&stock.logs()==0&&stock.planks()<4&&task!=SurvivorProgression.Task.WOOD){clear();requestedOre=null;task=SurvivorProgression.Task.WOOD;}
-        if(target==null&&salvage==null&&expedition==null&&suggestion==SurvivorNeuralPolicy.Goal.STONE&&stock.pickaxe()&&!stock.stonePickaxe()&&stock.stone()<3&&task!=SurvivorProgression.Task.STONE){clear();requestedOre=null;task=SurvivorProgression.Task.STONE;}
+    private void setCampaign(Campaign next){
+        if(campaign==next)return;
+        SurvivorTrace.event(bot,"campaign_stage",(campaign==null?"ASSESS":campaign.name())+" -> "+next.name());
+        campaign=next;
     }
+    private boolean campaignWeapon(){
+        if(SurvivorWeapons.loadedGun(bot)>=0)return true;
+        if(SurvivorEquipment.hasGun(bot)){
+            if(SurvivorWeapons.craftAmmo(bot))return false;
+            ItemStack ammo=SurvivorWeapons.ammoNeed(bot);
+            if(!ammo.isEmpty())acquire(ammo);
+            return false;
+        }
+        if(campaignGun.isEmpty()||age>=gunRetryAt){
+            campaignGun=SurvivorEquipment.gunNeed(bot,gunRotation++);
+            gunRetryAt=age+2400;
+        }
+        if(!campaignGun.isEmpty())acquire(campaignGun);
+        return false;
+    }
+    private void campaignPlan(SurvivorProgression.Stock s){
+        if(SurvivorFinalBattle.current()!=null){setCampaign(Campaign.FINAL_BATTLE);}
+        else if(bot.bosses().specimen())setCampaign(Campaign.ARENA);
+        else if(!bot.bosses().hasEgg()||bot.bosses().needsStar())setCampaign(Campaign.EXPEDITION);
+        else setCampaign(Campaign.SPECIMEN);
+        boolean ironTool=has(Items.IRON_PICKAXE,Items.DIAMOND_PICKAXE);
+        if(!ironTool||bot.getTotalArmorValue()<12){
+            setCampaign(Campaign.EQUIPMENT);
+            if(!ironTool){industrialStep(false);return;}
+            if(!SurvivorCrafting.nearbyBench(bot)){ensureBench();return;}
+            if(SurvivorEquipment.improve(bot))return;
+            industrialStep(true);return;
+        }
+        ItemStack journeyNeed=bot.journey().supplyNeed();
+        if(!journeyNeed.isEmpty()){
+            setCampaign(Campaign.EXPEDITION);acquire(journeyNeed);return;
+        }
+        if(world().provider.getDimension()==-1&&count(Item.getItemFromBlock(Blocks.SOUL_SAND))<4&&bot.bosses().needsStar()){
+            setCampaign(Campaign.EXPEDITION);mineOre(Blocks.SOUL_SAND);return;
+        }
+        ItemStack ranged=SurvivorEquipment.rangedNeed(bot);
+        if(!ranged.isEmpty()){setCampaign(Campaign.EQUIPMENT);acquire(ranged);return;}
+        // The native battle and Wither policy require a real loaded gun. Choose a stable
+        // registered recipe for a bounded attempt, not a random different goal each tick.
+        if(SurvivorWeapons.loadedGun(bot)<0&&net.minecraftforge.fml.common.Loader.isModLoaded("modularwarfare")){
+            setCampaign(Campaign.EQUIPMENT);campaignWeapon();return;
+        }
+        if(s.food()<4&&acquire(new ItemStack(Items.BREAD,4)))return;
+        if(bot.constructionStock()<12){mineOre(Blocks.STONE);return;}
+        if(bot.bosses().specimen()||campaign==Campaign.SPECIMEN){
+            if(!SurvivorCrafting.nearbyBench(bot)&&!bot.arenaBeacon()){ensureBench();return;}
+            if(bot.seasonWork(age))return;
+            if(bot.seasonNeedsIron()){industrialStep(true);return;}
+            if(acquire(bot.seasonMissingResource()))return;
+        }
+        if(campaign==Campaign.EXPEDITION){
+            if(bot.journey().expeditionActive()){searchStatus="campaign expedition: awaiting native journey";return;}
+            // Collect legitimate lure components while a portal or boss prerequisite is prepared.
+            if(bot.seasonWork(age))return;
+            if(acquire(bot.seasonMissingResource()))return;
+        }
+        // Never start unrelated machines or repeatedly refill generic wood quotas here.
+        if(age>=recoveryRetry&&relocate())return;
+        searchStatus="campaign "+campaign+"; no reachable prerequisite yet";
+    }
+    // Ollama stays available for conversation; strategy suggestions cannot mutate the task.
+    void bootstrapNeural(){}
     boolean hasAdminMission(){var m=SurvivorMemory.missions(bot).mission(bot.getUniqueID());return !m.kind().isEmpty()&&!m.result().startsWith("выполнено");}
     private boolean missionWork(SurvivorProgression.Stock stock){
         var memory=SurvivorMemory.missions(bot);var mission=memory.mission(bot.getUniqueID());
