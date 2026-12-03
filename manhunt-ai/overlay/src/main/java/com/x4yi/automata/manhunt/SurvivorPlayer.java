@@ -1075,7 +1075,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         if(vagrantNavGoal==null||vagrantNavGoal.distanceSq(goal)>16){
             invalidateRoute();vagrantNavGoal=goal.toImmutable();vagrantNavSince=age;vagrantRouteFailures=0;
         }
-        if(atNavigationGoal(vagrantNavGoal)){if(pending!=null||step<path.length())invalidateRoute();return;}
+        if(atNavigationGoal(vagrantNavGoal)||getDistanceSqToCenter(vagrantNavGoal)<1.25){if(pending!=null||step<path.length())invalidateRoute();vagrantNavGoal=null;vagrantWander=null;return;}
         if(pending!=null&&!pending.isDone()&&age-submittedAt>=80){invalidateRoute();nextPlan=age+10;vagrantRouteFailures++;}
         if(pending!=null&&pending.isDone()){
             try{path=pending.getNow(PathResult.EMPTY);}catch(RuntimeException ex){path=PathResult.EMPTY;}
@@ -1097,7 +1097,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
     }
     private boolean vagrantMode;
     private BlockPos vagrantProgress, vagrantContact;
-    private int vagrantProgressAt, vagrantContactUntil;
+    private int vagrantProgressAt, vagrantContactUntil, vagrantRecoverUntil;
     private final java.util.LinkedHashMap<BlockPos,Integer> vagrantVisited=new java.util.LinkedHashMap<>();
     private boolean huntingOrder(){
         return "VAGRANT_HUNT".equals(SurvivorMemory.missions(this).mission(getUniqueID()).kind());
@@ -1135,9 +1135,9 @@ public final class SurvivorPlayer extends EntityPlayerMP {
             if(vagrantWander!=null)vagrantVisited.put(vagrantWander.toImmutable(),age+2400);
             while(vagrantVisited.size()>32)vagrantVisited.remove(vagrantVisited.keySet().iterator().next());
             vagrantWander=null;vagrantNavGoal=null;invalidateRoute();nextVagrantWander=age;
-            vagrantProgressAt=age;navigation="vagrant recovery: new direction";
-            if(recoveryLadder()){onUpdateEntity();return;}
+            vagrantProgressAt=age;vagrantRecoverUntil=age+100;physicalGoal=null;navigation="vagrant recovery: new direction";
         }
+        if(age<vagrantRecoverUntil&&(vagrantTarget==null||getDistanceSq(vagrantTarget)>16)&&physicalRecovery(false)){onUpdateEntity();return;}
         if(age>=nextVagrantTargetScan){
             nextVagrantTargetScan=age+(stressed?30:10);
             int scanRadius=hunt?80:48;
@@ -1182,7 +1182,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         if(vagrantMode){vagrantMode=false;vagrantTarget=null;vagrantWander=null;invalidateRoute();}
         if(bridgeSneak){setSneaking(false);bridgeSneak=false;}
         if(age>=nextTraceSnapshot){nextTraceSnapshot=age+200;SurvivorTrace.event(this,"snapshot",progressReport()+"\nterrain="+traceTerrain(getPosition())+" ground="+onGround+" motion="+motionX+","+motionY+","+motionZ+" strategy="+SurvivorNeuralPlanner.connectionStatus());}
-        if(age%20==1&&!stressed)work.bootstrapNeural();
+        // The campaign owns development; Ollama is no longer allowed to change actions.
         scanVagrants();
         if(age>=nextSrpMemory){nextSrpMemory=age+100;srpDamageCache.clear();rememberedFatalSite=SurvivorMemory.get((WorldServer)world).srpFatalSite(getUniqueID(),world.getTotalWorldTime());}
         if(revival.tick()){activity="downed";onUpdateEntity();return;}
@@ -1242,7 +1242,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         var action=SurvivorBrain.choose(new SurvivorBrain.Situation(getHealth(),getMaxHealth(),getFoodStats().needFood(),foodSlot>=0,
             target!=null,visible,hasLoadedGun(),findMelee()>=0,target==null?Double.MAX_VALUE:getDistanceSq(target),
             profile.preferredMinRangeSq(),profile.fleeWhenSwelling(),dangerousHere(),buildGoal!=null,loot!=null));
-        if(target==null&&action==SurvivorBrain.Action.PATROL&&!journey.expeditionActive()&&!orders.active()&&!schematic.active()){planBackfill();planDefenseRepair();}
+        if(target==null&&action==SurvivorBrain.Action.PATROL&&!journey.expeditionActive()&&!orders.active()&&!schematic.active()&&work.campaignInfrastructure()){planBackfill();planDefenseRepair();}
         assessCombat(visible);
         if(target!=null&&action!=SurvivorBrain.Action.EVADE){
             if(!journey.expeditionActive()&&!work.huntTarget(target)&&getPosition().distanceSq(home)>32*32&&!visible)action=SurvivorBrain.Action.RETREAT;
@@ -1312,10 +1312,10 @@ public final class SurvivorPlayer extends EntityPlayerMP {
             action==SurvivorBrain.Action.EAT,foodReady,action==SurvivorBrain.Action.SCAVENGE,
             support!=null,seasonGoal!=null,calm&&orders.active(),buildGoal!=null,
             calm&&schematic.active(),calm&&journey.expeditionActive(),calm&&furnace.active(),
-            calm&&(lavaTrap.destination()!=null||defenseStation.destination()!=null||vehicles.destination()!=null||autoTurret.destination()!=null),
+            calm&&work.campaignInfrastructure()&&(lavaTrap.destination()!=null||defenseStation.destination()!=null||vehicles.destination()!=null||autoTurret.destination()!=null),
             calm));
         updateNavigationRecovery(calm);
-        if(calm&&recoveringNavigation&&!foodReady&&support==null&&(pending==null&&step>=path.length()||isOnLadder())&&physicalRecovery()){
+        if(calm&&recoveringNavigation&&!foodReady&&support==null&&(pending==null&&step>=path.length()||isOnLadder())&&physicalRecovery(true)){
             activity="physical navigation recovery";onUpdateEntity();return;
         }
         if(calm&&recoveringNavigation&&!foodReady&&support==null){chain=SurvivorTaskArbiter.Chain.RESOURCE;action=SurvivorBrain.Action.PATROL;jobGoal=recoveryNavigationGoal();}
@@ -1328,7 +1328,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
             case SCHEMATIC, JOURNEY, FURNACE, INFRASTRUCTURE, RESOURCE -> {
                 action=SurvivorBrain.Action.PATROL;
                 if(chain==SurvivorTaskArbiter.Chain.SCHEMATIC)assistance=schematic.plan(age);
-                else if(chain==SurvivorTaskArbiter.Chain.JOURNEY||chain==SurvivorTaskArbiter.Chain.RESOURCE&&!orders.active()&&!schematic.active())assistance=journey.plan(age);
+                else if(chain==SurvivorTaskArbiter.Chain.JOURNEY||chain==SurvivorTaskArbiter.Chain.RESOURCE&&!orders.active()&&!schematic.active()&&work.campaignReadyToTravel())assistance=journey.plan(age);
                 if(assistance!=null)jobGoal=assistance;
                 else if(buildGoal!=null){chain=SurvivorTaskArbiter.Chain.BUILD;action=SurvivorBrain.Action.BUILD;}
                 else {
@@ -1344,7 +1344,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
                             infrastructure=lavaTrap.destination()!=null?lavaTrap.destination():autoTurret.destination();
                             chain=SurvivorTaskArbiter.Chain.INFRASTRUCTURE;jobGoal=infrastructure;
                         }
-                        else if(!field&&!work.hasAdminMission()){
+                        else if(!field&&!work.hasAdminMission()&&work.campaignInfrastructure()){
                             boolean handled=vehicleWork(age);
                             if(!handled&&vehicles.destination()==null&&buildGoal==null&&(role()==SurvivorProgression.Role.ENGINEER||role()==SurvivorProgression.Role.GUARD))turretWork(age);
                             if(buildGoal==null)defenseStation.tick(age);
@@ -2104,7 +2104,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         if(!world.getCollisionBoxes(this,body).isEmpty())return false;
         return !world.getCollisionBoxes(null,body.offset(0,-.12,0)).isEmpty();
     }
-    private boolean physicalRecovery(){
+    private boolean physicalRecovery(boolean allowDig){
         if(recoveryLadder())return true;
         BlockPos here=getPosition();
         if(physicalGoal!=null&&(here.equals(physicalGoal)||age>=physicalUntil)){
@@ -2133,7 +2133,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
             navigation="recovery: live collision detour";return true;
         }
         // Only clear a legal, harvestable obstruction with a safe landing; never teleport or destroy claims.
-        if(!onGround||age<lastPhysicalProgress+160)return false;
+        if(!allowDig||!onGround||age<lastPhysicalProgress+160)return false;
         for(EnumFacing f:EnumFacing.HORIZONTALS){
             BlockPos q=here.offset(f);
             if(!world.isBlockLoaded(q)||!world.isBlockLoaded(q.up())||!world.isBlockLoaded(q.down())||SurvivorTerrain.hazardous(world,q.down())||!CellClassifier.isSolidSupport(world,q.down()))continue;
