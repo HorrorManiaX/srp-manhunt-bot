@@ -541,7 +541,29 @@ public final class SurvivorPlayer extends EntityPlayerMP {
     private BlockPos srpDanger;
     private double[] directedDodge;
     private int dodgeUntil;
+    private static final SurvivorLearning.Skill[] RETREAT_SKILLS={SurvivorLearning.Skill.RETREAT_DISTANCE,SurvivorLearning.Skill.RETREAT_COVER,SurvivorLearning.Skill.RETREAT_EXITS};
+    private SurvivorLearning.Skill retreatSkill;
+    private int retreatTrialStart,retreatFailures;
+    private float retreatStartHp;
+    private BlockPos retreatStart;
+    private void updateRetreatLearning(boolean starting){
+        if(retreatSkill!=null){
+            boolean escaped=age-retreatTrialStart>=40&&target==null&&!hardRetreat()&&retreatStart.distanceSq(getPosition())>=36;
+            boolean expired=age-retreatTrialStart>=400;
+            if(escaped||expired){
+                double loss=Math.max(0,retreatStartHp-getHealth())/Math.max(1,getMaxHealth());
+                double reward=escaped?2.5-loss*6:-1.5-loss*4;
+                var learner=SurvivorLearning.shared();learner.observe("HUMAN_RETREAT",retreatSkill,reward);
+                SurvivorTrace.event(this,"learning_outcome","context=HUMAN_RETREAT skill="+retreatSkill+" reward="+reward+" escaped="+escaped+" damageFraction="+loss);
+                if(reward<0&&++retreatFailures>=2){SurvivorLearningTeacher.review("HUMAN_RETREAT",RETREAT_SKILLS);retreatFailures=0;}
+                if(reward>0)retreatFailures=0;
+                retreatSkill=null;
+            }
+        }
+        if(starting&&retreatSkill==null){retreatSkill=SurvivorLearning.shared().choose("HUMAN_RETREAT",null,false,RETREAT_SKILLS);retreatStartHp=getHealth();retreatStart=getPosition().toImmutable();retreatTrialStart=age;}
+    }
     private BlockPos chooseEscape() {
+        updateRetreatLearning(true);
         BlockPos here=getPosition(), threat=age<explosionUntil ? lastThreat : target!=null && canEntityBeSeen(target) ? target.getPosition() : withdrawalThreat!=null&&age<withdrawalHoldUntil?withdrawalThreat:lastThreat;
         BlockPos best=null; double bestScore=-Double.MAX_VALUE;
         boolean longEscape=hardRetreat()||age<withdrawalHoldUntil;if(age<srpRetreatUntil&&srpDanger!=null&&(target==null||!canEntityBeSeen(target)))threat=srpDanger;
@@ -553,15 +575,15 @@ public final class SurvivorPlayer extends EntityPlayerMP {
             for(int dy=-1;dy<=1;dy++) {
                 BlockPos p=base.up(dy);
                 if(!standable(p)||failedEscape(p)) continue;
-                double score=(threat==null?0:p.distanceSq(threat))-(longEscape?0:.35*p.distanceSq(home));
+                double score=(threat==null?0:p.distanceSq(threat))*(retreatSkill==SurvivorLearning.Skill.RETREAT_DISTANCE?1.3:1.0)-(longEscape?0:.35*p.distanceSq(home));
                 if(longEscape&&threat!=null&&p.distanceSq(threat)<here.distanceSq(threat))continue;
                 if(threatField.hasEscapeVector())score+=12*((p.getX()-here.getX())*threatField.escapeX()+(p.getZ()-here.getZ())*threatField.escapeZ());
                 if(threat!=null){
                     var hit=world.rayTraceBlocks(new net.minecraft.util.math.Vec3d(threat).add(.5,1.4,.5),new net.minecraft.util.math.Vec3d(p).add(.5,1.4,.5),false,true,false);
-                    if(hit!=null)score+=28*traits.coverPreference()*(target!=null&&SurvivorSrpKnowledge.profile(SurvivorParasiteTactics.path(target)).coverUseful()?2:1);
+                    if(hit!=null)score+=(retreatSkill==SurvivorLearning.Skill.RETREAT_COVER?90:28)*traits.coverPreference()*(target!=null&&SurvivorSrpKnowledge.profile(SurvivorParasiteTactics.path(target)).coverUseful()?2:1);
                 }
                 if(world.isBlockLoaded(p.up(2))&&world.getBlockState(p.up(2)).isFullCube())score+=12;
-                if(longEscape){int exits=SurvivorTerrain.safeExits(world,p);if(exits==0)continue;score+=exits*14;
+                if(longEscape){int exits=SurvivorTerrain.safeExits(world,p);if(exits==0)continue;score+=exits*(retreatSkill==SurvivorLearning.Skill.RETREAT_EXITS?45:14);
                     if(rememberedFatalSite!=null&&p.distanceSq(rememberedFatalSite)<24*24)score-=500;}
                 if(!world.getWorldBorder().contains(p))continue;
                 if(score>bestScore) {best=p;bestScore=score;}
@@ -1127,7 +1149,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
                 if(!standable(p))continue;
                 double score=radius-Math.abs(dy)*2;
                 for(BlockPos old:vagrantVisited.keySet())if(old.distanceSq(p)<64)score-=50;
-                if(vagrantContact!=null&&age<vagrantContactUntil)score-=Math.sqrt(p.distanceSq(vagrantContact))*.5;
+                if(vagrantContact!=null&&age<vagrantContactUntil)score-=Math.sqrt(p.distanceSq(vagrantContact))*(patrolSkill==SurvivorLearning.Skill.PATROL_TRACK?2.0:.5);
                 if(score>bestScore){bestScore=score;best=p;}
                 break;
             }
@@ -1228,6 +1250,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         }
         if(ManhuntCompat.isParasite(this)){driveVagrant();return;}
         if(vagrantMode){vagrantMode=false;vagrantTarget=null;vagrantWander=null;invalidateRoute();}
+        if(age%20==1)updateRetreatLearning(false);
         if(bridgeSneak){setSneaking(false);bridgeSneak=false;}
         if(age>=nextTraceSnapshot){nextTraceSnapshot=age+200;SurvivorTrace.event(this,"snapshot",progressReport()+"\nterrain="+traceTerrain(getPosition())+" ground="+onGround+" motion="+motionX+","+motionY+","+motionZ+" strategy="+SurvivorNeuralPlanner.connectionStatus());}
         // The campaign owns development; Ollama is no longer allowed to change actions.
