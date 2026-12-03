@@ -17,7 +17,7 @@ final class SurvivorArena {
     void load(net.minecraft.nbt.NBTTagCompound n){if(n.hasKey("arenaOrigin")&&n.getInteger("arenaDimension")==bot.world.provider.getDimension())origin=BlockPos.fromLong(n.getLong("arenaOrigin"));}
     boolean hasSpecimen(){return origin!=null&&bot.world.isBlockLoaded(origin.east())&&new ResourceLocation("overlast:final_specimen").equals(bot.world.getBlockState(origin.east()).getBlock().getRegistryName());}
     boolean request(BlockPos p){
-        if(p.distanceSq(bot.getPosition())>100||p.distanceSq(bot.homePosition())>128*128||!bot.world.isBlockLoaded(p)||!bot.world.isAirBlock(p))return false;
+        if(p.distanceSq(bot.getPosition())>100||!bot.world.isBlockLoaded(p)||!bot.world.isAirBlock(p))return false;
         for(int x=-5;x<=5;x++)for(int z=-5;z<=5;z++){
             BlockPos q=p.add(x,0,z);
             if(!bot.world.isBlockLoaded(q)||!bot.world.canSeeSky(q.up(6)))return false;
@@ -55,7 +55,7 @@ final class SurvivorArena {
             if(origin==null)return false;
         }
         if(hasBeacon()){status="beacon placed; OverLast validation: "+SurvivorFinalBattle.validate(bot.world,origin);return false;}
-        if(!bot.world.isBlockLoaded(origin)||!bot.world.isAirBlock(origin)){status="beacon site occupied";return false;}
+        if(!bot.world.isBlockLoaded(origin)||!bot.world.isAirBlock(origin)){status="beacon site occupied; choosing another site";if(!hasSpecimen())origin=null;return false;}
         for(int x=-1;x<=1;x++)for(int z=-1;z<=1;z++){
             BlockPos p=origin.add(x,-1,z);
             if(!bot.world.isBlockLoaded(p)||!SurvivorPermissions.allowed(bot,p,true)){status="foundation unavailable";return false;}
