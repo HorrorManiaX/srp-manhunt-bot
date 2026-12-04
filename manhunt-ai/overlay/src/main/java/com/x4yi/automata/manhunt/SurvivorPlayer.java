@@ -1143,6 +1143,34 @@ public final class SurvivorPlayer extends EntityPlayerMP {
     }
     // Do not run human equipment, food, factories or anti-parasite tactics on a vagrant.
     // Reuse ordinary movement and Cotesia's own melee capability.
+    private final VagrantTickProbe physicalProbe=new VagrantTickProbe();
+    private boolean samplingPhysicalTick;
+    private String latestPhysicalTick="pending";
+    @Override public void onUpdateEntity(){
+        if(!vagrantMode||age%200!=1){super.onUpdateEntity();return;}
+        physicalProbe.begin(posX,posY,posZ,motionY);
+        samplingPhysicalTick=true;
+        try{super.onUpdateEntity();}
+        finally{
+            samplingPhysicalTick=false;
+            latestPhysicalTick=physicalProbe.finish(posX,posY,posZ,motionY);
+        }
+    }
+    @Override public void onLivingUpdate(){
+        if(samplingPhysicalTick)physicalProbe.living=true;
+        super.onLivingUpdate();
+    }
+    @Override public void travel(float strafe,float vertical,float forward){
+        if(samplingPhysicalTick)physicalProbe.travel=true;
+        super.travel(strafe,vertical,forward);
+    }
+    @Override public void move(net.minecraft.entity.MoverType type,double x,double y,double z){
+        if(!samplingPhysicalTick){super.move(type,x,y,z);return;}
+        physicalProbe.move=true;
+        double beforeX=posX,beforeY=posY,beforeZ=posZ;
+        super.move(type,x,y,z);
+        physicalProbe.moved|=VagrantTickProbe.shifted(beforeX,beforeY,beforeZ,posX,posY,posZ);
+    }
     private String vagrantPhysicalState(){
         var feet=getEntityBoundingBox().contract(.01,0,.01);
         var here=getPosition();
@@ -1154,7 +1182,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
             +" water="+isInWater()+" ladder="+isOnLadder()+" gravity="+!hasNoGravity()
             +" flying="+capabilities.isFlying+" riding="+isRiding()+" sneaking="+isSneaking()
             +" levitation="+isPotionActive(net.minecraft.init.MobEffects.LEVITATION)
-            +" motion="+motionX+","+motionY+","+motionZ;
+            +" motion="+motionX+","+motionY+","+motionZ+" tickStage="+latestPhysicalTick;
     }
     private boolean recoverVagrantMovement(boolean movingIntent){
         boolean wasEscalated=vagrantRecovery.escalated();
