@@ -1,28 +1,143 @@
 package com.x4yi.automata.manhunt;
+import java.util.Random;
+import java.util.StringJoiner;
 /** Common questions use actual game state, not language-model guesses. */
 final class SurvivorFastChat {
     enum Query { NONE, ACTIVITY, HEALTH, PHASE, GREETING, THANKS, ACK }
-    static Query classify(String raw){
+    enum Context { NONE, BUILD, PROGRESS, PLAN, NAVIGATION, ACTIVITY, HEALTH, PHASE }
+    /** Social parsing only. Never feed corrected words into an order or authority parser. */
+    static String socialText(String raw,String name){
         String s=SurvivorChatPolicy.normalize(raw);
+        if(name!=null&&!name.isBlank()){
+            var out=new StringJoiner(" ");
+            for(String token:s.split(" ")){
+                String core=token.replace("?", "");
+                if(!core.isEmpty()&&!SurvivorChatPolicy.addressed(core,name)&&!fuzzyAddressToken(core,name))out.add(token);
+            }
+            s=out.toString();
+        }
+        return s.replaceAll("(?U)\\b(?:ща|щя|щас|щаз|счас|сеичас)\\b","сейчас")
+            .replaceAll("(?U)\\b(?:чо|че|чё|чево|чёво)\\b","что")
+            .replaceAll("(?U)\\b(?:делаеш|делеш|делаиш)\\b","делаешь")
+            .replaceAll("(?U)\\b(?:строиш|строеш)\\b","строишь")
+            .replaceAll("(?U)\\b(?:построел|пастроил)\\b","построил")
+            .replaceAll("(?U)\\b(?:застрялл|застял|застрял?)\\b","застрял")
+            .replaceAll("(?U)\\b(?:првиет|превет|прив)\\b","привет")
+            .replaceAll("(?U)\\b(?:скок|скока|сколька)\\b","сколько")
+            .replaceAll("(?U)\\b(?:хепе|хпэ|hp)\\b","хп")
+            .trim();
+    }
+    static boolean fuzzyAddress(String raw,String name){
+        for(String token:SurvivorChatPolicy.normalize(raw).split(" ")){
+            if(fuzzyAddressToken(token.replace("?", ""),name))return true;
+        }
+        return false;
+    }
+    private static boolean fuzzyAddressToken(String token,String name){
+        // Typo matching is deliberately narrow; require @ for general names. An ordinary
+        // word that happens to be similar to a nick must not trigger a response.
+        String real=SurvivorChatPolicy.normalize(name);
+        String t=token.startsWith("@")?token.substring(1):token;
+        String russian=switch(real){
+            case "roman" -> "роман";case "dream" -> "дрим";
+            case "lololoshka" -> "лололошка";case "viktor","victor" -> "виктор";
+            case "kn1ght" -> "кнайт";default -> "";
+        };
+        if(!token.startsWith("@"))return switch(real) {
+            case "roman" -> t.equals("ромна")||t.equals("ромман");
+            case "dream" -> t.equals("дриим")||t.equals("дримм");
+            case "lololoshka" -> t.equals("лололошкаа")||t.equals("лолошька")||t.equals("лоллошка");
+            case "kn1ght" -> t.equals("кнаит");
+            default -> false;
+        };
+        return (real.length()>=5&&oneTypo(t,real))||(russian.length()>=4&&oneTypo(t,russian));
+    }
+    private static boolean oneTypo(String a,String b){
+        if(a.equals(b)||Math.abs(a.length()-b.length())>1)return false;
+        if(a.length()>b.length())return oneTypo(b,a);
+        int i=0;while(i<a.length()&&a.charAt(i)==b.charAt(i))i++;
+        if(a.length()<b.length())return a.substring(i).equals(b.substring(i+1));
+        return a.substring(i+1).equals(b.substring(i+1))||
+            i+1<a.length()&&a.charAt(i)==b.charAt(i+1)&&a.charAt(i+1)==b.charAt(i)&&a.substring(i+2).equals(b.substring(i+2));
+    }
+    static Query classify(String raw){
+        String s=socialText(raw,null);
         if(s.matches(".*(?:фаз[аеуы]|этап эволюции|уровень эволюции|поколение паразитов).*")
-            &&s.matches(".*(?:как|какая|какой|сколько|че|чо|что|какую|живется|живешь).*"))return Query.PHASE;
-        if(s.matches(".*(?:чем (?:ты )?занимаешься|чем занят|(?:что|че|чо) (?:ты )?(?:сейчас |щас )?делаешь|(?:что|че|чо) (?:ты )?делаешь (?:сейчас|щас)|(?:что|че|чо) (?:ты )?(?:сейчас|щас) делаешь|какая (?:у тебя )?задача|чем занят сейчас|(?:что|че|чо) (?:ты )?стоишь|почему (?:ты )?стоишь).*"))return Query.ACTIVITY;
-        if(s.matches(".*(?:как дела|как ты там|как ты себя|как здоровье|как поживаешь|как сам|сколько (?:у тебя )?хп|ты жив).*"))return Query.HEALTH;
-        if(s.matches("(?:(?:виктор|витя|алекс|борис|мира|лена|денис|viktor|alex|boris|mira|lena|denis) )?(?:привет|ку|дарова|здарова|здравствуйте|салам|хай)(?: (?:виктор|витя|алекс|борис|мира|лена|денис|viktor|alex|boris|mira|lena|denis))?"))return Query.GREETING;
-        if(s.matches("(?:спасибо|спс|благодарю|спасибо тебе)"))return Query.THANKS;
-        if(s.matches("(?:ок|окей|понял|поняла|ясно|ладно|хорошо|договорились|ага)"))return Query.ACK;
+            &&s.matches(".*(?:как|какая|какой|сколько|что|какую|живется|живешь).*"))return Query.PHASE;
+        if(s.matches(".*(?:чем (?:ты )?занимаешься|чем (?:сейчас )?занят|что (?:ты )?(?:сейчас )?делаешь|что там делаешь|что сейчас по делам|какая (?:у тебя )?задача|почему (?:ты )?стоишь|что (?:ты )?стоишь|what (?:are )?you (?:doing|working on)).*"))return Query.ACTIVITY;
+        if(s.matches(".*(?:как дела|как ты там|как ты себя|как здоровье|как поживаешь|как сам|как держишься|как хп|сколько (?:у тебя )?хп|ты жив|how (?:are you|much hp)).*"))return Query.HEALTH;
+        if(s.matches("(?:(?:виктор|витя|алекс|борис|мира|лена|денис|viktor|alex|boris|mira|lena|denis) )?(?:привет|ку|дарова|здарова|здравствуйте|салам|хай|hello|hi|hey)(?: (?:виктор|витя|алекс|борис|мира|лена|денис|viktor|alex|boris|mira|lena|denis))?[?]*"))return Query.GREETING;
+        if(s.matches("(?:спасибо|спс|благодарю|спасибо тебе|thanks|thx)[?]*"))return Query.THANKS;
+        if(s.matches("(?:ок|окей|пон|понял|поняла|ясно|ладно|хорошо|договорились|ага|ok|got it)[?]*"))return Query.ACK;
         return Query.NONE;
     }
+    static Context context(String raw,String name){
+        String s=socialText(raw,name);
+        if(buildingQuestion(s))return Context.BUILD;
+        if(progressQuestion(s))return Context.PROGRESS;
+        if(s.matches(".*(?:какие планы|что дальше|куда дальше|следующ(?:ая|ее|ий) (?:цель|дело|шаг)).*"))return Context.PLAN;
+        if(s.matches(".*(?:трудност|стопар|застрял|что мешает|почему (?:ты )?стоишь|что не получается|с маршрутом).*"))return Context.NAVIGATION;
+        return switch(classify(s)){
+            case ACTIVITY->Context.ACTIVITY;case HEALTH->Context.HEALTH;case PHASE->Context.PHASE;default->Context.NONE;
+        };
+    }
+    static boolean readOnlyQuestion(String raw,String name){
+        String s=socialText(raw,name);
+        return context(s,null)!=Context.NONE&&s.matches("(?:ну |а )?(?:как|что|чем|почему|сколько|какой|какая|какие|ты|есть ли|что за|how|what) .*");
+    }
+    static boolean progressQuestion(String s){
+        return s.matches(".*(?:прогр[еэ]с{1,2}|что уд[ао]лось|что успел|что уже сделал|что получилось|что по итогам|сколько (?:всего )?добыл|сколько (?:всего )?скрафтил|сколько (?:всего )?поставил).*");
+    }
+    static boolean elliptical(String raw,String name){
+        String s=socialText(raw,name);
+        return s.length()<=64&&s.matches("(?:ну )?(?:(?:а |и )?(?:дальше|теперь|сейчас|как сейчас|как там|как оно|как там сейчас|как в итоге|что там|что в итоге|что сейчас|что теперь|получилось|есть результат|есть новости|без изменений|есть сдвиг|уже норм|все еще|все так же|получше)|ну что|ну как|уже|еще) *\\??");
+    }
+    static Context followupContext(String raw,String name,Context previous){
+        return elliptical(raw,name)?previous:Context.NONE;
+    }
+    static boolean clarification(String raw){
+        return socialText(raw,null).matches(".*(?:уточни|не понял вопрос|о чем именно|а ты про что|а что именно|можешь пояснить|а подробнее).*");
+    }
     static String answer(Query q,String activity,int hp,int maxHp,int phase){
+        return answer(q,activity,hp,maxHp,phase,SurvivorPersonality.Style.RESERVED,new Random(0));
+    }
+    static String answer(Query q,String activity,int hp,int maxHp,int phase,SurvivorPersonality.Style style,Random r){
         return switch(q){
             case ACTIVITY -> activity;
-            case HEALTH -> (hp*2<maxHp?"Потрепало, но пока держусь. ":hp<maxHp?"Немного ранен, держусь. ":"Жив, всё нормально. ")+activity;
-            case PHASE -> (phase<0?"Точную фазу сейчас не вижу. ":"Сейчас фаза SRP "+phase+". ")+activity;
-            case GREETING -> "Привет! На связи.";
-            case THANKS -> "Не за что.";
-            case ACK -> "Понял.";
+            case HEALTH -> (hp*2<maxHp?pick(r,"Потрепало, держусь","Сильно ранен","ХП мало"):hp<maxHp?pick(r,"Немного ранен","Есть ранения, но держусь","Царапины есть"):pick(r,"Цел","В порядке","Жив, без ранений"))+
+                ", "+hp+"/"+maxHp+" ХП. "+activity;
+            case PHASE -> (phase<0?pick(r,"Точную фазу не вижу. ","Фаза мне сейчас неизвестна. "):pick(r,"Сейчас фаза SRP "+phase+". ","SRP сейчас на фазе "+phase+". "))+activity;
+            case GREETING -> switch(style){
+                case FRIENDLY->pick(r,"о, привет!","ку, как сам?","здарова");
+                case RESERVED->pick(r,"ку","на связи","привет");
+                default->pick(r,"привет, слушаю","я тут, привет","на связи, что такое?");
+            };
+            case THANKS -> pick(r,"не за что","да без проблем","пожалуйста");
+            case ACK -> pick(r,"понял","принято","ага");
             default -> "";
         };
+    }
+    static String contextAnswer(Context q,String activity,boolean blocked,int hp,int maxHp,int phase,
+                                SurvivorPersonality.Style style,Random r,java.util.function.Function<String,String> facts){
+        return switch(q){
+            case BUILD -> facts.apply("что построил?");
+            case PROGRESS -> facts.apply("прогресс");
+            case PLAN -> facts.apply("какая следующая задача?");
+            case NAVIGATION -> blocked?pick(r,"Пока застрял. Ищу обход.","Маршрут всё ещё не выходит, ищу другой проход."):pick(r,"Сейчас не застрял. ","Маршрут пока не отмечен как заблокированный. ")+activity;
+            case HEALTH -> answer(Query.HEALTH,activity,hp,maxHp,phase,style,r);
+            case PHASE -> answer(Query.PHASE,activity,hp,maxHp,phase,style,r);
+            case ACTIVITY -> activity;
+            default -> null;
+        };
+    }
+    static String allyReply(String previous,String activity,int hp,int maxHp,SurvivorPersonality.Style style,Random r){
+        String status=casual(activity);
+        if(classify(previous)==Query.ACTIVITY)return status;
+        if(hp*2<maxHp)return pick(r,"потрепало, "+status,"пока держусь, "+status);
+        return style==SurvivorPersonality.Style.FRIENDLY?pick(r,"живой, "+status,"держусь, "+status):status;
+    }
+    static boolean mayRepeatReply(boolean addressedOrFollowup,boolean ambient){
+        return addressedOrFollowup&&!ambient;
     }
     static String work(SurvivorProgression.Task t,boolean enabled,boolean target,boolean expedition,boolean salvage,String search){
         if(!enabled)return "Автономная работа сейчас отключена.";
@@ -62,16 +177,16 @@ final class SurvivorFastChat {
         return s.matches(".*(?:трудност|стопар|что мешает|есть ли проблемы|что не получается|какие проблемы|почему застрял|как тебя улучшить|самодиагностик|что.*(?:гпт|gpt|разработчик).*(?:улучш|исправ)|(?:гпт|gpt|разработчик).*(?:улучш|исправ)).*");
     }
     static boolean statusQuestion(String raw){
-        String s=SurvivorChatPolicy.normalize(raw);
-        return elapsedQuestion(raw)||diagnosticQuestion(raw)||buildingQuestion(raw)||
+        String s=socialText(raw,null);
+        return progressQuestion(s)||elapsedQuestion(raw)||diagnosticQuestion(raw)||buildingQuestion(raw)||
           s.matches(".*(?:какие (?:у тебя )?задачи|какая (?:у тебя )?задача|что (?:ты )?(?:щас |сейчас )?доделал|что успел|что уже сделал|какие планы|прогресс|отчет|доложи).*");
     }
     static boolean followup(String raw){
-        String s=SurvivorChatPolicy.normalize(raw);
+        String s=socialText(raw,null);
         if(s.isEmpty()||s.contains("@"))return false;
         return s.endsWith("?")||s.matches(".*(?:ты|тебя|тебе|тобой|твой|твоя|твое|твои|у тебя|самый умный|из 10|ай кью|айкью|верю в тебя).*")
             ||hiveLure(raw)||advice(raw)||statusQuestion(raw)
-            ||classify(raw)!=Query.NONE||s.matches("^(?:а |и )?(?:что|че|чо|как|почему|зачем|когда|сколько|где|куда|ну ты).*");
+            ||classify(raw)!=Query.NONE||s.matches("^(?:а |и )?(?:что|че|чо|как|почему|зачем|когда|сколько|где|куда|ну ты|дальше|теперь|сейчас|получилось).*");
     }
     static boolean advice(String raw){
         return fortressOrder(raw)||SurvivorChatPolicy.normalize(raw).matches(".*(?:добудь|дабудь|добывай|копай|крафти|скрафти|построй|строй|готовься|иди в шахт|убей|экипируйся|вооружись|собери|иди.*ресурс).*");
@@ -92,7 +207,7 @@ final class SurvivorFastChat {
         return s.matches(".*(?:погугл|загугл|гуглить|интернет|в браузер|в голове круж|ружу рубл|пойду.*(?:постро|убью|копа|провер|руб|на шахт)|начну.*стро|давай.*постро|пошли дальше|согласен.*(?:улей|паразит)|иди к паразит).*");
     }
     static boolean buildingQuestion(String raw){
-        String s=SurvivorChatPolicy.normalize(raw);
+        String s=socialText(raw,null);
         return s.matches(".*(?:построил|построено|строительств|стройк|строишь|строится|строить|укрепил|достроил|строил).*")
             &&s.matches(".*(?:что|че|чо|как|сколько|прогресс|готов|успел|почему|уже|можешь|норм|стопар).*");
     }

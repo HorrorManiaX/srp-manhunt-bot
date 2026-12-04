@@ -45,6 +45,9 @@ public final class ManhuntLiveBridge {
         try{
             if(kind.equals("snapshot"))writeAtomic(mailbox.resolve("snapshot.json"),j.toString());
             else if(kind.equals("event")){
+                // A scan can persist this event before its originally queued write runs.
+                // All writes share one IO thread; never recreate a file after acknowledgment by SFTP.
+                synchronized(pending){if(pending.get(id)!=j)return;}
                 // Retry the same event at the same mailbox path, never a new file.
                 long emitted=j.has("emitted_at")?j.get("emitted_at").getAsLong():0L;
                 String filename=String.format(Locale.ROOT,"%019d-%s.json",emitted,id.replace(':','-'));
@@ -114,9 +117,20 @@ public final class ManhuntLiveBridge {
     }
     static boolean enabled(){config();return true;}
     static void event(String type,String player,String text,boolean ai){
+        event(type,player,text,ai,null,null,null);
+    }
+    static void advancement(WorldServer world,EntityPlayerMP player,String advancementId,String title){
+        WorldServer overworld=world.getMinecraftServer().getWorld(0);
+        event("advancement",player.getName(),title,true,identity(overworld==null?world:overworld).id,
+            player.getUniqueID().toString(),advancementId);
+    }
+    private static void event(String type,String player,String text,boolean ai,String worldId,String botUuid,String advancementId){
         if(!enabled())return;
         JsonObject j=new JsonObject();j.addProperty("kind","event");j.addProperty("id",BOOT+":"+ ++sequence);j.addProperty("type",type);j.addProperty("boot",BOOT);j.addProperty("emitted_at",System.currentTimeMillis());j.addProperty("lifecycle_version",2);
         j.addProperty("player",player);j.addProperty("text",SurvivorChatBridge.clean(text));j.addProperty("ai",ai);
+        if(advancementId!=null){
+            j.addProperty("world_id",worldId);j.addProperty("bot_uuid",botUuid);j.addProperty("advancement_id",advancementId);
+        }
         synchronized(pending){if(pending.size()>=4096){AutomataMod.LOGGER.warn("Live bridge outbox full; oldest event evicted");pending.remove(pending.keySet().iterator().next());}pending.put(j.get("id").getAsString(),j);}
         send(j);
     }

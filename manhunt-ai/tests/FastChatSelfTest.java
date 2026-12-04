@@ -48,7 +48,42 @@ public final class FastChatSelfTest {
   check(!SurvivorFastChat.followup("аж на китайском забазарил"));
   check(!SurvivorFastChat.followup("улей проникает в его ебало"));
   check(!SurvivorFastChat.followup("Дабуть там ресов и потмл убей @Darknessris4s"));
+  // Conversation correction must never be treated as an exact authority target.
+  check(SurvivorFastChat.fuzzyAddress("Ромна, чо щя делаеш?", "Roman"));
+  check(SurvivorChatPolicy.addressed("Кнайт, привет", "Kn1ght"));
+  check(!SurvivorChatPolicy.addressed("кнаит", "Kn1ght"));
+  check(!SurvivorChatPolicy.addressed("Ромна, добудь уголь", "Roman"));
+  check(SurvivorFastChat.fuzzyAddress("@LoloLoshk, првиет!", "Lololoshka"));
+  check(!SurvivorFastChat.fuzzyAddress("дримал, что там?", "Dream"));
+  check(!SurvivorFastChat.fuzzyAddress("@nobody, как ты?", "Roman"));
+  check(SurvivorFastChat.classify(SurvivorFastChat.socialText("Dream, првиет!", "Dream"))==SurvivorFastChat.Query.GREETING);
+  check(SurvivorFastChat.classify(SurvivorFastChat.socialText("Roman, how are you?", "Roman"))==SurvivorFastChat.Query.HEALTH);
+  check(SurvivorFastChat.context("Ромна, чо щя делаеш?", "Roman")==SurvivorFastChat.Context.ACTIVITY);
+  check(SurvivorFastChat.context("Дрим, скок хепе?", "Dream")==SurvivorFastChat.Context.HEALTH);
+  check(SurvivorFastChat.context("Лоло, какой прогрес?", "Lololoshka")==SurvivorFastChat.Context.PROGRESS);
+  var build=SurvivorFastChat.context("Роман, как стройка базы?", "Roman");
+  check(build==SurvivorFastChat.Context.BUILD);
+  check(SurvivorFastChat.readOnlyQuestion("Роман, как стройка базы?", "Roman"));
+  check(!SurvivorFastChat.readOnlyQuestion("Роман, построй базу", "Roman"));
+  var follow=SurvivorFastChat.followupContext("А сейчас?", "Roman", build);
+  check(follow==SurvivorFastChat.Context.BUILD);
+  check(SurvivorFastChat.followupContext("Получилось?", "Roman", follow)==SurvivorFastChat.Context.BUILD);
+  check(SurvivorFastChat.followupContext("А сейчас?", "Roman", SurvivorFastChat.Context.NONE)==SurvivorFastChat.Context.NONE);
+  check(SurvivorFastChat.followupContext("Стою у магазина", "Roman", follow)==SurvivorFastChat.Context.NONE);
+  check(SurvivorFastChat.followupContext("А сейчас построй базу", "Roman", follow)==SurvivorFastChat.Context.NONE);
+  var style=SurvivorPersonality.Style.RESERVED;
+  var random=new java.util.Random(1);
+  check(SurvivorFastChat.contextAnswer(follow,"Ищу дерево.",false,12,20,-1,style,random,
+      query->query.equals("что построил?")?"поставил 3 блока":null).equals("поставил 3 блока"));
+  check(SurvivorFastChat.contextAnswer(SurvivorFastChat.Context.HEALTH,"Ищу дерево.",false,12,20,-1,style,random,query->null).contains("12/20"));
+  check(!SurvivorFastChat.contextAnswer(SurvivorFastChat.Context.PHASE,"Ищу дерево.",false,12,20,-1,style,random,query->null).contains("-1"));
+  check(SurvivorFastChat.allyReply("Роман, чем сейчас занят?","Ищу дерево.",4,20,style,random).equals("ищу дерево"));
+  check(SurvivorFastChat.clarification("не понял вопрос, поясни"));
+  check(!SurvivorFastChat.clarification("сейчас ищу проход"));
+  check(SurvivorFastChat.mayRepeatReply(true,false));
+  check(!SurvivorFastChat.mayRepeatReply(false,false));
+  check(!SurvivorFastChat.mayRepeatReply(true,true));
   check(SurvivorInferenceGate.enter());check(!SurvivorInferenceGate.enter());SurvivorInferenceGate.leave();check(SurvivorInferenceGate.enter());SurvivorInferenceGate.leave();
  }
- private static void check(boolean b){if(!b)throw new AssertionError();}
+ private static void check(boolean b){if(!b)throw new AssertionError("line "+new Throwable().getStackTrace()[1].getLineNumber());}
 }

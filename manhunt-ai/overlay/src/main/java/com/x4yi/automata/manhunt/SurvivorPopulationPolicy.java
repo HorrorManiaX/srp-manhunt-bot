@@ -94,8 +94,15 @@ public final class SurvivorPopulationPolicy {
         return active>=0&&pending>=0&&active+pending<6?pending+1:pending;
     }
     public static int completeReinforcement(int pending){return Math.max(0,pending-1);}
-    public static final int MAX_SEASON_DEATHS=12, MAX_RAPID_DEATHS=8;
+    public static final int MAX_SEASON_DEATHS=12;
     public static final long DEATH_WINDOW_MS=600_000L;
-    public static boolean retire(int total,int recent){return total>=MAX_SEASON_DEATHS||recent>=MAX_RAPID_DEATHS;}
+    public static boolean retire(int total,int recent){return total>=MAX_SEASON_DEATHS;}
+    static boolean legacyRapidRetirement(int total,int recent,boolean pending,boolean recordedDeath){
+        return recordedDeath&&!pending&&total>=8&&total<MAX_SEASON_DEATHS&&recent>=8;
+    }
+    static long respawnAt(long deathTime,int seconds,int nearbyDeaths){
+        int cooldown=nearbyDeaths<2?0:Math.min(60,5<<Math.min(4,nearbyDeaths-1));
+        return deathTime+1000L*Math.max(respawnSeconds(seconds),cooldown);
+    }
     public static int deathDelay(int deaths){return Math.min(24000,6000*Math.max(1,Math.min(4,deaths)));}
 }

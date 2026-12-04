@@ -1111,6 +1111,8 @@ public final class SurvivorPlayer extends EntityPlayerMP {
     }
     private BlockPos chooseVagrantWander(boolean hunt){
         BlockPos here=getPosition(),best=null;double bestScore=-Double.MAX_VALUE;
+        SurvivorMemory memory=SurvivorMemory.get((WorldServer)world);
+        int dim=world.provider.getDimension();long now=world.getTotalWorldTime();
         vagrantVisited.entrySet().removeIf(e->e.getValue()<=age);
         for(int i=0;i<VagrantPatrolPolicy.samples(stressed);i++){
             int radius=hunt?12+getRNG().nextInt(25):5+getRNG().nextInt(15);
@@ -1119,7 +1121,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
             for(int dy:new int[]{0,1,-1,3,-3,6,-6}){
                 BlockPos p=col.up(dy);
                 if(!standable(p))continue;
-                double score=radius-Math.abs(dy)*2;
+                double score=radius-Math.abs(dy)*2-memory.areaPenalty(getUniqueID(),dim,p,now);
                 for(BlockPos old:vagrantVisited.keySet())if(old.distanceSq(p)<64)score-=50;
                 if(vagrantContact!=null&&age<vagrantContactUntil)score-=Math.sqrt(p.distanceSq(vagrantContact))*.5;
                 if(score>bestScore){bestScore=score;best=p;}
@@ -1130,16 +1132,21 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         // Hunt samples often lie outside a cave or loaded chunk. Use a short
         // loaded step as a staging point before retrying a distant patrol.
         int rotation=Math.floorMod(getUniqueID().hashCode()+age/40,8);
+        BlockPos fallback=null;int fallbackRisk=Integer.MAX_VALUE;
         for(int radius:new int[]{2,4,6})for(int i=0;i<8;i++){
             double angle=(i+rotation)*Math.PI/4;
             BlockPos col=here.add(Math.round(Math.cos(angle)*radius),0,Math.round(Math.sin(angle)*radius));
             for(int dy:new int[]{0,1,-1,2,-2}){
                 BlockPos p=col.up(dy);
                 if(!standable(p)||!world.getWorldBorder().contains(p)||vagrantVisited.containsKey(p))continue;
-                if(SurvivorTerrain.safeExits(world,p)>0)return p;
+                if(SurvivorTerrain.safeExits(world,p)>0){
+                    int risk=memory.areaPenalty(getUniqueID(),dim,p,now);
+                    if(risk==0)return p;
+                    if(risk<fallbackRisk){fallback=p;fallbackRisk=risk;}
+                }
             }
         }
-        return null;
+        return fallback;
     }
     // Do not run human equipment, food, factories or anti-parasite tactics on a vagrant.
     // Reuse ordinary movement and Cotesia's own melee capability.
@@ -1325,6 +1332,8 @@ public final class SurvivorPlayer extends EntityPlayerMP {
             try{net.minecraft.advancements.CriteriaTriggers.INVENTORY_CHANGED.trigger(this,inventory);}
             catch(RuntimeException|LinkageError ex){if(age==1)AutomataMod.LOGGER.debug("AI inventory advancement unavailable",ex);}
         }
+        if(age==1||age%600==0)SurvivorMemory.get((WorldServer)world).routePenalties(getUniqueID(),world.provider.getDimension(),world.getTotalWorldTime(),routeFailures);
+        if(age%20==0)SurvivorMemory.get((WorldServer)world).count(getUniqueID(),"active_seconds");
         if(ManhuntCompat.isParasite(this)){driveVagrant();return;}
         if(vagrantMode){vagrantMode=false;vagrantTarget=null;vagrantWander=null;ceilingEscapeTarget=null;invalidateRoute();}
         if(bridgeSneak){setSneaking(false);bridgeSneak=false;}
@@ -1338,12 +1347,10 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         double[] immediate=srpEvasion.direction(age);
         if(immediate!=null&&onGround){directedDodge=immediate;dodgeUntil=age+3;if(directedEvasion()){activity="srp emergency evasion";onUpdateEntity();return;}}
         if(pearlRescue.tryRescue(age,target)){invalidateRoute();SurvivorWeapons.cancelReload(this);navigation="ender pearl rescue";onUpdateEntity();return;}
-        if(age%20==0)SurvivorMemory.get((WorldServer)world).count(getUniqueID(),"active_seconds");
         if(SurvivorWeapons.advanceReload(this,age)){
             if(target!=null&&(getDistanceSq(target)<36||hardRetreat())){SurvivorWeapons.cancelReload(this);}
             else if(!hardRetreat()){moveForward=0;moveStrafing=0;onUpdateEntity();return;}
         }
-        if(age==1||age%600==0)SurvivorMemory.get((WorldServer)world).routePenalties(getUniqueID(),world.provider.getDimension(),world.getTotalWorldTime(),routeFailures);
         if(age%100==1){BlockPos here=getPosition();if(lastVisitedRegion==null||lastVisitedRegion.distanceSq(here)>=64){lastVisitedRegion=here;SurvivorMemory.get((WorldServer)world).visitRegion(getUniqueID(),world.provider.getDimension(),here,world.getTotalWorldTime(),false);}}
         if(age%1200==0){var it=routeFailures.long2FloatEntrySet().iterator();while(it.hasNext()){var e=it.next();float v=e.getFloatValue()-40;if(v<=0)it.remove();else e.setValue(v);}failedEscapeGoals.entrySet().removeIf(e->e.getValue()<=age);}
         planFortification();

@@ -17,7 +17,7 @@ final class SurvivorPopulation {
     private static final String[] NAMES={"Alex","Boris","Mira","Viktor","Lena","Denis"};
     private final Set<String> suppressed=new HashSet<>();
     private final Map<String,Long> cooldown=new HashMap<>();
-    private final Map<String,Long> humanRespawnSearchRetry=new HashMap<>();
+    private final Map<String,Long> respawnSearchRetry=new HashMap<>();
     private final Map<String,Integer> deaths=new HashMap<>();
     private Configuration config;
     private boolean enabled, siegeKit,autoRespawn,respawnsPaused,srpEscape,autoVagrants;
@@ -85,7 +85,7 @@ final class SurvivorPopulation {
     private void tickReinforcement(MinecraftServer server,WorldServer world,SurvivorService service,boolean stressed){
         if(tick<nextReinforcement)return;
         if(world!=null&&!SurvivorRoster.get(world).admissionReady(false,System.currentTimeMillis())){reinforcementStatus="human recruitment cooldown";nextReinforcement=tick+100;return;}
-        if(stressed||world==null||service.activeCount()>=6||service.activeHumans()>=5){
+        if(stressed||world==null||service.activeCount()>=6||service.activeHumans()>=5||reserveHumanRespawn(world,service)){
             reinforcementStatus=stressed?"waiting for server load":world==null?"waiting for overworld":"waiting for free slot";
             nextReinforcement=tick+100;return;
         }
@@ -117,15 +117,15 @@ final class SurvivorPopulation {
         if(death){cooldown.remove(k);}
         else cooldown.put(k,tick+6000);
     }
-    void reset(){config=null;tick=0;nextRespawn=0;nextRestore=100;nextVagrantAttempt=100;respawnCursor=0;humanRespawnSearchRetry.clear();nextJoin=SurvivorPopulationPolicy.joinDelay(random);failures=0;camp=null;pendingReinforcements=0;nextReinforcement=0;reinforcementStatus="idle";sample=0;candidateCursor=0;resumeCursor=0;suppressed.clear();cooldown.clear();deaths.clear();}
+    void reset(){config=null;tick=0;nextRespawn=0;nextRestore=100;nextVagrantAttempt=100;respawnCursor=0;respawnSearchRetry.clear();nextJoin=SurvivorPopulationPolicy.joinDelay(random);failures=0;camp=null;pendingReinforcements=0;nextReinforcement=0;reinforcementStatus="idle";sample=0;candidateCursor=0;resumeCursor=0;suppressed.clear();cooldown.clear();deaths.clear();}
     void tick(MinecraftServer server,SurvivorService service,boolean stressed){
         tick+=20;init();
         WorldServer ow=server.getWorld(0);
-        if(pendingReinforcements>0)tickReinforcement(server,ow,service,stressed);
         if(ow!=null&&autoRespawn&&!respawnsPaused&&tick>=nextRespawn&&service.activeCount()<6){
             nextRespawn=tick+20;
             if(respawn(server,ow,service,stressed))return;
         }
+        if(pendingReinforcements>0)tickReinforcement(server,ow,service,stressed);
         // Saved players reconnect independently of randomized new recruit timing.
         if(enabled&&!stressed&&ow!=null&&tick>=nextRestore&&service.activeCount()<6){
             nextRestore=tick+100;
@@ -133,7 +133,7 @@ final class SurvivorPopulation {
         }
         if(ow!=null&&enabled&&!stressed&&autoVagrants&&target>0&&Loader.isModLoaded("srpcotesia")&&tick>=nextVagrantAttempt&&SurvivorPopulationPolicy.factionSlot(true,service.activeHumans(),service.activeVagrants(),target)){
             nextVagrantAttempt=tick+1200;
-            if(SurvivorRoster.get(ow).admissionReady(true,System.currentTimeMillis())){
+            if(SurvivorRoster.get(ow).admissionReady(true,System.currentTimeMillis())&&(!autoRespawn||respawnsPaused||!SurvivorRoster.get(ow).hasPendingFaction(true))){
                 String name=freshName(server,ow,service);BlockPos site=pickSite(ow,service,false,true);
                 try{if(name!=null&&site!=null&&service.autoSpawn(server,ow,name,site,false,true)){status="vagrant joined "+name;return;}}
                 catch(Exception|LinkageError ex){AutomataMod.LOGGER.warn("Manhunt AI vagrant recruitment deferred",ex);}
@@ -141,7 +141,7 @@ final class SurvivorPopulation {
         }
         if(tick<nextJoin)return;
         if(ow!=null&&!SurvivorRoster.get(ow).admissionReady(false,System.currentTimeMillis())){status="human recruitment cooldown";return;}
-        if(!SurvivorPopulationPolicy.factionSlot(false,service.activeHumans(),service.activeVagrants(),target)||!SurvivorPopulationPolicy.mayJoin(enabled,stressed,service.activeHumans(),target,tick,nextJoin)){status=!enabled?"disabled":stressed?"server load":service.activeCount()>=target?"full":"waiting";return;}
+        if((ow!=null&&reserveHumanRespawn(ow,service))||!SurvivorPopulationPolicy.factionSlot(false,service.activeHumans(),service.activeVagrants(),target)||!SurvivorPopulationPolicy.mayJoin(enabled,stressed,service.activeHumans(),target,tick,nextJoin)){status=!enabled?"disabled":stressed?"server load":service.activeCount()>=target?"full":"waiting";return;}
         WorldServer world=server.getWorld(0);
         if(world==null){status="overworld unavailable";nextJoin=tick+200;return;}
         for(WorldServer loaded:server.worlds)if(loaded!=null)SurvivorRoster.get(loaded);
@@ -167,6 +167,9 @@ final class SurvivorPopulation {
             break;
         }
         nextJoin=tick+SurvivorPopulationPolicy.retryDelay(++failures);
+    }
+    private boolean reserveHumanRespawn(WorldServer world,SurvivorService service){
+        return autoRespawn&&!respawnsPaused&&service.activeHumans()>=4&&SurvivorRoster.get(world).hasPendingFaction(false);
     }
     private boolean restoreSaved(MinecraftServer server,WorldServer world,SurvivorService service){
         SurvivorRoster roster=SurvivorRoster.get(world);
@@ -195,7 +198,7 @@ final class SurvivorPopulation {
     private boolean respawn(MinecraftServer server,WorldServer world,SurvivorService service,boolean stressed){
         SurvivorRoster roster=SurvivorRoster.get(world);
         var keys=new ArrayList<>(roster.pendingDeaths());
-        humanRespawnSearchRetry.keySet().retainAll(keys);
+        respawnSearchRetry.keySet().retainAll(keys);
         if(keys.isEmpty())return false;
         long now=System.currentTimeMillis();
         for(int i=0;i<keys.size();i++){
@@ -203,10 +206,9 @@ final class SurvivorPopulation {
             roster.migrateRespawn(k,respawnSeconds);
             var d=roster.death(k);
             boolean vagrant=roster.vagrant(k,d);
-            if(!vagrant&&(stressed||tick<humanRespawnSearchRetry.getOrDefault(k,0L)))continue;
-            if((vagrant?service.activeVagrants()>0:service.activeHumans()>=5)||!roster.admissionReady(vagrant,now))continue;
+            if(stressed||tick<respawnSearchRetry.getOrDefault(k,0L))continue;
+            if(vagrant?service.activeVagrants()>0:service.activeHumans()>=Math.max(1,Math.min(5,target)))continue;
             if(!SurvivorPopulationPolicy.mayRespawn(autoRespawn,respawnsPaused,suppressed.contains(k)||roster.retired(k),service.activeCount(),6,now,d.getLong("until"))||service.activeName(k)||roster.contains(k))continue;
-            if(stressed&&srpEscape&&d.getBoolean("srpEscapeOffered")&&!d.getBoolean("srpEscapeAttempted"))continue;
             String name=d.getString("name");
             if(name.isEmpty()){
                 name=k.startsWith("ai_")?k.substring(3):k;
@@ -214,7 +216,7 @@ final class SurvivorPopulation {
             }
             try{
                 if(service.respawnDead(server,world,k,name,d,srpEscape)){
-                    humanRespawnSearchRetry.remove(k);
+                    respawnSearchRetry.remove(k);
                     status="respawned "+name;return true;
                 }
                 status="respawn waiting for safe site: "+name;
@@ -223,7 +225,7 @@ final class SurvivorPopulation {
                 AutomataMod.LOGGER.warn("Manhunt AI respawn deferred: "+name,ex);
             }
             // No safe local site is not a new death or admission. Back off world scanning only.
-            if(!vagrant)humanRespawnSearchRetry.put(k,tick+1200);
+            respawnSearchRetry.put(k,tick+40);
             break;
         }
         // Reserve an available slot for existing dead agents instead of recruiting replacements.
@@ -234,6 +236,7 @@ final class SurvivorPopulation {
         status="director error";if(++failures==1)AutomataMod.LOGGER.warn("Manhunt AI population director temporarily paused",ex);
     }
     private void success(){failures=0;status="joined";nextJoin=tick+72000+random.nextInt(1201);}
+    private long extendedRecruitPass;
     private BlockPos pickSite(WorldServer world,SurvivorService service,boolean reinforcement,boolean vagrant){
         BlockPos origin=camp!=null?camp:service.overworldCamp(world);
         if(origin!=null)camp=origin;
@@ -273,6 +276,10 @@ final class SurvivorPopulation {
                 if(!vagrant&&!service.safeHumanAdmission(world,p))continue;
                 best=p;bestScore=score;
             }
+        }
+        if(best==null&&!vagrant){
+            // Preserve all safety checks on exact admission and resume sparse coverage next pass.
+            best=service.scanLoadedAdmission(world,origin,extendedRecruitPass++,false,java.util.List.of(),true);
         }
         return best;
     }
