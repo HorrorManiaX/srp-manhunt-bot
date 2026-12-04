@@ -1,7 +1,7 @@
 name: Manhunt AI CI
 on:
   push:
-    branches: [manhunt-ai]
+    branches: [manhunt-ai, manhunt-ai-vagrant-wall-descent-ci]
     paths: ['manhunt-ai/**', '.github/workflows/manhunt-ai.yml']
   pull_request:
     branches: [main]
