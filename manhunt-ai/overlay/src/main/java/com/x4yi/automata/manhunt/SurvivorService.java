@@ -1125,20 +1125,30 @@ public final class SurvivorService extends CommandBase {
             }
             if(dest!=null&&validLoginCoordinates(dest.getX()+.5,dest.getY(),dest.getZ()+.5)){pos=dest;escaped=true;}
         }
+        boolean savedVagrant=roster.vagrant(k,death);
+        boolean safeFallback=HumanRespawnPolicy.usesSafeFallback(savedVagrant,bedSpawn!=null,escaped);
+        if(safeFallback){
+            pos=pickHumanRespawn(server,world,ordinary,death);
+            if(pos==null)return false;
+        }
         UUID uuid;
         try{uuid=UUID.fromString(death.getString("uuid"));}catch(IllegalArgumentException ex){uuid=UUID.nameUUIDFromBytes(("ManhuntAI:"+name).getBytes(StandardCharsets.UTF_8));}
-        SurvivorPlayer bot=new SurvivorPlayer(server,world,new GameProfile(uuid,name),pos);
-        bot.inventory.clear();
-        bot.autonomous(!death.hasKey("autonomous")||death.getBoolean("autonomous"));
-        bot.industry(!death.hasKey("industry")||death.getBoolean("industry"));
-        bot.backfill(death.getBoolean("backfill"));
-        if(bedSpawn!=null)bot.setSpawnPoint(bed,false);
-        if(!prepareLogin(world,bot)){
+        var profile=new GameProfile(uuid,name);
+        SurvivorPlayer bot=respawnPlayer(server,world,profile,pos,bedSpawn==null?null:bed,death);
+        if(!prepareRespawnLogin(world,bot,safeFallback)){
             if(!escaped){bot.cancelPlanning();return false;}
             roster.markEscapeAttempt(k,null);
-            bot.setPositionAndRotation(ordinary.getX()+.5,ordinary.getY(),ordinary.getZ()+.5,0,0);
             escaped=false;
-            if(!prepareLogin(world,bot)){bot.cancelPlanning();return false;}
+            safeFallback=HumanRespawnPolicy.usesSafeFallback(savedVagrant,bedSpawn!=null,false);
+            if(safeFallback){
+                pos=pickHumanRespawn(server,world,ordinary,death);
+                bot.cancelPlanning();
+                if(pos==null)return false;
+                bot=respawnPlayer(server,world,profile,pos,null,death);
+            }else{
+                bot.setPositionAndRotation(ordinary.getX()+.5,ordinary.getY(),ordinary.getZ()+.5,0,0);
+            }
+            if(!prepareRespawnLogin(world,bot,safeFallback)){bot.cancelPlanning();return false;}
         }
         if(!roster.restoreFaction(k,bot,death,true)){
             bot.cancelPlanning();throw new CommandException("Saved Cotesia faction could not be restored; respawn deferred");
@@ -1150,6 +1160,57 @@ public final class SurvivorService extends CommandBase {
         SurvivorTelemetry.event("respawn",bot,escaped?"srp_escape":"");
         if(escaped)AutomataMod.LOGGER.info("Manhunt AI {} accepted native SRP escape offer",name);
         return true;
+    }
+    private static SurvivorPlayer respawnPlayer(MinecraftServer server,WorldServer world,GameProfile profile,
+                                                 BlockPos pos,BlockPos bed,net.minecraft.nbt.NBTTagCompound death){
+        SurvivorPlayer bot=new SurvivorPlayer(server,world,profile,pos);
+        bot.inventory.clear();
+        bot.autonomous(!death.hasKey("autonomous")||death.getBoolean("autonomous"));
+        bot.industry(!death.hasKey("industry")||death.getBoolean("industry"));
+        bot.backfill(death.getBoolean("backfill"));
+        if(bed!=null)bot.setSpawnPoint(bed,false);
+        return bot;
+    }
+    private static boolean prepareRespawnLogin(WorldServer world,SurvivorPlayer bot,boolean safeFallback){
+        // No vertical escape shim: the checked site must be the actual login position and home.
+        return safeFallback?world.getCollisionBoxes(bot,bot.getEntityBoundingBox()).isEmpty():prepareLogin(world,bot);
+    }
+    private BlockPos pickHumanRespawn(MinecraftServer server,WorldServer world,BlockPos origin,
+                                      net.minecraft.nbt.NBTTagCompound death){
+        BlockPos last=death.hasKey("pos")&&death.getInteger("dim")==world.provider.getDimension()
+            ?BlockPos.fromLong(death.getLong("pos")):null;
+        var originSite=new HumanRespawnPolicy.Site(origin.getX(),origin.getY(),origin.getZ());
+        var deathSite=last==null?null:new HumanRespawnPolicy.Site(last.getX(),last.getY(),last.getZ());
+        var site=HumanRespawnPolicy.select(originSite,server.getSpawnRadius(world),deathSite,s->
+            HumanRespawnPolicy.safeSite(s,cell->cleanRespawnBlock(world,respawnBlock(cell)),
+                cell->standingRespawnCell(world,respawnBlock(cell)),
+                cell->humanRespawnClearOfEntities(world,respawnBlock(cell))));
+        return site==null?null:respawnBlock(site);
+    }
+    private static BlockPos respawnBlock(HumanRespawnPolicy.Site site){return new BlockPos(site.x(),site.y(),site.z());}
+    private boolean humanRespawnClearOfEntities(WorldServer world,BlockPos at){
+        if(occupied(world,at)||!world.checkNoEntityCollision(respawnBody(at)))return false;
+        return world.getEntitiesWithinAABB(net.minecraft.entity.EntityLivingBase.class,
+            new net.minecraft.util.math.AxisAlignedBB(at).grow(12,5,12),
+            e->e.isEntityAlive()&&com.x4yi.automata.compat.ManhuntCompat.isHostile(e)).isEmpty();
+    }
+    private static boolean standingRespawnCell(WorldServer world,BlockPos at){
+        var floor=at.down();
+        if(!cleanRespawnBlock(world,floor)||!world.getBlockState(floor).isFullCube()
+            ||!cleanRespawnBlock(world,at)||!cleanRespawnBlock(world,at.up()))return false;
+        return world.getCollisionBoxes(null,respawnBody(at)).isEmpty();
+    }
+    private static net.minecraft.util.math.AxisAlignedBB respawnBody(BlockPos at){
+        return new net.minecraft.util.math.AxisAlignedBB(at.getX()+.199,at.getY(),at.getZ()+.199,
+            at.getX()+.801,at.getY()+1.801,at.getZ()+.801);
+    }
+    private static boolean cleanRespawnBlock(WorldServer world,BlockPos at){
+        if(!world.getWorldBorder().contains(at)||SurvivorTerrain.hazardous(world,at))return false;
+        var s=world.getBlockState(at);
+        var material=s.getMaterial();
+        if(material.isLiquid()||material==net.minecraft.block.material.Material.LEAVES)return false;
+        var id=s.getBlock().getRegistryName();
+        return id==null||!("srparasites".equals(id.getNamespace())||"srpcotesia".equals(id.getNamespace()));
     }
     private static WorldServer loginWorld(MinecraftServer server,int dim){
         WorldServer world=net.minecraftforge.common.DimensionManager.getWorld(dim);

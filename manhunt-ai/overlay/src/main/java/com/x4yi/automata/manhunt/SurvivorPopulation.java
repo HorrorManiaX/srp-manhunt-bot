@@ -17,6 +17,7 @@ final class SurvivorPopulation {
     private static final String[] NAMES={"Alex","Boris","Mira","Viktor","Lena","Denis"};
     private final Set<String> suppressed=new HashSet<>();
     private final Map<String,Long> cooldown=new HashMap<>();
+    private final Map<String,Long> humanRespawnSearchRetry=new HashMap<>();
     private final Map<String,Integer> deaths=new HashMap<>();
     private Configuration config;
     private boolean enabled, siegeKit,autoRespawn,respawnsPaused,srpEscape,autoVagrants;
@@ -195,6 +196,7 @@ final class SurvivorPopulation {
     private boolean respawn(MinecraftServer server,WorldServer world,SurvivorService service,boolean stressed){
         SurvivorRoster roster=SurvivorRoster.get(world);
         var keys=new ArrayList<>(roster.pendingDeaths());
+        humanRespawnSearchRetry.keySet().retainAll(keys);
         if(keys.isEmpty())return false;
         long now=System.currentTimeMillis();
         for(int i=0;i<keys.size();i++){
@@ -202,6 +204,7 @@ final class SurvivorPopulation {
             roster.migrateRespawn(k,respawnSeconds);
             var d=roster.death(k);
             boolean vagrant=roster.vagrant(k,d);
+            if(!vagrant&&(stressed||tick<humanRespawnSearchRetry.getOrDefault(k,0L)))continue;
             if((vagrant?service.activeVagrants()>0:service.activeHumans()>=5)||!roster.admissionReady(vagrant,now))continue;
             if(!SurvivorPopulationPolicy.mayRespawn(autoRespawn,respawnsPaused,suppressed.contains(k)||roster.retired(k),service.activeCount(),6,now,d.getLong("until"))||service.activeName(k)||roster.contains(k))continue;
             if(stressed&&srpEscape&&d.getBoolean("srpEscapeOffered")&&!d.getBoolean("srpEscapeAttempted"))continue;
@@ -212,6 +215,7 @@ final class SurvivorPopulation {
             }
             try{
                 if(service.respawnDead(server,world,k,name,d,srpEscape)){
+                    humanRespawnSearchRetry.remove(k);
                     status="respawned "+name;return true;
                 }
                 status="respawn waiting for safe site: "+name;
@@ -219,6 +223,8 @@ final class SurvivorPopulation {
                 status="respawn failed: "+name+" ("+ex.getClass().getSimpleName()+")";
                 AutomataMod.LOGGER.warn("Manhunt AI respawn deferred: "+name,ex);
             }
+            // No safe local site is not a new death or admission. Back off world scanning only.
+            if(!vagrant)humanRespawnSearchRetry.put(k,tick+1200);
             break;
         }
         // Reserve an available slot for existing dead agents instead of recruiting replacements.
