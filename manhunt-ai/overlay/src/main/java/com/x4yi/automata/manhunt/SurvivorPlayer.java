@@ -1222,7 +1222,19 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         moveStrafing=(float)input.x();moveForward=(float)input.z();
         navigation="vagrant recovery: steer away from blocked climb";return true;
     }
+    private VagrantWallDescent vagrantWallDescent;
+    private int nextVagrantWallProbe;
     private boolean recoverVagrantMovement(boolean movingIntent){
+        if(vagrantWallDescent!=null){
+            if(vagrantWallDescent.tick(this,age,movingIntent)){
+                navigation="vagrant recovery: controlled wall descent";
+                return true;
+            }
+            SurvivorTrace.event(this,"vagrant_wall_descent_end",onGround?"landed":"released");
+            vagrantWallDescent=null;
+            vagrantRecovery.reset();
+            vagrantNavGoal=null;vagrantWander=null;nextVagrantWander=age;
+        }
         boolean wasEscalated=vagrantRecovery.escalated();
         boolean stalled=vagrantRecovery.observe(age,movingIntent,posX,posY,posZ);
         if(stalled){
@@ -1238,6 +1250,24 @@ public final class SurvivorPlayer extends EntityPlayerMP {
             }
         }
         if(steerFromClimbCeiling(movingIntent,stalled))return true;
+        if(stalled&&movingIntent&&!stressed&&age>=nextVagrantWallProbe&&getHealth()<12
+            &&!isInWater()&&!isInLava()&&!isOnLadder()&&!isRiding()&&!isElytraFlying()
+            &&!capabilities.isFlying&&!hasNoGravity()&&fallDistance<1
+            &&!isPotionActive(net.minecraft.init.MobEffects.LEVITATION)
+            &&VagrantCeilingEscape.nativeLift(motionY,motionX,motionZ)){
+            nextVagrantWallProbe=age+2400;
+            long wallProbeStart=System.nanoTime();
+            vagrantWallDescent=VagrantWallDescent.plan(this,age);
+            long workMicros=(System.nanoTime()-wallProbeStart)/1000;
+            if(vagrantWallDescent!=null){
+                SurvivorTrace.event(this,"vagrant_wall_descent_begin","checked collision geometry, planner_us="+workMicros);
+                if(vagrantWallDescent.tick(this,age,true)){
+                    navigation="vagrant recovery: controlled wall descent";
+                    return true;
+                }
+                vagrantWallDescent=null;
+            }else SurvivorTrace.event(this,"vagrant_wall_descent_refused","no checked wall descent; planner_us="+workMicros);
+        }
         if(!vagrantRecovery.inWindow(age)){physicalGoal=null;return false;}
         if(!vagrantRecovery.mayTry(age)&&physicalGoal==null)return false;
         vagrantRecovery.attempted(age,stressed);
@@ -1335,7 +1365,10 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         if(age==1||age%600==0)SurvivorMemory.get((WorldServer)world).routePenalties(getUniqueID(),world.provider.getDimension(),world.getTotalWorldTime(),routeFailures);
         if(age%20==0)SurvivorMemory.get((WorldServer)world).count(getUniqueID(),"active_seconds");
         if(ManhuntCompat.isParasite(this)){driveVagrant();return;}
-        if(vagrantMode){vagrantMode=false;vagrantTarget=null;vagrantWander=null;ceilingEscapeTarget=null;invalidateRoute();}
+        if(vagrantMode){vagrantMode=false;vagrantTarget=null;vagrantWander=null;ceilingEscapeTarget=null;
+            if(vagrantWallDescent!=null){vagrantWallDescent=null;setSneaking(false);}
+            invalidateRoute();
+        }
         if(bridgeSneak){setSneaking(false);bridgeSneak=false;}
         if(age>=nextTraceSnapshot){nextTraceSnapshot=age+200;SurvivorTrace.event(this,"snapshot",progressReport()+"\nterrain="+traceTerrain(getPosition())+" ground="+onGround+" motion="+motionX+","+motionY+","+motionZ+" strategy="+SurvivorNeuralPlanner.connectionStatus());}
         // The campaign owns development; Ollama is no longer allowed to change actions.

@@ -16,11 +16,14 @@ final class VagrantCeilingSteering {
         java.util.List<AxisAlignedBB> collisions(AxisAlignedBB box);
     }
     static VagrantCeilingEscape.Direction plan(World w,AxisAlignedBB body){
-        return plan(new Volume(){
+        return plan(volume(w),body);
+    }
+    static Volume volume(World w){
+        return new Volume(){
             public boolean loaded(AxisAlignedBB box){return VagrantCeilingSteering.loaded(w,box);}
             public boolean knownDry(AxisAlignedBB box){return VagrantCeilingSteering.knownDry(w,box);}
             public java.util.List<AxisAlignedBB> collisions(AxisAlignedBB box){return w.getCollisionBoxes(null,box);}
-        },body);
+        };
     }
     static VagrantCeilingEscape.Direction plan(Volume world,AxisAlignedBB body){
         if(!world.knownDry(body)||!world.collisions(body.contract(EPS,EPS,EPS)).isEmpty()||!touchesWall(world,body))return null;
