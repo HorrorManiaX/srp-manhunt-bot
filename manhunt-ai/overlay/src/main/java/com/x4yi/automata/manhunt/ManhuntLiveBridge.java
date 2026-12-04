@@ -221,7 +221,7 @@ public final class ManhuntLiveBridge {
     }
     static void tick(MinecraftServer server,Collection<SurvivorPlayer> bots){
         if(!enabled()||server==null||server.getWorld(0)==null)return;
-        owner=server;stopping=false;if(fileMode){if(ticks%4==0)scanMailbox();}else connect();
+        owner=server;stopping=false;ManhuntTelegramHostControl.boot();if(fileMode){if(ticks%4==0)scanMailbox();}else connect();
         if(!startAnnounced){startAnnounced=true;event("server_started","","",false);}
         if(++ticks%20!=0||!fileMode&&socket==null)return;
         WorldServer w=server.getWorld(0);
@@ -297,5 +297,6 @@ public final class ManhuntLiveBridge {
         stopping=true;owner=null;WebSocket s=socket;
         if(fileMode){try{io.submit(()->{try{Files.deleteIfExists(mailbox.resolve("snapshot.json"));}catch(Exception ignored){}}).get(2,TimeUnit.SECONDS);}catch(Exception ignored){}}
         if(s!=null)io.execute(()->{try{s.sendClose(1000,"server stopping").get(2,TimeUnit.SECONDS);}catch(Exception e){s.abort();}finally{if(socket==s)socket=null;}});
+        ManhuntTelegramHostControl.stop();
     }
 }
