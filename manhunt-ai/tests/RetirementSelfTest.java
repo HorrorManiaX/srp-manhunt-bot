@@ -20,6 +20,22 @@ public final class RetirementSelfTest {
             ||SurvivorPopulationPolicy.factionReady(sameAgent,newAgent))
             throw new AssertionError("eligibility boundary");
         if(SurvivorPopulationPolicy.mayRespawn(true,false,true,0,6,100,0))throw new AssertionError("retired respawn");
+        // Compot died with three humans left and a four-human target. The seat stays
+        // unavailable to a ready historical return, as well as a queued/new admission.
+        if(SurvivorPopulationPolicy.unreservedSlot(false,3,1,4,1,0))
+            throw new AssertionError("historical Ph1LzA return must not fill Compot's seat");
+        if(!SurvivorPopulationPolicy.factionSlot(false,3,1,4))
+            throw new AssertionError("Compot can take his own seat when ready and safe");
+        if(SurvivorPopulationPolicy.availableReturnSeats(false,4,1,4)!=0
+            ||SurvivorPopulationPolicy.availableReturnSeats(false,3,1,4)!=1
+            ||SurvivorPopulationPolicy.availableReturnSeats(false,2,1,4)!=2)
+            throw new AssertionError("no eviction when full, one oldest claimant per vacancy");
+        if(!SurvivorPopulationPolicy.unreservedSlot(false,2,1,4,1,0)||
+           !SurvivorPopulationPolicy.unreservedSlot(true,3,0,4,1,0)||
+            SurvivorPopulationPolicy.unreservedSlot(true,4,0,4,0,1))
+            throw new AssertionError("reservations must preserve unreserved seats and faction limits");
+        if(!SurvivorPopulationPolicy.unreservedSlot(false,3,1,4,0,0))
+            throw new AssertionError("retirement or explicit cancellation frees the seat");
         var names=new java.util.HashSet<String>();
         for(int i=0;i<65536;i++){
             String name=SurvivorPopulationPolicy.reinforcementName(i);

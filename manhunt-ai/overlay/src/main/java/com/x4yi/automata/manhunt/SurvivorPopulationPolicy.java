@@ -6,6 +6,14 @@ public final class SurvivorPopulationPolicy {
     public static long nextFactionJoin(long previous,long now){return Math.max(previous,now+FACTION_JOIN_INTERVAL_MS);}
     public static boolean factionReady(long now,long due){return now>=due;}
     public static boolean factionSlot(boolean vagrant,int humans,int vagrants,int target){return humans+vagrants<6&&(vagrant?vagrants==0:humans<Math.min(5,capacity(target)));}
+    /** Non-owners may occupy only unreserved seats, including when a respawn is not due yet. */
+    static boolean unreservedSlot(boolean vagrant,int humans,int vagrants,int target,int humanSeats,int vagrantSeats){
+        return factionSlot(vagrant,humans+Math.min(5,Math.max(0,humanSeats)),vagrants+Math.min(1,Math.max(0,vagrantSeats)),target);
+    }
+    static int availableReturnSeats(boolean vagrant,int humans,int vagrants,int target){
+        int factionFree=vagrant?1-vagrants:Math.min(5,capacity(target))-humans;
+        return Math.max(0,Math.min(factionFree,6-humans-vagrants));
+    }
     public static int joinDelay(java.util.Random random){return 1200+random.nextInt(10801);}
     public static int capacity(int requested){return Math.max(0,Math.min(6,requested));}
     public static boolean mayJoin(boolean enabled,boolean stressed,int active,int target,long now,long nextJoin){

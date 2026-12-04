@@ -93,7 +93,7 @@ public final class SurvivorRoster extends WorldSavedData {
         d.setLong("home",bot.homePosition().toLong());
         d.setBoolean("autonomous",bot.autonomousEnabled());d.setBoolean("industry",bot.industryEnabled());d.setBoolean("backfill",bot.backfillEnabled());
         BlockPos bed=bot.getBedLocation(0);if(bed!=null)d.setLong("bed",bed.toLong());else d.removeTag("bed");
-        d.setLong("pos",pos.toLong());d.setInteger("dim",dim);d.setBoolean("pending",!retired);
+        d.setLong("pos",pos.toLong());d.setInteger("dim",dim);d.setBoolean("pending",!retired);d.setBoolean("returnSeat",!retired);
         d.setString("uuid",bot.getUniqueID().toString());
         d.setFloat("maxHp",bot.getMaxHealth());
         var goals=new NBTTagCompound();
@@ -114,10 +114,15 @@ public final class SurvivorRoster extends WorldSavedData {
         for(String key:fatalities.getKeySet())if(!retired(key)&&fatalities.getCompoundTag(key).getBoolean("pending"))out.add(key);
         return out;
     }
-    boolean hasPendingFaction(boolean vagrant){
-        for(String key:pendingDeaths())if(vagrant(key,fatalities.getCompoundTag(key))==vagrant)return true;
-        return false;
+    /** A slot belongs to a bot actually killed while occupying it, not to the pre-update backlog. */
+    boolean ownsReturnSeat(String key){
+        return !retired(key)&&fatalities.getCompoundTag(key).getBoolean("pending")&&fatalities.getCompoundTag(key).getBoolean("returnSeat");
     }
+    long returnSeatTime(String key){
+        long time=lastDeath(fatalities.getCompoundTag(key));
+        return time>0?time:Long.MAX_VALUE;
+    }
+    boolean pendingVagrant(String key){return vagrant(key,fatalities.getCompoundTag(key));}
     private static long lastDeath(NBTTagCompound d){
         var recent=d.getTagList("recentDeaths",10);long last=0;
         for(int i=0;i<recent.tagCount();i++)last=Math.max(last,recent.getCompoundTagAt(i).getLong("time"));
@@ -138,7 +143,11 @@ public final class SurvivorRoster extends WorldSavedData {
         if(destination==null)d.removeTag("srpEscapeDestination");else d.setLong("srpEscapeDestination",destination.toLong());
         markDirty();
     }
-    void acknowledgeRespawn(String key){if(!died(key))return;fatalities.getCompoundTag(key).setBoolean("pending",false);markDirty();}
+    void acknowledgeRespawn(String key){
+        if(!died(key))return;
+        var d=fatalities.getCompoundTag(key);
+        d.setBoolean("pending",false);d.setBoolean("returnSeat",false);markDirty();
+    }
     void markRecruited(String key){recruited.setBoolean(key,true);markDirty();}
     boolean contains(String key){return parked.hasKey(key,10);}
     boolean park(String key,SurvivorPlayer bot){
@@ -232,6 +241,16 @@ public final class SurvivorRoster extends WorldSavedData {
             var d=fatalities.getCompoundTag(k);long last=lastDeath(d);
             if(d.getInteger("deathPolicy")<2&&SurvivorPopulationPolicy.legacyRapidRetirement(d.getInteger("count"),d.getInteger("recentCount"),d.getBoolean("pending"),last>0&&d.hasKey("uuid",8)&&d.hasKey("pos"))){
                 d.setBoolean("retired",false);d.setBoolean("pending",true);markDirty();
+            }
+            if(d.getBoolean("pending")&&!retired(k)&&!d.hasKey("returnSeat")&&d.getInteger("deathPolicy")>=2){
+                // Bridge the last release: new deaths had position/cause in history; migrated old deaths did not.
+                var recent=d.getTagList("recentDeaths",10);
+                if(recent.tagCount()>0){
+                    var event=recent.getCompoundTagAt(recent.tagCount()-1);
+                    if(event.hasKey("pos")&&event.hasKey("cause",8)&&event.getLong("time")>0){
+                        d.setBoolean("returnSeat",true);markDirty();
+                    }
+                }
             }
             if(retired(k)&&last>0)deferAdmission(vagrant(k,d),last);
         }

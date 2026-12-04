@@ -82,10 +82,10 @@ final class SurvivorPopulation {
         }
         return null;
     }
-    private void tickReinforcement(MinecraftServer server,WorldServer world,SurvivorService service,boolean stressed){
+    private void tickReinforcement(MinecraftServer server,WorldServer world,SurvivorService service,boolean stressed,Seats seats){
         if(tick<nextReinforcement)return;
         if(world!=null&&!SurvivorRoster.get(world).admissionReady(false,System.currentTimeMillis())){reinforcementStatus="human recruitment cooldown";nextReinforcement=tick+100;return;}
-        if(stressed||world==null||service.activeCount()>=6||service.activeHumans()>=5||reserveHumanRespawn(world,service)){
+        if(stressed||world==null||service.activeCount()>=6||service.activeHumans()>=5||!seats.allow(false,service,seats.humans()>0?humanTarget():5)){
             reinforcementStatus=stressed?"waiting for server load":world==null?"waiting for overworld":"waiting for free slot";
             nextReinforcement=tick+100;return;
         }
@@ -121,19 +121,20 @@ final class SurvivorPopulation {
     void tick(MinecraftServer server,SurvivorService service,boolean stressed){
         tick+=20;init();
         WorldServer ow=server.getWorld(0);
+        Seats seats=returnSeats(ow);
         if(ow!=null&&autoRespawn&&!respawnsPaused&&tick>=nextRespawn&&service.activeCount()<6){
             nextRespawn=tick+20;
-            if(respawn(server,ow,service,stressed))return;
+            if(respawn(server,ow,service,stressed,seats))return;
         }
-        if(pendingReinforcements>0)tickReinforcement(server,ow,service,stressed);
+        if(pendingReinforcements>0)tickReinforcement(server,ow,service,stressed,seats);
         // Saved players reconnect independently of randomized new recruit timing.
         if(enabled&&!stressed&&ow!=null&&tick>=nextRestore&&service.activeCount()<6){
             nextRestore=tick+100;
-            if(restoreSaved(server,ow,service)){status="restored saved session";failures=0;return;}
+            if(restoreSaved(server,ow,service,seats)){status="restored saved session";failures=0;return;}
         }
         if(ow!=null&&enabled&&!stressed&&autoVagrants&&target>0&&Loader.isModLoaded("srpcotesia")&&tick>=nextVagrantAttempt&&SurvivorPopulationPolicy.factionSlot(true,service.activeHumans(),service.activeVagrants(),target)){
             nextVagrantAttempt=tick+1200;
-            if(SurvivorRoster.get(ow).admissionReady(true,System.currentTimeMillis())&&(!autoRespawn||respawnsPaused||!SurvivorRoster.get(ow).hasPendingFaction(true))){
+            if(SurvivorRoster.get(ow).admissionReady(true,System.currentTimeMillis())&&seats.allow(true,service,target)){
                 String name=freshName(server,ow,service);BlockPos site=pickSite(ow,service,false,true);
                 try{if(name!=null&&site!=null&&service.autoSpawn(server,ow,name,site,false,true)){status="vagrant joined "+name;return;}}
                 catch(Exception|LinkageError ex){AutomataMod.LOGGER.warn("Manhunt AI vagrant recruitment deferred",ex);}
@@ -141,7 +142,7 @@ final class SurvivorPopulation {
         }
         if(tick<nextJoin)return;
         if(ow!=null&&!SurvivorRoster.get(ow).admissionReady(false,System.currentTimeMillis())){status="human recruitment cooldown";return;}
-        if((ow!=null&&reserveHumanRespawn(ow,service))||!SurvivorPopulationPolicy.factionSlot(false,service.activeHumans(),service.activeVagrants(),target)||!SurvivorPopulationPolicy.mayJoin(enabled,stressed,service.activeHumans(),target,tick,nextJoin)){status=!enabled?"disabled":stressed?"server load":service.activeCount()>=target?"full":"waiting";return;}
+        if(!seats.allow(false,service,target)||!SurvivorPopulationPolicy.mayJoin(enabled,stressed,service.activeHumans(),target,tick,nextJoin)){status=!enabled?"disabled":stressed?"server load":service.activeCount()>=target?"full":"waiting";return;}
         WorldServer world=server.getWorld(0);
         if(world==null){status="overworld unavailable";nextJoin=tick+200;return;}
         for(WorldServer loaded:server.worlds)if(loaded!=null)SurvivorRoster.get(loaded);
@@ -168,10 +169,24 @@ final class SurvivorPopulation {
         }
         nextJoin=tick+SurvivorPopulationPolicy.retryDelay(++failures);
     }
-    private boolean reserveHumanRespawn(WorldServer world,SurvivorService service){
-        return autoRespawn&&!respawnsPaused&&service.activeHumans()>=4&&SurvivorRoster.get(world).hasPendingFaction(false);
+    private int humanTarget(){return Math.max(1,Math.min(5,target));}
+    private record Seats(int humans,int vagrants){
+        boolean allow(boolean vagrant,SurvivorService service,int target){
+            return SurvivorPopulationPolicy.unreservedSlot(vagrant,service.activeHumans(),service.activeVagrants(),target,humans,vagrants);
+        }
     }
-    private boolean restoreSaved(MinecraftServer server,WorldServer world,SurvivorService service){
+    private Seats returnSeats(WorldServer world){
+        if(world==null||!autoRespawn||respawnsPaused)return new Seats(0,0);
+        SurvivorRoster roster=SurvivorRoster.get(world);
+        int humans=0,vagrants=0;
+        for(String k:roster.pendingDeaths()){
+            if(suppressed.contains(k)||!roster.ownsReturnSeat(k))continue;
+            if(roster.pendingVagrant(k))vagrants++;else humans++;
+        }
+        // Keep one live capacity calculation shared by fresh joins, queued reinforcements, and older returns.
+        return new Seats(Math.min(humanTarget(),humans),Math.min(1,vagrants));
+    }
+    private boolean restoreSaved(MinecraftServer server,WorldServer world,SurvivorService service,Seats seats){
         SurvivorRoster roster=SurvivorRoster.get(world);
         var keys=new ArrayList<>(roster.names());
         if(keys.isEmpty())return false;
@@ -180,7 +195,7 @@ final class SurvivorPopulation {
             if(suppressed.contains(k)||cooldown.getOrDefault(k,0L)>tick||roster.retired(k)||service.activeName(k)||roster.death(k).getBoolean("pending"))continue;
             var saved=roster.snapshot(k);
             if(saved==null)continue;
-            boolean vagrant=roster.vagrant(k,saved);if(!SurvivorPopulationPolicy.factionSlot(vagrant,service.activeHumans(),service.activeVagrants(),target))continue;
+            boolean vagrant=roster.vagrant(k,saved);if(!seats.allow(vagrant,service,target))continue;
             try{
                 int dim=SurvivorRoster.dimension(saved);
                 WorldServer targetWorld=net.minecraftforge.common.DimensionManager.getWorld(dim);
@@ -195,29 +210,52 @@ final class SurvivorPopulation {
         }
         return false;
     }
-    private boolean respawn(MinecraftServer server,WorldServer world,SurvivorService service,boolean stressed){
+    private boolean respawn(MinecraftServer server,WorldServer world,SurvivorService service,boolean stressed,Seats seats){
         SurvivorRoster roster=SurvivorRoster.get(world);
         var keys=new ArrayList<>(roster.pendingDeaths());
         respawnSearchRetry.keySet().retainAll(keys);
-        if(keys.isEmpty())return false;
+        if(keys.isEmpty()||stressed)return false;
+        var owned=new ArrayList<String>();var unowned=new ArrayList<String>();
+        for(String k:keys)(roster.ownsReturnSeat(k)?owned:unowned).add(k);
+        // When migrating overbooked slots, don't evict a living bot. Allocate each newly
+        // open seat to the oldest claimant of that faction, even if its own retry is delayed.
+        owned.sort(java.util.Comparator.comparingLong(roster::returnSeatTime).thenComparing(java.util.Comparator.naturalOrder()));
+        int humans=SurvivorPopulationPolicy.availableReturnSeats(false,service.activeHumans(),service.activeVagrants(),humanTarget());
+        int vagrants=SurvivorPopulationPolicy.availableReturnSeats(true,service.activeHumans(),service.activeVagrants(),humanTarget());
+        var dueOwners=new ArrayList<String>();
+        for(String k:owned){
+            if(suppressed.contains(k)||service.activeName(k))continue;
+            if(roster.pendingVagrant(k)){if(vagrants>0){dueOwners.add(k);vagrants--;}}
+            else if(humans>0){dueOwners.add(k);humans--;}
+        }
+        var ownedAttempt=tryRespawns(server,world,service,roster,seats,dueOwners,true);
+        if(ownedAttempt!=RespawnAttempt.NONE)return true;
+        return tryRespawns(server,world,service,roster,seats,unowned,false)==RespawnAttempt.RETURNED;
+    }
+    private enum RespawnAttempt{NONE,RETURNED,DEFERRED}
+    private RespawnAttempt tryRespawns(MinecraftServer server,WorldServer world,SurvivorService service,
+                                SurvivorRoster roster,Seats seats,ArrayList<String> keys,boolean ownsSeat){
         long now=System.currentTimeMillis();
         for(int i=0;i<keys.size();i++){
-            String k=keys.get(Math.floorMod(respawnCursor++,keys.size()));
+            String k=keys.get(ownsSeat?i:Math.floorMod(respawnCursor++,keys.size()));
             roster.migrateRespawn(k,respawnSeconds);
             var d=roster.death(k);
             boolean vagrant=roster.vagrant(k,d);
-            if(stressed||tick<respawnSearchRetry.getOrDefault(k,0L))continue;
-            if(vagrant?service.activeVagrants()>0:service.activeHumans()>=Math.max(1,Math.min(5,target)))continue;
+            if(tick<respawnSearchRetry.getOrDefault(k,0L))continue;
+            if(!SurvivorPopulationPolicy.factionSlot(vagrant,service.activeHumans(),service.activeVagrants(),humanTarget()))continue;
+            if(!ownsSeat&&!seats.allow(vagrant,service,humanTarget()))continue;
             if(!SurvivorPopulationPolicy.mayRespawn(autoRespawn,respawnsPaused,suppressed.contains(k)||roster.retired(k),service.activeCount(),6,now,d.getLong("until"))||service.activeName(k)||roster.contains(k))continue;
             String name=d.getString("name");
             if(name.isEmpty()){
                 name=k.startsWith("ai_")?k.substring(3):k;
                 for(String reserved:NAMES)if(canonical(reserved).equals(k)){name=reserved;break;}
             }
+            if(server.getPlayerList().getPlayerByUsername(name)!=null||
+                server.getPlayerList().getPlayerByUUID(SurvivorRoster.uuid(d))!=null)continue;
             try{
                 if(service.respawnDead(server,world,k,name,d,srpEscape)){
                     respawnSearchRetry.remove(k);
-                    status="respawned "+name;return true;
+                    status="respawned "+name;return RespawnAttempt.RETURNED;
                 }
                 status="respawn waiting for safe site: "+name;
             }catch(Exception|LinkageError ex){
@@ -226,10 +264,10 @@ final class SurvivorPopulation {
             }
             // No safe local site is not a new death or admission. Back off world scanning only.
             respawnSearchRetry.put(k,tick+40);
-            break;
+            // The caller must not run a second terrain probe after a failed reserved attempt.
+            return RespawnAttempt.DEFERRED;
         }
-        // Reserve an available slot for existing dead agents instead of recruiting replacements.
-        return false; // Pending deaths do not freeze recruitment for the other faction.
+        return RespawnAttempt.NONE;
     }
     void failure(Throwable ex){
         nextJoin=tick+6000;
