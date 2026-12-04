@@ -64,6 +64,49 @@ final class SurvivorRosterLifecycleTest {
         assertEquals(0,SurvivorPopulationPolicy.availableReturnSeats(false,4,1,4));
         assertEquals(1,SurvivorPopulationPolicy.availableReturnSeats(false,3,1,4));
     }
+    private static NBTTagCompound livingSnapshot(long checkpoint){
+        var n=new NBTTagCompound();
+        n.setLong("checkpoint",checkpoint);
+        n.setString("uuid","117e70e7-191f-46a2-a3c1-3cc3b2948a40");
+        n.setFloat("health",20);
+        n.setTag("player",new NBTTagCompound());
+        return n;
+    }
+    @Test void originalShutdownCohortBeatsBothAReplacementCohortAndDeathBacklog(){
+        long stop=2_000_000;
+        var parked=new NBTTagCompound();
+        parked.setTag("ai_compot",livingSnapshot(stop));
+        parked.setTag("ai_fixeye",livingSnapshot(stop));
+        parked.setTag("ai_purpled",livingSnapshot(stop+1));
+        parked.setTag("ai_zakviel",livingSnapshot(stop+1));
+        parked.setTag("ai_replacement_1",livingSnapshot(stop+120_000));
+        parked.setTag("ai_replacement_2",livingSnapshot(stop+120_001));
+        parked.setTag("ai_isolated_park",livingSnapshot(stop+130_000));
+        var intentional=livingSnapshot(stop+120_001);intentional.setBoolean("restartSeat",false);
+        parked.setTag("ai_explicit_park",intentional);
+        var facts=new NBTTagCompound();
+        var ph=record(2,1,true,false,false,true,stop-10_000);ph.setBoolean("returnSeat",true);
+        var sap=record(2,1,true,false,false,true,stop-8_000);sap.setBoolean("returnSeat",true);
+        facts.setTag("ai_ph1lza",ph);facts.setTag("ai_sapnap",sap);
+        facts.setTag("ai_illumina",record(1,1,true,false,false,true,stop-100_000));
+        var saved=new NBTTagCompound();saved.setTag("parked",parked);saved.setTag("fatalities",facts);
+        var first=new SurvivorRoster();first.readFromNBT(saved);first.promoteLegacyRestartCohort(stop+140_000);
+        var reloaded=new SurvivorRoster();reloaded.readFromNBT(first.writeToNBT(new NBTTagCompound()).copy());
+        var order=new java.util.ArrayList<>(reloaded.names());
+        order.removeIf(k->!reloaded.ownsRestartSeat(k));
+        order.sort(java.util.Comparator.comparingLong(reloaded::restartSeatTime).thenComparing(java.util.Comparator.naturalOrder()));
+        assertEquals(java.util.List.of("ai_compot","ai_fixeye","ai_purpled","ai_zakviel","ai_replacement_1","ai_replacement_2"),order);
+        assertFalse(reloaded.ownsRestartSeat("ai_isolated_park"));
+        assertFalse(reloaded.ownsRestartSeat("ai_explicit_park"));
+        assertTrue(reloaded.ownsReturnSeat("ai_ph1lza"));
+        assertTrue(reloaded.ownsReturnSeat("ai_sapnap"));
+        assertTrue(reloaded.pendingDeaths().contains("ai_illumina"));
+        assertFalse(reloaded.ownsReturnSeat("ai_illumina"));
+        assertEquals(0,SurvivorPopulationPolicy.deathReturnsAfterRestart(false,0,0,4,4,0));
+        assertEquals(0,SurvivorPopulationPolicy.deathReturnsAfterRestart(false,3,1,4,1,0));
+        assertEquals(1,SurvivorPopulationPolicy.deathReturnsAfterRestart(false,0,0,4,3,0));
+        assertEquals(1,SurvivorPopulationPolicy.deathReturnsAfterRestart(true,0,0,4,4,0));
+    }
     @Test void migrateOnlyLoggedPrematureRetirementsAndKeepFactionClocksIndependent(){
         long past=600_000;
         var facts=new NBTTagCompound();

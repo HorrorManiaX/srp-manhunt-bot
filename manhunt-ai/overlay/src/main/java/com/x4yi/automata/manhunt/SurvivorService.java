@@ -1366,13 +1366,16 @@ public final class SurvivorService extends CommandBase {
         }
         return false;
     }
-    boolean autoResume(MinecraftServer server,WorldServer world,String k,BlockPos fallback)throws CommandException{
+    boolean autoResume(MinecraftServer server,WorldServer world,String k,BlockPos fallback,boolean restart)throws CommandException{
         var roster=SurvivorRoster.get(world);
         if(roster.retired(k)||roster.death(k).getBoolean("pending"))return false;
         var n=roster.snapshot(k);if(n==null||SurvivorRoster.dimension(n)!=world.provider.getDimension())return false;
-        return restoreParked(server,world,k,SurvivorRoster.position(n),false);
+        return restoreParked(server,world,k,SurvivorRoster.position(n),false,restart);
     }
     private boolean restoreParked(MinecraftServer server,WorldServer world,String k,BlockPos pos,boolean relocated)throws CommandException{
+        return restoreParked(server,world,k,pos,relocated,false);
+    }
+    private boolean restoreParked(MinecraftServer server,WorldServer world,String k,BlockPos pos,boolean relocated,boolean restart)throws CommandException{
         SurvivorRoster roster=SurvivorRoster.get(world);if(roster.retired(k))return false;var n=roster.snapshot(k);
         if(n==null||pos==null||roster.death(k).getBoolean("pending")||SurvivorRoster.dimension(n)!=world.provider.getDimension())return false;
         String name=plainName(n.getString("name"));
@@ -1385,13 +1388,25 @@ public final class SurvivorService extends CommandBase {
             bot.setPositionAndRotation(pos.getX()+.5,pos.getY(),pos.getZ()+.5,bot.rotationYaw,bot.rotationPitch);
             bot.motionX=bot.motionY=bot.motionZ=0;bot.fallDistance=0;
         }
-        if(!prepareLogin(world,bot)){bot.cancelPlanning();return false;}
+        if(!(restart?prepareRestartLogin(world,bot):prepareLogin(world,bot))){bot.cancelPlanning();return false;}
         // Keep the original snapshot until activation actually succeeds.
         if(!roster.restoreFaction(k,bot,n,true)){
             bot.cancelPlanning();throw new CommandException("Saved Cotesia faction could not be restored; resume deferred");
         }
         activate(server,world,bot,false);
         roster.markRecruited(k);return true;
+    }
+    private static boolean prepareRestartLogin(WorldServer world,SurvivorPlayer bot){
+        if(!validLoginCoordinates(bot.posX,bot.posY,bot.posZ)||!world.getWorldBorder().contains(bot.getPosition()))return false;
+        var box=bot.getEntityBoundingBox();
+        int minX=net.minecraft.util.math.MathHelper.floor(box.minX)>>4,maxX=net.minecraft.util.math.MathHelper.floor(box.maxX)>>4;
+        int minZ=net.minecraft.util.math.MathHelper.floor(box.minZ)>>4,maxZ=net.minecraft.util.math.MathHelper.floor(box.maxZ)>>4;
+        for(int cx=minX;cx<=maxX;cx++)for(int cz=minZ;cz<=maxZ;cz++){
+            var provider=world.getChunkProvider();
+            if(provider.getLoadedChunk(cx,cz)==null&&provider.loadChunk(cx,cz)==null)return false;
+        }
+        // Reload only an existing saved chunk. Never generate a new one or raise the bot out of collision.
+        return world.getCollisionBoxes(bot,box).isEmpty();
     }
     private static void announceLifecycle(MinecraftServer server,SurvivorPlayer bot,boolean joined){
         var message=new net.minecraft.util.text.TextComponentTranslation(joined?"multiplayer.player.joined":"multiplayer.player.left",bot.getName());
@@ -1480,7 +1495,10 @@ public final class SurvivorService extends CommandBase {
         if(shuttingDown)return;
         shuttingDown=true;
         if(server!=null)for(SurvivorPlayer bot:new ArrayList<>(bots.values())){
-            try{if(!park(server,bot))AutomataMod.LOGGER.warn("Could not park AI "+bot.getName());}
+            try{
+                if(SurvivorRoster.get((WorldServer)bot.world).parkForShutdown(key(bot.getName()),bot))remove(server,bot);
+                else AutomataMod.LOGGER.warn("Could not park AI "+bot.getName());
+            }
             catch(RuntimeException ex){AutomataMod.LOGGER.error("AI snapshot failure",ex);}
         }
         clear(server);SurvivorChunkLoader.clear();SurvivorWorldAtlas.clear();population.reset();

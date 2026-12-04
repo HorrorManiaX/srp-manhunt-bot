@@ -30,8 +30,14 @@ public final class RetirementSelfTest {
             ||SurvivorPopulationPolicy.availableReturnSeats(false,3,1,4)!=1
             ||SurvivorPopulationPolicy.availableReturnSeats(false,2,1,4)!=2)
             throw new AssertionError("no eviction when full, one oldest claimant per vacancy");
+        if(SurvivorPopulationPolicy.deathReturnsAfterRestart(false,0,0,4,4,1)!=0
+            ||SurvivorPopulationPolicy.deathReturnsAfterRestart(false,3,1,4,1,0)!=0
+            ||SurvivorPopulationPolicy.deathReturnsAfterRestart(false,2,1,4,1,0)!=1
+            ||SurvivorPopulationPolicy.deathReturnsAfterRestart(true,0,0,4,4,0)!=1)
+            throw new AssertionError("living restart cohort must get its own faction capacity before deaths");
         if(!SurvivorPopulationPolicy.unreservedSlot(false,2,1,4,1,0)||
            !SurvivorPopulationPolicy.unreservedSlot(true,3,0,4,1,0)||
+           !SurvivorPopulationPolicy.unreservedSlot(true,4,0,4,8,0)||
             SurvivorPopulationPolicy.unreservedSlot(true,4,0,4,0,1))
             throw new AssertionError("reservations must preserve unreserved seats and faction limits");
         if(!SurvivorPopulationPolicy.unreservedSlot(false,3,1,4,0,0))

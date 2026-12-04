@@ -14,6 +14,7 @@ public final class SurvivorRoster extends WorldSavedData {
     public SurvivorRoster(String name){super(name);}
     private NBTTagCompound imported=new NBTTagCompound(), fatalities=new NBTTagCompound(), factions=new NBTTagCompound();
     private long nextHumanAdmission,nextVagrantAdmission;
+    private boolean restartCohortMigrated;
     static boolean savedVagrant(NBTTagCompound n){return n!=null&&(n.getBoolean("vagrant")||n.getCompoundTag("cotesiaFaction").getBoolean("parasite"));}
     boolean vagrant(String key,NBTTagCompound n){return savedVagrant(n)||(!n.hasKey("vagrant")&&!n.hasKey("cotesiaFaction")&&factions.getCompoundTag(key).getBoolean("parasite"));}
     long nextAdmission(boolean vagrant){return vagrant?nextVagrantAdmission:nextHumanAdmission;}
@@ -150,9 +151,44 @@ public final class SurvivorRoster extends WorldSavedData {
     }
     void markRecruited(String key){recruited.setBoolean(key,true);markDirty();}
     boolean contains(String key){return parked.hasKey(key,10);}
+    boolean parkForShutdown(String key,SurvivorPlayer bot){
+        if(!park(key,bot))return false;
+        parked.getCompoundTag(key).setBoolean("restartSeat",true);markDirty();
+        return true;
+    }
+    boolean ownsRestartSeat(String key){
+        return contains(key)&&!retired(key)&&!fatalities.getCompoundTag(key).getBoolean("pending")
+            &&parked.getCompoundTag(key).getBoolean("restartSeat");
+    }
+    boolean restartVagrant(String key){return vagrant(key,parked.getCompoundTag(key));}
+    long restartSeatTime(String key){return parked.getCompoundTag(key).getLong("checkpoint");}
+    void promoteLegacyRestartCohort(long bootTime){
+        if(restartCohortMigrated)return;
+        restartCohortMigrated=true;markDirty();
+        // Pre-upgrade graceful stops saved a batch in the same moment but wrote no reason.
+        // Never infer an isolated/manual park, stale checkpoint, or anything explicitly labeled.
+        var eligible=new java.util.ArrayList<NBTTagCompound>();
+        for(String k:parked.getKeySet()){
+            var n=parked.getCompoundTag(k);long checkpoint=n.getLong("checkpoint");
+            if(retired(k)||fatalities.getCompoundTag(k).getBoolean("pending")||n.hasKey("restartSeat")
+                ||!n.hasKey("player",10)||!n.hasKey("uuid",8)||!(n.getFloat("health")>0)
+                ||checkpoint<=0||checkpoint>bootTime||bootTime-checkpoint>1_800_000L)continue;
+            eligible.add(n);
+        }
+        // Preserve the original unresolved cohort as well as a newer stop batch.
+        // Oldest explicit/converted seats survive subsequent boots and get the next vacancies.
+        eligible.sort(java.util.Comparator.comparingLong(n->n.getLong("checkpoint")));
+        for(int i=0;i<eligible.size();){
+            int end=i+1;long first=eligible.get(i).getLong("checkpoint");
+            while(end<eligible.size()&&eligible.get(end).getLong("checkpoint")-first<=20L)end++;
+            if(end-i>=2)for(int j=i;j<end;j++)eligible.get(j).setBoolean("restartSeat",true);
+            i=end;
+        }
+    }
     boolean park(String key,SurvivorPlayer bot){
         if(retired(key)||(!contains(key)&&parked.getKeySet().size()>=32)||!bot.isEntityAlive())return false;
         NBTTagCompound n=new NBTTagCompound();
+        n.setBoolean("restartSeat",false);
         n.setString("name",bot.getName());n.setBoolean("vagrant",com.x4yi.automata.compat.ManhuntCompat.isParasite(bot));
         n.setString("uuid",bot.getUniqueID().toString());
         n.setLong("home",bot.homePosition().toLong());
@@ -236,7 +272,7 @@ public final class SurvivorRoster extends WorldSavedData {
         bot.journey().load(n);bot.bosses().load(n);bot.arena().load(n);bot.schematic().load(n);bot.orders().load(n);bot.loadCampaign(n);
     }
     @Override public void readFromNBT(NBTTagCompound n){
-        parked=n.getCompoundTag("parked");recruited=n.getCompoundTag("recruited");imported=n.getCompoundTag("imported");fatalities=n.getCompoundTag("fatalities");factions=n.getCompoundTag("factions");nextHumanAdmission=n.getLong("nextHumanAdmission");nextVagrantAdmission=n.getLong("nextVagrantAdmission");
+        parked=n.getCompoundTag("parked");recruited=n.getCompoundTag("recruited");imported=n.getCompoundTag("imported");fatalities=n.getCompoundTag("fatalities");factions=n.getCompoundTag("factions");nextHumanAdmission=n.getLong("nextHumanAdmission");nextVagrantAdmission=n.getLong("nextVagrantAdmission");restartCohortMigrated=n.getBoolean("restartCohortMigrated");
         for(String k:fatalities.getKeySet()){
             var d=fatalities.getCompoundTag(k);long last=lastDeath(d);
             if(d.getInteger("deathPolicy")<2&&SurvivorPopulationPolicy.legacyRapidRetirement(d.getInteger("count"),d.getInteger("recentCount"),d.getBoolean("pending"),last>0&&d.hasKey("uuid",8)&&d.hasKey("pos"))){
@@ -255,5 +291,5 @@ public final class SurvivorRoster extends WorldSavedData {
             if(retired(k)&&last>0)deferAdmission(vagrant(k,d),last);
         }
     }
-    @Override public NBTTagCompound writeToNBT(NBTTagCompound n){n.setTag("parked",parked);n.setTag("recruited",recruited);n.setTag("imported",imported);n.setTag("fatalities",fatalities);n.setTag("factions",factions);n.setLong("nextHumanAdmission",nextHumanAdmission);n.setLong("nextVagrantAdmission",nextVagrantAdmission);return n;}
+    @Override public NBTTagCompound writeToNBT(NBTTagCompound n){n.setTag("parked",parked);n.setTag("recruited",recruited);n.setTag("imported",imported);n.setTag("fatalities",fatalities);n.setTag("factions",factions);n.setLong("nextHumanAdmission",nextHumanAdmission);n.setLong("nextVagrantAdmission",nextVagrantAdmission);n.setBoolean("restartCohortMigrated",restartCohortMigrated);return n;}
 }

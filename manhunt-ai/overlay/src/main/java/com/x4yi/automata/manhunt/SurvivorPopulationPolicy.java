@@ -8,11 +8,19 @@ public final class SurvivorPopulationPolicy {
     public static boolean factionSlot(boolean vagrant,int humans,int vagrants,int target){return humans+vagrants<6&&(vagrant?vagrants==0:humans<Math.min(5,capacity(target)));}
     /** Non-owners may occupy only unreserved seats, including when a respawn is not due yet. */
     static boolean unreservedSlot(boolean vagrant,int humans,int vagrants,int target,int humanSeats,int vagrantSeats){
-        return factionSlot(vagrant,humans+Math.min(5,Math.max(0,humanSeats)),vagrants+Math.min(1,Math.max(0,vagrantSeats)),target);
+        int h=Math.min(Math.max(0,humanSeats),availableReturnSeats(false,humans,vagrants,target));
+        int v=Math.min(Math.max(0,vagrantSeats),availableReturnSeats(true,humans+h,vagrants,target));
+        return factionSlot(vagrant,humans+h,vagrants+v,target);
     }
     static int availableReturnSeats(boolean vagrant,int humans,int vagrants,int target){
         int factionFree=vagrant?1-vagrants:Math.min(5,capacity(target))-humans;
         return Math.max(0,Math.min(factionFree,6-humans-vagrants));
+    }
+    static int deathReturnsAfterRestart(boolean vagrant,int humans,int vagrants,int target,int humanRestarts,int vagrantRestarts){
+        // Count only seats still physically available, so dormant humans can't suppress an empty vagrant seat.
+        int h=Math.min(Math.max(0,humanRestarts),availableReturnSeats(false,humans,vagrants,target));
+        int v=Math.min(Math.max(0,vagrantRestarts),availableReturnSeats(true,humans+h,vagrants,target));
+        return availableReturnSeats(vagrant,humans+h,vagrants+v,target);
     }
     public static int joinDelay(java.util.Random random){return 1200+random.nextInt(10801);}
     public static int capacity(int requested){return Math.max(0,Math.min(6,requested));}
