@@ -116,6 +116,8 @@ jobs:
           java -cp /tmp/manhunt-ai-test com.x4yi.automata.manhunt.VagrantTickProbeSelfTest
           javac -encoding UTF-8 -cp /tmp/manhunt-ai-test -d /tmp/manhunt-ai-test manhunt-ai/overlay/src/main/java/com/x4yi/automata/manhunt/HumanRespawnPolicy.java manhunt-ai/tests/HumanRespawnSelfTest.java
           java -cp /tmp/manhunt-ai-test com.x4yi.automata.manhunt.HumanRespawnSelfTest
+          javac -encoding UTF-8 -cp /tmp/manhunt-ai-test -d /tmp/manhunt-ai-test manhunt-ai/overlay/src/main/java/com/x4yi/automata/manhunt/VagrantCeilingEscape.java manhunt-ai/tests/VagrantCeilingEscapeSelfTest.java
+          java -cp /tmp/manhunt-ai-test com.x4yi.automata.manhunt.VagrantCeilingEscapeSelfTest
       - name: Build and test
         working-directory: automata-upstream
         run: bash gradlew build --no-daemon

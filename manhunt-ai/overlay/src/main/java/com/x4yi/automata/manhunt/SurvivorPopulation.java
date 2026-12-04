@@ -93,8 +93,7 @@ final class SurvivorPopulation {
             for(WorldServer loaded:server.worlds)if(loaded!=null)SurvivorRoster.get(loaded);
             String name=freshName(server,world,service);
             if(name==null){reinforcementStatus="no unused name";nextReinforcement=tick+6000;return;}
-            BlockPos site=pickSite(world,service,true);
-            if(site==null)site=world.getSpawnPoint();
+            BlockPos site=pickSite(world,service,true,false);
             if(site!=null&&service.autoSpawn(server,world,name,site,siegeKit)){
                 if(camp==null)camp=site;
                 pendingReinforcements=SurvivorPopulationPolicy.completeReinforcement(pendingReinforcements);
@@ -118,7 +117,7 @@ final class SurvivorPopulation {
         if(death){cooldown.remove(k);}
         else cooldown.put(k,tick+6000);
     }
-    void reset(){config=null;tick=0;nextRespawn=0;nextRestore=100;nextVagrantAttempt=100;respawnCursor=0;nextJoin=SurvivorPopulationPolicy.joinDelay(random);failures=0;camp=null;pendingReinforcements=0;nextReinforcement=0;reinforcementStatus="idle";sample=0;candidateCursor=0;resumeCursor=0;suppressed.clear();cooldown.clear();deaths.clear();}
+    void reset(){config=null;tick=0;nextRespawn=0;nextRestore=100;nextVagrantAttempt=100;respawnCursor=0;humanRespawnSearchRetry.clear();nextJoin=SurvivorPopulationPolicy.joinDelay(random);failures=0;camp=null;pendingReinforcements=0;nextReinforcement=0;reinforcementStatus="idle";sample=0;candidateCursor=0;resumeCursor=0;suppressed.clear();cooldown.clear();deaths.clear();}
     void tick(MinecraftServer server,SurvivorService service,boolean stressed){
         tick+=20;init();
         WorldServer ow=server.getWorld(0);
@@ -135,7 +134,7 @@ final class SurvivorPopulation {
         if(ow!=null&&enabled&&!stressed&&autoVagrants&&target>0&&Loader.isModLoaded("srpcotesia")&&tick>=nextVagrantAttempt&&SurvivorPopulationPolicy.factionSlot(true,service.activeHumans(),service.activeVagrants(),target)){
             nextVagrantAttempt=tick+1200;
             if(SurvivorRoster.get(ow).admissionReady(true,System.currentTimeMillis())){
-                String name=freshName(server,ow,service);BlockPos site=pickSite(ow,service,false);
+                String name=freshName(server,ow,service);BlockPos site=pickSite(ow,service,false,true);
                 try{if(name!=null&&site!=null&&service.autoSpawn(server,ow,name,site,false,true)){status="vagrant joined "+name;return;}}
                 catch(Exception|LinkageError ex){AutomataMod.LOGGER.warn("Manhunt AI vagrant recruitment deferred",ex);}
             }
@@ -157,8 +156,8 @@ final class SurvivorPopulation {
                 if(service.parkedElsewhere(server,k)){status="parked "+full+" in another dimension";continue;}
                 var death=roster.death(k);
                 if(death.getBoolean("pending")){status="respawn pending for "+full;continue;}
-                BlockPos site=pickSite(world,service,false);
-                if(site==null)site=world.getSpawnPoint();
+                BlockPos site=pickSite(world,service,false,false);
+                if(site==null){status="waiting for safe loaded site";break;}
                 if(service.autoSpawn(server,world,full,site,siegeKit)){if(camp==null)camp=site;success();return;}status="spawn denied for "+full;
             }catch(Exception | LinkageError ex){
                 cooldown.put(k,tick+6000);
@@ -235,7 +234,7 @@ final class SurvivorPopulation {
         status="director error";if(++failures==1)AutomataMod.LOGGER.warn("Manhunt AI population director temporarily paused",ex);
     }
     private void success(){failures=0;status="joined";nextJoin=tick+72000+random.nextInt(1201);}
-    private BlockPos pickSite(WorldServer world,SurvivorService service,boolean reinforcement){
+    private BlockPos pickSite(WorldServer world,SurvivorService service,boolean reinforcement,boolean vagrant){
         BlockPos origin=camp!=null?camp:service.overworldCamp(world);
         if(origin!=null)camp=origin;
         if(origin==null||reinforcement){BlockPos bro=service.broAnchor(world);if(bro!=null)origin=bro;}
@@ -271,6 +270,7 @@ final class SurvivorPopulation {
                 if(score<=bestScore)continue;
                 if(!world.getEntitiesWithinAABB(EntityLivingBase.class,new AxisAlignedBB(p).grow(failures>=4?12:failures>=2?16:24),e->e.isEntityAlive()&&ManhuntCompat.isHostile(e)).isEmpty())continue;
                 if(!world.getEntitiesWithinAABB(net.minecraft.entity.player.EntityPlayer.class,new AxisAlignedBB(p).grow(4),e->!(e instanceof SurvivorPlayer)).isEmpty())continue;
+                if(!vagrant&&!service.safeHumanAdmission(world,p))continue;
                 best=p;bestScore=score;
             }
         }

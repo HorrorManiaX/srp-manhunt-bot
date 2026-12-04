@@ -26,6 +26,9 @@ final class HumanRespawnPolicy {
         }
         return false;
     }
+    static <T> boolean admitRecruit(T site,boolean vagrant,Predicate<T> safe){
+        return site!=null&&(vagrant||safe.test(site));
+    }
     static boolean usesSafeFallback(boolean vagrant,boolean bed,boolean escape){return !vagrant&&!bed&&!escape;}
     static Site select(Site origin,int radius,Site lastDeath,Predicate<Site> safe){
         int limit=Math.max(0,Math.min(MAX_RADIUS,radius));

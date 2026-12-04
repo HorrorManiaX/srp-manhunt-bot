@@ -1090,9 +1090,10 @@ public final class SurvivorService extends CommandBase {
         name=plainName(name);
         if(vagrant&&activeVagrants()>0)return false;
         String k=key(name);if(SurvivorRoster.get(world).retired(k)||bots.size()>=MAX||activeName(name)||server.getPlayerList().getPlayerByUsername(name)!=null||pos==null)return false;
+        if(!HumanRespawnPolicy.admitRecruit(pos,vagrant,site->safeHumanAdmission(world,site)))return false;
         UUID uuid=UUID.nameUUIDFromBytes(("ManhuntAI:"+name).getBytes(StandardCharsets.UTF_8));
         SurvivorPlayer bot=new SurvivorPlayer(server,world,new GameProfile(uuid,name),pos);
-        if(!prepareLogin(world,bot)){bot.cancelPlanning();return false;}
+        if(!prepareRespawnLogin(world,bot,!vagrant)){bot.cancelPlanning();return false;}
         SurvivorRoster roster=SurvivorRoster.get(world);
         if(roster.recruited(k)){bot.inventory.clear();}
         else if(siegeKit&&!vagrant)bot.equipSiegeStarter();
@@ -1182,12 +1183,15 @@ public final class SurvivorService extends CommandBase {
         var originSite=new HumanRespawnPolicy.Site(origin.getX(),origin.getY(),origin.getZ());
         var deathSite=last==null?null:new HumanRespawnPolicy.Site(last.getX(),last.getY(),last.getZ());
         var site=HumanRespawnPolicy.select(originSite,server.getSpawnRadius(world),deathSite,s->
-            HumanRespawnPolicy.safeSite(s,cell->cleanRespawnBlock(world,respawnBlock(cell)),
-                cell->standingRespawnCell(world,respawnBlock(cell)),
-                cell->humanRespawnClearOfEntities(world,respawnBlock(cell))));
+            safeHumanAdmission(world,respawnBlock(s)));
         return site==null?null:respawnBlock(site);
     }
     private static BlockPos respawnBlock(HumanRespawnPolicy.Site site){return new BlockPos(site.x(),site.y(),site.z());}
+    boolean safeHumanAdmission(WorldServer world,BlockPos at){
+        var site=new HumanRespawnPolicy.Site(at.getX(),at.getY(),at.getZ());
+        return HumanRespawnPolicy.safeSite(site,cell->cleanRespawnBlock(world,respawnBlock(cell)),
+            cell->standingRespawnCell(world,respawnBlock(cell)),cell->humanRespawnClearOfEntities(world,respawnBlock(cell)));
+    }
     private boolean humanRespawnClearOfEntities(WorldServer world,BlockPos at){
         if(occupied(world,at)||!world.checkNoEntityCollision(respawnBody(at)))return false;
         return world.getEntitiesWithinAABB(net.minecraft.entity.EntityLivingBase.class,

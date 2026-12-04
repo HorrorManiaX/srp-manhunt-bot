@@ -1184,9 +1184,41 @@ public final class SurvivorPlayer extends EntityPlayerMP {
             +" levitation="+isPotionActive(net.minecraft.init.MobEffects.LEVITATION)
             +" motion="+motionX+","+motionY+","+motionZ+" tickStage="+latestPhysicalTick;
     }
+    private VagrantCeilingEscape.Direction ceilingEscapeTarget;
+    private int ceilingEscapeUntil,ceilingEscapeRetry;
+    private double ceilingEscapeStartY;
+    private boolean steerFromClimbCeiling(boolean movingIntent,boolean stalled){
+        if(!movingIntent||onGround||!isEntityAlive()||isSneaking()||isInWater()||isInLava()
+            ||isOnLadder()||isRiding()||isElytraFlying()||capabilities.isFlying||hasNoGravity()
+            ||isPotionActive(net.minecraft.init.MobEffects.LEVITATION)||getHealth()<12){
+            ceilingEscapeTarget=null;return false;
+        }
+        if(ceilingEscapeTarget==null){
+            if(!stalled||stressed||age<ceilingEscapeRetry||fallDistance>1
+                ||!VagrantCeilingEscape.nativeLift(motionY,motionX,motionZ))return false;
+            ceilingEscapeRetry=age+200;
+            var direction=VagrantCeilingSteering.plan(world,getEntityBoundingBox());
+            if(direction==null)return false;
+            ceilingEscapeTarget=new VagrantCeilingEscape.Direction(posX+direction.x(),posZ+direction.z());
+            ceilingEscapeStartY=posY;
+            ceilingEscapeUntil=age+16;
+            SurvivorTrace.event(this,"vagrant_ceiling_escape","collision-checked lateral movement");
+        }
+        if(age>=ceilingEscapeUntil||Math.abs(posY-ceilingEscapeStartY)>.065||motionY<-.02){
+            ceilingEscapeTarget=null;return false;
+        }
+        double dx=ceilingEscapeTarget.x()-posX,dz=ceilingEscapeTarget.z()-posZ,dist=Math.hypot(dx,dz);
+        if(dist<.08||!VagrantCeilingSteering.corridor(world,getEntityBoundingBox(),dx/dist*.12,dz/dist*.12)){
+            ceilingEscapeTarget=null;return false;
+        }
+        var input=VagrantCeilingEscape.input(new VagrantCeilingEscape.Direction(dx,dz),rotationYaw);
+        moveStrafing=(float)input.x();moveForward=(float)input.z();
+        navigation="vagrant recovery: steer away from blocked climb";return true;
+    }
     private boolean recoverVagrantMovement(boolean movingIntent){
         boolean wasEscalated=vagrantRecovery.escalated();
-        if(vagrantRecovery.observe(age,movingIntent,posX,posY,posZ)){
+        boolean stalled=vagrantRecovery.observe(age,movingIntent,posX,posY,posZ);
+        if(stalled){
             BlockPos failed=vagrantNavGoal;
             if(vagrantWander!=null)vagrantVisited.put(vagrantWander.toImmutable(),age+2400);
             while(vagrantVisited.size()>32)vagrantVisited.remove(vagrantVisited.keySet().iterator().next());
@@ -1198,6 +1230,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
                 AutomataMod.LOGGER.warn("ManhuntAI diagnostic {} {}",getName(),evidence);
             }
         }
+        if(steerFromClimbCeiling(movingIntent,stalled))return true;
         if(!vagrantRecovery.inWindow(age)){physicalGoal=null;return false;}
         if(!vagrantRecovery.mayTry(age)&&physicalGoal==null)return false;
         vagrantRecovery.attempted(age,stressed);
@@ -1293,7 +1326,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
             catch(RuntimeException|LinkageError ex){if(age==1)AutomataMod.LOGGER.debug("AI inventory advancement unavailable",ex);}
         }
         if(ManhuntCompat.isParasite(this)){driveVagrant();return;}
-        if(vagrantMode){vagrantMode=false;vagrantTarget=null;vagrantWander=null;invalidateRoute();}
+        if(vagrantMode){vagrantMode=false;vagrantTarget=null;vagrantWander=null;ceilingEscapeTarget=null;invalidateRoute();}
         if(bridgeSneak){setSneaking(false);bridgeSneak=false;}
         if(age>=nextTraceSnapshot){nextTraceSnapshot=age+200;SurvivorTrace.event(this,"snapshot",progressReport()+"\nterrain="+traceTerrain(getPosition())+" ground="+onGround+" motion="+motionX+","+motionY+","+motionZ+" strategy="+SurvivorNeuralPlanner.connectionStatus());}
         // The campaign owns development; Ollama is no longer allowed to change actions.

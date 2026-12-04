@@ -13,6 +13,10 @@ public final class HumanRespawnSelfTest {
         var safe=new Site(8,65,0);
         // Replay the measured infected material immediately under the clear body on Y=73.
         var mouth=new Site(0,72,0);
+        must(!admitRecruit(null,false,q->true),"fresh humans may not fall back to raw world spawn");
+        must(!admitRecruit(infectedRoof,false,q->!q.equals(infectedRoof)),"fresh humans cannot bypass the safety test");
+        must(admitRecruit(safe,false,safe::equals),"a certified loaded human site is admitted");
+        must(admitRecruit(infectedRoof,true,q->false),"native vagrant admission is unchanged");
         must(!safeSite(infectedRoof,q->!q.equals(mouth),q->true,q->true),"collision-free infected roof is unsafe");
         must(!safeSite(safe,q->true,q->q.z()==0&&q.x()>=8,q->true),"one corridor isn't enough");
         must(!safeSite(safe,q->true,q->true,q->false),"living danger or occupancy rejects a clear site");
