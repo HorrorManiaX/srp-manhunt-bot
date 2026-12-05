@@ -790,6 +790,54 @@ public final class SurvivorPlayer extends EntityPlayerMP {
     boolean requestFieldBench(BlockPos pos){
         return requestBuild(pos,new net.minecraft.util.ResourceLocation("minecraft:crafting_table"),true);
     }
+    private int nextWaterFieldBench;
+    /** A carried table can replace a shallow flow through normal survival interaction. */
+    boolean tryWaterFieldBench(BlockPos here){
+        if(age<nextWaterFieldBench||!autonomousEnabled()||stressed||target!=null||dangerousHere()||recoveringNavigation
+            ||buildGoal!=null||!onGround||!isInWater()||getAir()<290
+            ||isSpectator()||capabilities.isCreativeMode||!fieldBenchFlow(here))return false;
+        int slot=-1;
+        for(int i=0;i<36;i++)if(!inventory.getStackInSlot(i).isEmpty()
+            &&inventory.getStackInSlot(i).getItem()==net.minecraft.item.Item.getItemFromBlock(net.minecraft.init.Blocks.CRAFTING_TABLE)){
+            slot=i;break;
+        }
+        if(slot<0)return false;
+        for(EnumFacing side:EnumFacing.HORIZONTALS){
+            BlockPos p=here.offset(side),base=p.down();
+            // Never activate a container or another interactive tile as placement support.
+            if(!fieldBenchFlow(p)||!world.getWorldBorder().contains(p)
+                ||world.getBlockState(base).getBlock().hasTileEntity(world.getBlockState(base))
+                ||getEntityBoundingBox().intersects(new net.minecraft.util.math.AxisAlignedBB(p))
+                ||!SurvivorPermissions.allowed(this,p,true)||!SurvivorPermissions.allowed(this,base,true))continue;
+            var top=new net.minecraft.util.math.Vec3d(p.getX()+.5,p.getY(),p.getZ()+.5);
+            var eyes=getPositionEyes(1F);
+            if(eyes.squareDistanceTo(top)>9)continue;
+            var hit=world.rayTraceBlocks(eyes,top.add(0,-.01,0),false,false,false);
+            if(hit==null||!base.equals(hit.getBlockPos())||hit.sideHit!=EnumFacing.UP)continue;
+            nextWaterFieldBench=age+120;
+            lookAt(top.x,top.y,top.z);equipInventorySlot(slot);
+            if(!SurvivorPermissions.interact(this,base))return false;
+            int before=getHeldItemMainhand().getCount();
+            var result=interactionManager.processRightClickBlock(this,world,getHeldItemMainhand(),EnumHand.MAIN_HAND,base,EnumFacing.UP,.5f,1f,.5f);
+            if(result!=EnumActionResult.SUCCESS||world.getBlockState(p).getBlock()!=net.minecraft.init.Blocks.CRAFTING_TABLE
+                ||getHeldItemMainhand().getCount()>=before)return false;
+            swingArm(EnumHand.MAIN_HAND);placedBlocks++;
+            var mem=SurvivorMemory.get((WorldServer)world);
+            mem.count(getUniqueID(),"placed");mem.protectStructure(world.provider.getDimension(),p,world.getTotalWorldTime());
+            work.confirmPlacedBench(p);
+            SurvivorTrace.event(this,"water_field_bench","placed carried workstation via native interaction");
+            return true;
+        }
+        return false;
+    }
+    private boolean fieldBenchFlow(BlockPos p){
+        if(!world.isBlockLoaded(p)||!world.isBlockLoaded(p.up())||!world.isBlockLoaded(p.down())
+            ||!world.isAirBlock(p.up())||!CellClassifier.isSolidSupport(world,p.down()))return false;
+        var state=world.getBlockState(p);
+        if(state.getBlock()!=net.minecraft.init.Blocks.WATER&&state.getBlock()!=net.minecraft.init.Blocks.FLOWING_WATER)return false;
+        int level=state.getValue(net.minecraft.block.BlockLiquid.LEVEL);
+        return level>=1&&level<=7&&!SurvivorTerrain.hazardous(world,p.down());
+    }
     boolean requestFieldFurnace(BlockPos pos){
         return requestBuild(pos,new net.minecraft.util.ResourceLocation("minecraft:furnace"),true);
     }

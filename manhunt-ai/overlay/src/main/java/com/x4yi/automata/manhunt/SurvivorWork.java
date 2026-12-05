@@ -454,6 +454,10 @@ final class SurvivorWork {
         }
         return false;
     }
+    void confirmPlacedBench(BlockPos p){
+        bench=p;destination=null;
+        memory().note(bot.getUniqueID(),"bench",p,world().getTotalWorldTime());
+    }
     private boolean ensureBench(){
         if(SurvivorCrafting.nearbyBench(bot)){destination=null;return true;}
         if(bench!=null && !rejected(bench) && bench.distanceSq(bot.getPosition())<40*40&&world().isBlockLoaded(bench)&&world().getBlockState(bench).getBlock()==Blocks.CRAFTING_TABLE){destination=adjacent(bench);if(destination!=null&&!rejected(destination))return false;bench=null;}
@@ -467,6 +471,7 @@ final class SurvivorWork {
                 return false;
             }
         }
+        if(bot.tryWaterFieldBench(bot.getPosition()))return SurvivorCrafting.nearbyBench(bot);
         return false;
     }
     void plan(boolean stressed){
