@@ -94,6 +94,40 @@ public final class SurvivorTerrain {
         }
         return null;
     }
+    static SurvivorContinuousPhysics.Pose findFlatCornerPocket(World w,SurvivorContinuousPhysics.Pose from,SurvivorContinuousPhysics.Pose goal){
+        double dx=goal.x()-from.x(),dz=goal.z()-from.z(),d=Math.hypot(dx,dz);
+        if(d<.40||d>2.25)return null;
+        var space=SurvivorPhysicsSnapshot.liveSpace(w);
+        long limit=System.nanoTime()+1_750_000L;
+        for(double dist:new double[]{.80,.96})for(int heading=0;heading<8;heading++){
+            if(System.nanoTime()>=limit)return null;
+            double angle=heading*Math.PI/4,ux=Math.cos(angle),uz=Math.sin(angle);
+            if(Math.abs((ux*dx+uz*dz)/d)>.56)continue;
+            var pocket=new SurvivorContinuousPhysics.Pose(from.x()+ux*dist,from.y(),from.z()+uz*dist);
+            if(Math.hypot(goal.x()-pocket.x(),goal.z()-pocket.z())>2.45)continue;
+            if(flatCornerSegment(w,space,from,pocket)&&flatCornerSegment(w,space,pocket,goal))return pocket;
+        }
+        return null;
+    }
+    static boolean flatCornerSegment(World w,SurvivorContinuousPhysics.Space space,SurvivorContinuousPhysics.Pose from,SurvivorContinuousPhysics.Pose to){
+        double y=from.y(),dx=to.x()-from.x(),dz=to.z()-from.z();
+        if(y<1||y>253||Math.abs(to.y()-y)>.025)return false;
+        int n=Math.max(1,(int)Math.ceil(Math.hypot(dx,dz)/.14));
+        double r=SurvivorContinuousPhysics.HALF;
+        for(int i=0;i<=n;i++){
+            double x=from.x()+dx*i/n,z=from.z()+dz*i/n;
+            var feet=new BlockPos(x,y-.025,z);
+            for(BlockPos q:BlockPos.getAllInBox(new BlockPos(x-r,y-.025,z-r),new BlockPos(x+r,y+1.79,z+r)))
+                if(hazardous(w,q)||!w.getWorldBorder().contains(q)||w.getBlockState(q).getMaterial().isLiquid())return false;
+            // Flat support at the centre, not just a remote sliver beneath the edge.
+            boolean stands=false;
+            for(var b:space.boxes(feet.getX(),feet.getY(),feet.getZ()))
+                if(Math.abs(feet.getY()+b.Y()-y)<=.025&&x>=feet.getX()+b.x()&&x<=feet.getX()+b.X()
+                   &&z>=feet.getZ()+b.z()&&z<=feet.getZ()+b.Z()){stands=true;break;}
+            if(!stands)return false;
+        }
+        return SurvivorContinuousPhysics.swept(space,from,to);
+    }
     static byte liveCell(World w,BlockPos p){
         if(!w.isBlockLoaded(p))return com.x4yi.automata.navigation.BlockCellType.UNLOADED;
         var s=w.getBlockState(p);return snapshotCell(w,p,s,CellClassifier.classify(w,p,s));

@@ -508,6 +508,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
     private SurvivorGoals.Goal submittedSearchGoal;
     private void invalidateRoute() {
         submittedSearchGoal=null;
+        clearCornerRejoin();
         resetRouteDig();
         cancelled.set(true);
         cancelled = new AtomicBoolean();
@@ -1355,7 +1356,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         }
         if(steerFromClimbCeiling(movingIntent,stalled))return true;
         if(stalled&&movingIntent&&!stressed&&getHealth()<12
-            &&(age>=nextVagrantWallProbe||recentCorner(getPosition())&&age>=nextVagrantShortProbe)
+            &&(age>=nextVagrantWallProbe||age>=nextVagrantShortProbe)
             &&!isInWater()&&!isInLava()&&!isOnLadder()&&!isRiding()&&!isElytraFlying()
             &&!capabilities.isFlying&&!hasNoGravity()&&fallDistance<1
             &&!isPotionActive(net.minecraft.init.MobEffects.LEVITATION)
@@ -1377,7 +1378,8 @@ public final class SurvivorPlayer extends EntityPlayerMP {
                 vagrantWallDescent=null;
             }else{
                 if(longProbe)SurvivorTrace.event(this,"vagrant_wall_descent_refused","no checked wall descent; planner_us="+workMicros);
-                if(getHealth()>=2&&fallDistance<.2f&&!isSneaking()){
+                // Retry a bounded short check independently of the expensive wall search.
+                if(age>=nextVagrantShortProbe&&getHealth()>=2&&fallDistance<.2f&&!isSneaking()){
                     nextVagrantShortProbe=age+200;
                     var shortPlan=VagrantCeilingSteering.shortDrop(VagrantCeilingSteering.volume(world),getEntityBoundingBox());
                     if(shortPlan!=null){
@@ -2657,6 +2659,60 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         if(valid){checkedJump=packed;checkedJumpStep=step;}
         return valid;
     }
+    private SurvivorContinuousPhysics.Pose cornerPocket;
+    private PathResult cornerPath;
+    private int cornerStep,cornerDeadline,cornerProgressAt,nextCornerScan;
+    private double cornerBest;
+    private boolean mayRejoinCorner(){
+        return !vagrantMode&&!recoveringNavigation&&physicalGoal==null&&!stressed
+            &&target==null&&age>=alertUntil&&age>=srpRetreatUntil&&age>=withdrawalHoldUntil
+            &&hurtTime==0&&onGround&&!isInWater()&&!isOnLadder()&&!dangerousHere();
+    }
+    private boolean startCornerRejoin(double x,double y,double z){
+        if(age<nextCornerScan||!mayRejoinCorner()||Math.abs(posY-y)>.025)return false;
+        nextCornerScan=age+80;
+        var from=new SurvivorContinuousPhysics.Pose(posX,y,posZ);
+        var goal=new SurvivorContinuousPhysics.Pose(x,y,z);
+        var pocket=SurvivorTerrain.findFlatCornerPocket(world,from,goal);
+        if(pocket==null)return false;
+        cornerPocket=pocket;cornerPath=path;cornerStep=step;cornerDeadline=age+32;cornerProgressAt=age;
+        cornerBest=Math.hypot(pocket.x()-posX,pocket.z()-posZ);
+        SurvivorTrace.event(this,"corner_rejoin","starting bounded lateral walk");
+        return true;
+    }
+    private void clearCornerRejoin(){cornerPocket=null;cornerPath=null;}
+    private boolean continueCornerRejoin(long packed,double x,double y,double z){
+        if(cornerPocket==null)return false;
+        if(cornerPath!=path||cornerStep!=step||path.getAction(step)!=PathNodeAction.WALK||!mayRejoinCorner()){
+            clearCornerRejoin();return false;
+        }
+        double dx=cornerPocket.x()-posX,dz=cornerPocket.z()-posZ,d=Math.hypot(dx,dz);
+        var from=new SurvivorContinuousPhysics.Pose(posX,posY,posZ);
+        if(Math.abs(y-posY)>.025||age>=cornerDeadline||age-cornerProgressAt>=13){
+            clearCornerRejoin();rejectRouteStep(packed,"lateral rejoin expired");return true;
+        }
+        if(d<=.085){
+            var goal=new SurvivorContinuousPhysics.Pose(x,y,z);
+            boolean valid=SurvivorTerrain.flatCornerSegment(world,SurvivorPhysicsSnapshot.liveSpace(world),from,goal);
+            clearCornerRejoin();
+            if(valid){SurvivorTrace.event(this,"corner_rejoin","actual side pocket reached");return false;}
+            rejectRouteStep(packed,"lateral rejoin exit changed");return true;
+        }
+        if(d<cornerBest-.045){cornerBest=d;cornerProgressAt=age;}
+        setSprinting(false);moveForward=moveStrafing=0;
+        lookAt(cornerPocket.x(),posY+getEyeHeight(),cornerPocket.z());
+        float yaw=(float)Math.toDegrees(Math.atan2(dz,dx))-90F;
+        if(Math.abs(MathHelper.wrapDegrees(yaw-rotationYaw))>=7)return true;
+        double stride=Math.min(d,.19),a=Math.toRadians(rotationYaw);
+        double sx=-Math.sin(a)*stride,sz=Math.cos(a)*stride;
+        var projected=new SurvivorContinuousPhysics.Pose(posX+sx,posY,posZ+sz);
+        if(!SurvivorTerrain.flatCornerSegment(world,SurvivorPhysicsSnapshot.liveSpace(world),from,projected)
+           ||!SurvivorTerrain.routeWalk(this,sx,sz)){
+            clearCornerRejoin();rejectRouteStep(packed,"lateral rejoin footing changed");return true;
+        }
+        moveForward=d<.28?.21f:.42f;
+        return true;
+    }
     private void followPath() {
         while(step<path.length()){
             long packed=path.getStep(step);
@@ -2669,6 +2725,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
             double dx=p.getX()+.5-posX,dz=p.getZ()+.5-posZ,dy=feet-posY;
             double distance=Math.hypot(dx,dz);
             byte action=path.getAction(step);
+            if(continueCornerRejoin(packed,p.getX()+.5,feet,p.getZ()+.5))return;
             if(movementWatch.routeStalled(packed,Math.hypot(distance,dy),age,routeDig!=null)){
                 rejectRouteStep(packed,"route step made no progress");return;
             }
@@ -2738,6 +2795,8 @@ public final class SurvivorPlayer extends EntityPlayerMP {
                         if(ax*ux+az*uz<=0||!SurvivorTerrain.routeWalk(this,ax*.22,az*.22))continue;
                         lookAt(posX+ax,posY+getEyeHeight(),posZ+az);moveForward=.35f;return;
                     }
+                    if(path.getAction(step)==PathNodeAction.WALK&&failure.startsWith("body collision")
+                       &&startCornerRejoin(p.getX()+.5,feet,p.getZ()+.5))return;
                     rejectRouteStep(packed,"unsafe walking step: "+failure);return;
                 }
             }
