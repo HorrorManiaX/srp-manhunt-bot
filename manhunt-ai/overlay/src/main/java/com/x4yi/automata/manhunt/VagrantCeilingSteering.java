@@ -42,6 +42,27 @@ final class VagrantCeilingSteering {
             return landing(world,near)&&landing(world,body.offset(dx,0,dz))&&landing(world,far);
         });
     }
+    // Tiny, separate low-health escape option. A fixed short input pulse may detach
+    // both sides of a corner before hitting the next head-height collision.
+    static VagrantCeilingEscape.Direction shortDrop(Volume world,AxisAlignedBB body){
+        if(!world.knownDry(body)||!world.collisions(body.contract(EPS,EPS,EPS)).isEmpty()
+            ||!touchesWall(world,body))return null;
+        double up=.15;
+        for(var block:world.collisions(body.expand(0,up,0)))up=block.calculateYOffset(body,up);
+        if(up>.01)return null;
+        return VagrantCeilingEscape.select((dx,dz)->{
+            double len=Math.hypot(dx,dz),nx=dx/len,nz=dz/len;
+            var near=body.offset(nx*.009,0,nz*.009);
+            var swept=body.expand(nx*.31,0,nz*.31);
+            if(!world.knownDry(swept)||!world.collisions(swept.contract(EPS,EPS,EPS)).isEmpty()
+                ||touchesWall(world,near))return false;
+            for(int i=0;i<=6;i++){
+                double d=.009+i*.05;
+                if(!landing(world,body.offset(nx*d,0,nz*d),1.45))return false;
+            }
+            return true;
+        });
+    }
     static boolean corridor(World world,AxisAlignedBB body,double dx,double dz){
         var swept=body.expand(dx,0,dz);
         return knownDry(world,swept)&&world.getCollisionBoxes(null,swept.contract(EPS,EPS,EPS)).isEmpty();
@@ -54,13 +75,16 @@ final class VagrantCeilingSteering {
         return false;
     }
     private static boolean landing(Volume world,AxisAlignedBB body){
-        double down=-(VagrantCeilingEscape.MAX_DROP+.02);
+        return landing(world,body,VagrantCeilingEscape.MAX_DROP);
+    }
+    private static boolean landing(Volume world,AxisAlignedBB body,double maximumDrop){
+        double down=-(maximumDrop+.02);
         var shaft=body.expand(0,down,0);
         if(!world.loaded(shaft))return false;
         var blocks=world.collisions(shaft);
         var inset=body.contract(EPS,0,EPS);
         for(var b:blocks)down=b.calculateYOffset(inset,down);
-        if(!VagrantCeilingEscape.floor(-down,false)||!world.knownDry(body.expand(0,down-.001,0)))return false;
+        if(-down>maximumDrop||!VagrantCeilingEscape.floor(-down,false)||!world.knownDry(body.expand(0,down-.001,0)))return false;
         double floor=body.minY+down;
         // Don't accept an isolated corner chip as a landing. The centre and four
         // inset foot points must meet collision surfaces on the actual landing plane.

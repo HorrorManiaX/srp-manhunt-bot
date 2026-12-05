@@ -1073,6 +1073,32 @@ public final class SurvivorPlayer extends EntityPlayerMP {
     private int nextVagrantTargetScan,nextVagrantWander,vagrantRouteFailures;
     private BlockPos vagrantNavGoal;
     private int vagrantNavSince;
+    private BlockPos vagrantRecentCorner;
+    private int vagrantCornerUntil, nextVagrantShortProbe;
+    private static double cornerDistanceSq(BlockPos corner,double x,double z){
+        double dx=x-corner.getX()-.5,dz=z-corner.getZ()-.5;
+        return dx*dx+dz*dz;
+    }
+    private boolean recentCorner(BlockPos p){
+        return vagrantRecentCorner!=null&&age<vagrantCornerUntil
+            &&Math.abs(p.getY()-vagrantRecentCorner.getY())<=2
+            &&cornerDistanceSq(vagrantRecentCorner,p.getX()+.5,p.getZ()+.5)<4;
+    }
+    private boolean wouldReenterCorner(BlockPos step){
+        return recentCorner(step)&&cornerDistanceSq(vagrantRecentCorner,step.getX()+.5,step.getZ()+.5)+.1
+            <cornerDistanceSq(vagrantRecentCorner,posX,posZ);
+    }
+    private it.unimi.dsi.fastutil.longs.Long2FloatOpenHashMap vagrantPathPenalties(BlockPos goal){
+        var out=pathPenalties(goal);
+        if(vagrantRecentCorner!=null&&age<vagrantCornerUntil){
+            BlockPos c=vagrantRecentCorner;
+            for(int x=-1;x<=1;x++)for(int z=-1;z<=1;z++)for(int y=-2;y<=2;y++){
+                long key=PackedPos.pack(c.getX()+x,c.getY()+y,c.getZ()+z);
+                out.put(key,Math.max(80,out.get(key)));
+            }
+        }
+        return out;
+    }
     private void navigateVagrant(BlockPos goal){
         if(goal==null)return;
         if(vagrantNavGoal==null||vagrantNavGoal.distanceSq(goal)>16){
@@ -1095,7 +1121,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         if(pending==null&&age>=nextPlan&&(onGround||isInWater()||isOnLadder())&&world.isBlockLoaded(vagrantNavGoal)){
             nextPlan=age+15;submittedAt=age;submittedFrom=getPosition();submittedGoal=vagrantNavGoal;plannedGoal=vagrantNavGoal;cancelled=new AtomicBoolean();
             pending=PathfindingExecutor.submitServerGoal(world,getPosition(),vagrantNavGoal,2,
-                new PathfindingSettings(false,true,false,SurvivorSpatialPolicy.nodeBudget(stressed,searchDifficulty),2,0,SurvivorSpatialPolicy.timeBudget(stressed,searchDifficulty),true),cancelled,pathPenalties(vagrantNavGoal),null,new SurvivorContinuousPhysics.Pose(posX,posY,posZ),navigationPhysicsProfile());
+                new PathfindingSettings(false,true,false,SurvivorSpatialPolicy.nodeBudget(stressed,searchDifficulty),2,0,SurvivorSpatialPolicy.timeBudget(stressed,searchDifficulty),true),cancelled,vagrantPathPenalties(vagrantNavGoal),null,new SurvivorContinuousPhysics.Pose(posX,posY,posZ),navigationPhysicsProfile());
             navigation="vagrant path planning";
             SurvivorTrace.event(this,"vagrant_path_request","goal="+vagrantNavGoal);
         }else if(pending==null)walkLocal(vagrantNavGoal);
@@ -1120,7 +1146,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
             BlockPos col=here.add(Math.round(Math.cos(a)*radius),0,Math.round(Math.sin(a)*radius));
             for(int dy:new int[]{0,1,-1,3,-3,6,-6}){
                 BlockPos p=col.up(dy);
-                if(!standable(p))continue;
+                if(recentCorner(p)||!standable(p))continue;
                 double score=radius-Math.abs(dy)*2-memory.areaPenalty(getUniqueID(),dim,p,now);
                 for(BlockPos old:vagrantVisited.keySet())if(old.distanceSq(p)<64)score-=50;
                 if(vagrantContact!=null&&age<vagrantContactUntil)score-=Math.sqrt(p.distanceSq(vagrantContact))*.5;
@@ -1138,7 +1164,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
             BlockPos col=here.add(Math.round(Math.cos(angle)*radius),0,Math.round(Math.sin(angle)*radius));
             for(int dy:new int[]{0,1,-1,2,-2}){
                 BlockPos p=col.up(dy);
-                if(!standable(p)||!world.getWorldBorder().contains(p)||vagrantVisited.containsKey(p))continue;
+                if(!standable(p)||!world.getWorldBorder().contains(p)||vagrantVisited.containsKey(p)||recentCorner(p))continue;
                 if(SurvivorTerrain.safeExits(world,p)>0){
                     int risk=memory.areaPenalty(getUniqueID(),dim,p,now);
                     if(risk==0)return p;
@@ -1223,8 +1249,38 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         navigation="vagrant recovery: steer away from blocked climb";return true;
     }
     private VagrantWallDescent vagrantWallDescent;
+    private VagrantCeilingEscape.Direction vagrantShortDrop;
+    private int vagrantShortDropUntil;
+    private double shortDropX,shortDropY,shortDropZ;
     private int nextVagrantWallProbe;
+    private boolean holdShortDrop(boolean movingIntent){
+        if(vagrantShortDrop==null)return false;
+        var d=vagrantShortDrop;
+        double n=Math.hypot(d.x(),d.z());
+        if(!movingIntent||onGround||!isEntityAlive()||age>=vagrantShortDropUntil
+            ||Math.hypot(posX-shortDropX,posZ-shortDropZ)>.20||posY>shortDropY+.02
+            ||posY<shortDropY-1.45||isInWater()||isInLava()||isOnLadder()||isRiding()
+            ||isSneaking()||hasNoGravity()||capabilities.isFlying||isElytraFlying()
+            ||!VagrantCeilingSteering.corridor(world,getEntityBoundingBox(),d.x()/n*.06,d.z()/n*.06)){
+            SurvivorTrace.event(this,"vagrant_short_drop_end",onGround?"landed":"released");
+            if(onGround&&posY<shortDropY-.5){
+                vagrantRecentCorner=new BlockPos(shortDropX,shortDropY,shortDropZ);
+                vagrantCornerUntil=age+2400;
+                vagrantWander=null;vagrantNavGoal=null;invalidateRoute();
+                localStep=null;nextVagrantWander=age;
+                vagrantRecovery.reset();
+            }
+            vagrantShortDrop=null;
+            return false;
+        }
+        var input=VagrantCeilingEscape.input(d,rotationYaw);
+        moveStrafing=(float)input.x();moveForward=(float)input.z();
+        setSprinting(false);
+        navigation="vagrant recovery: short dry corner descent";
+        return true;
+    }
     private boolean recoverVagrantMovement(boolean movingIntent){
+        if(holdShortDrop(movingIntent))return true;
         if(vagrantWallDescent!=null){
             if(vagrantWallDescent.tick(this,age,movingIntent)){
                 navigation="vagrant recovery: controlled wall descent";
@@ -1250,15 +1306,20 @@ public final class SurvivorPlayer extends EntityPlayerMP {
             }
         }
         if(steerFromClimbCeiling(movingIntent,stalled))return true;
-        if(stalled&&movingIntent&&!stressed&&age>=nextVagrantWallProbe&&getHealth()<12
+        if(stalled&&movingIntent&&!stressed&&getHealth()<12
+            &&(age>=nextVagrantWallProbe||recentCorner(getPosition())&&age>=nextVagrantShortProbe)
             &&!isInWater()&&!isInLava()&&!isOnLadder()&&!isRiding()&&!isElytraFlying()
             &&!capabilities.isFlying&&!hasNoGravity()&&fallDistance<1
             &&!isPotionActive(net.minecraft.init.MobEffects.LEVITATION)
             &&VagrantCeilingEscape.nativeLift(motionY,motionX,motionZ)){
-            nextVagrantWallProbe=age+2400;
-            long wallProbeStart=System.nanoTime();
-            vagrantWallDescent=VagrantWallDescent.plan(this,age);
-            long workMicros=(System.nanoTime()-wallProbeStart)/1000;
+            boolean longProbe=age>=nextVagrantWallProbe;
+            long workMicros=0;
+            if(longProbe){
+                nextVagrantWallProbe=age+2400;
+                long wallProbeStart=System.nanoTime();
+                vagrantWallDescent=VagrantWallDescent.plan(this,age);
+                workMicros=(System.nanoTime()-wallProbeStart)/1000;
+            }
             if(vagrantWallDescent!=null){
                 SurvivorTrace.event(this,"vagrant_wall_descent_begin","checked collision geometry, planner_us="+workMicros);
                 if(vagrantWallDescent.tick(this,age,true)){
@@ -1266,7 +1327,20 @@ public final class SurvivorPlayer extends EntityPlayerMP {
                     return true;
                 }
                 vagrantWallDescent=null;
-            }else SurvivorTrace.event(this,"vagrant_wall_descent_refused","no checked wall descent; planner_us="+workMicros);
+            }else{
+                if(longProbe)SurvivorTrace.event(this,"vagrant_wall_descent_refused","no checked wall descent; planner_us="+workMicros);
+                if(getHealth()>=2&&fallDistance<.2f&&!isSneaking()){
+                    nextVagrantShortProbe=age+200;
+                    var shortPlan=VagrantCeilingSteering.shortDrop(VagrantCeilingSteering.volume(world),getEntityBoundingBox());
+                    if(shortPlan!=null){
+                        vagrantShortDrop=shortPlan;
+                        shortDropX=posX;shortDropY=posY;shortDropZ=posZ;
+                        vagrantShortDropUntil=age+8;
+                        SurvivorTrace.event(this,"vagrant_short_drop_begin","checked dry short floor and corner clearance");
+                        if(holdShortDrop(true))return true;
+                    }
+                }
+            }
         }
         if(!vagrantRecovery.inWindow(age)){physicalGoal=null;return false;}
         if(!vagrantRecovery.mayTry(age)&&physicalGoal==null)return false;
@@ -2046,6 +2120,10 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         }
         BlockPos best=localStep;
         if(best==null)return;
+        if(vagrantMode&&vagrantTarget==null&&wouldReenterCorner(best)){
+            localStep=null;localRetry=age+10;vagrantWander=null;vagrantNavGoal=null;nextVagrantWander=age+5;
+            return;
+        }
         double dx=best.getX()+.5-posX,dz=best.getZ()+.5-posZ,dist=Math.hypot(dx,dz);
         if(dist<.15)return;
         if(best.getY()==here.getY()&&!SurvivorTerrain.routeWalk(this,dx/dist*Math.min(.30,dist),dz/dist*Math.min(.30,dist))){localStep=null;return;}
@@ -2535,6 +2613,10 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         while(step<path.length()){
             long packed=path.getStep(step);
             BlockPos p=new BlockPos(PackedPos.unpackX(packed),PackedPos.unpackY(packed),PackedPos.unpackZ(packed));
+            if(vagrantMode&&vagrantTarget==null&&wouldReenterCorner(p)){
+                invalidateRoute();vagrantWander=null;vagrantNavGoal=null;nextVagrantWander=age+5;
+                return;
+            }
             double feet=path.getFeetY(step);if(!Double.isFinite(feet))feet=p.getY();
             double dx=p.getX()+.5-posX,dz=p.getZ()+.5-posZ,dy=feet-posY;
             double distance=Math.hypot(dx,dz);
