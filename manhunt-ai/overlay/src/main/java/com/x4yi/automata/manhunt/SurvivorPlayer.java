@@ -1397,6 +1397,83 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         vagrantRecovery.attempted(age,stressed);
         return physicalRecovery(false);
     }
+    private net.minecraft.entity.passive.EntityAnimal vagrantRecoveryPrey;
+    private int nextVagrantPreyScan, vagrantPreyUntil;
+
+    private boolean eligibleRecoveryPrey(net.minecraft.entity.passive.EntityAnimal prey){
+        // No hunt, new path, range extension or use of player/faction stats.
+        if(prey==null||!prey.isEntityAlive()||prey.world!=world
+            ||prey.getClass()!=net.minecraft.entity.passive.EntitySheep.class
+                &&prey.getClass()!=net.minecraft.entity.passive.EntityRabbit.class
+            ||prey.isChild()||prey.isInLove()||prey.getLeashed()||prey.hasCustomName()||prey.isNoDespawnRequired()
+            ||prey.isInWater()||prey.isBurning()||prey.isInLava()
+            ||getDistanceSq(prey)>2.35*2.35||Math.abs(posY-prey.posY)>.65||!canEntityBeSeen(prey))return false;
+        // Don't take hostile Killer Bunnies for a recovery interaction.
+        if(prey instanceof net.minecraft.entity.passive.EntityRabbit r&&r.getRabbitType()==99)return false;
+        BlockPos at=prey.getPosition();
+        if(!world.isBlockLoaded(at.down())||!world.canSeeSky(at)
+            ||world.getBlockState(at.down()).getBlock()!=net.minecraft.init.Blocks.GRASS
+            ||SurvivorService.INSTANCE.nearCamp(this,at)||!SurvivorPermissions.interact(this,at)
+            ||!SurvivorPermissions.allowed(this,at,false)||!SurvivorPermissions.interact(this,getPosition()))return false;
+        // Avoid also unclaimed pens. This local conservative bound does not load chunks.
+        for(int x=-3;x<=3;x++)for(int z=-3;z<=3;z++)for(int y=0;y<=1;y++){
+            BlockPos p=at.add(x,y,z);
+            if(!world.isBlockLoaded(p))return false;
+            var block=world.getBlockState(p).getBlock();
+            if(block instanceof net.minecraft.block.BlockFence||block instanceof net.minecraft.block.BlockFenceGate
+                ||block instanceof net.minecraft.block.BlockWall)return false;
+        }
+        return true;
+    }
+
+    private boolean tryVagrantRecoveryPrey(){
+        if(age<alertUntil||!onGround||isRiding()||isInWater()||dangerousHere()
+            ||!getHeldItemOffhand().isEmpty()
+            ||getHealth()>=getMaxHealth()*.4f||getMaxHealth()-getHealth()<6){
+            vagrantRecoveryPrey=null;return false;
+        }
+        if(vagrantRecoveryPrey==null&&age<nextVagrantPreyScan)return false;
+        if(!world.getEntitiesWithinAABB(net.minecraft.entity.player.EntityPlayer.class,getEntityBoundingBox().grow(8),
+                e->e!=this&&e.isEntityAlive()&&!e.isSpectator()).isEmpty()){
+            vagrantRecoveryPrey=null;nextVagrantPreyScan=age+60;return false;
+        }
+        if(vagrantRecoveryPrey==null){
+            nextVagrantPreyScan=age+20;
+            double near=2.35*2.35;
+            for(var e:world.getEntitiesWithinAABB(net.minecraft.entity.passive.EntityAnimal.class,getEntityBoundingBox().grow(2.35))){
+                double d=getDistanceSq(e);
+                if(d<near&&eligibleRecoveryPrey(e)){near=d;vagrantRecoveryPrey=e;}
+            }
+            if(vagrantRecoveryPrey==null)return false;
+            vagrantPreyUntil=age+140;
+        }
+        var e=vagrantRecoveryPrey;
+        if(age>=vagrantPreyUntil||!eligibleRecoveryPrey(e)){
+            vagrantRecoveryPrey=null;nextVagrantPreyScan=age+80;return false;
+        }
+        // Exactly the same input as a player. Forge and Cotesia independently enforce hit/damage/reward.
+        if(!getHeldItemMainhand().isEmpty()){
+            int empty=-1;
+            for(int i=0;i<9;i++)if(inventory.getStackInSlot(i).isEmpty()){empty=i;break;}
+            if(empty<0){vagrantRecoveryPrey=null;nextVagrantPreyScan=age+120;return false;}
+            inventory.currentItem=empty;
+            // Equip nothing using a normal hotbar change; let native attack cooldown catch up.
+            return true;
+        }
+        if(age>=nextAttack&&getCooledAttackStrength(0)>=.99f){
+            lookAt(e.posX,e.posY+e.getEyeHeight(),e.posZ);
+            float before=e.getHealth();
+            attackTargetEntityWithCurrentItem(e);
+            swingArm(EnumHand.MAIN_HAND);
+            nextAttack=age+10;
+            if(!e.isEntityAlive()||e.getHealth()>=before){
+                vagrantRecoveryPrey=null;nextVagrantPreyScan=age+400;
+            }
+        }
+        activity="vagrant recovering";
+        return true;
+    }
+
     private void driveVagrant(){
         if(!vagrantMode){vagrantMode=true;invalidateRoute();vagrantNavGoal=null;vagrantRouteFailures=0;vagrantRecovery.reset();target=null;loot=null;SurvivorWeapons.cancelReload(this);cancelActiveUse();}
         if(age%1200==0){var it=routeFailures.long2FloatEntrySet().iterator();while(it.hasNext()){var e=it.next();float v=e.getFloatValue()-40;if(v<=0)it.remove();else e.setValue(v);}}
@@ -1465,6 +1542,7 @@ public final class SurvivorPlayer extends EntityPlayerMP {
                 activity="vagrant tracking last contact";navigateVagrant(vagrantContact);
             }else{
                 vagrantContact=null;
+                if(!hunt&&tryVagrantRecoveryPrey()){onUpdateEntity();return;}
                 boolean patrolIdle=pending==null&&step>=path.length();
                 if(VagrantPatrolPolicy.scan(age,nextVagrantWander,vagrantWander!=null,
                     vagrantWander!=null&&getDistanceSqToCenter(vagrantWander)<4,patrolIdle)){
