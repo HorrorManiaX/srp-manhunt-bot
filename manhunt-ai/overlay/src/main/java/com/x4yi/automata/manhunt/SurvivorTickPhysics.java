@@ -202,7 +202,28 @@ public final class SurvivorTickPhysics {
         return false;
     }
     /** Simulate a swim using legacy acceleration and drag, without teleporting between cells. */
+    static boolean shallowLevel(int level){return level>=2&&level<=7;}
+    private static boolean groundedShallow(Ground g,Pose p){
+        if(!shallowLevel(g.fluidLevel(floor(p.x()),floor(p.y()+.001),floor(p.z())))
+            ||g.fluidLevel(floor(p.x()),floor(p.y()+1.001),floor(p.z()))>=0)return false;
+        double support=floorAt(g,p.x(),p.z(),p.y()-.025,p.y()+.005);
+        return Double.isFinite(support)&&Math.abs(support-p.y())<=.025&&free(g,p);
+    }
+    static boolean wadesShallow(Ground g,Pose start,Pose target){
+        if(Math.abs(start.y()-target.y())>.025||!groundedShallow(g,start)||!groundedShallow(g,target)
+            ||!swept(g,start,target))return false;
+        State state=new State(start,0,0,0,true,false);
+        for(int i=0;i<48;i++){
+            Pose current=state.feet();
+            if(Math.abs(current.y()-start.y())>.06||!groundedShallow(g,current))return false;
+            double dx=target.x()-current.x(),dz=target.z()-current.z(),d=Math.hypot(dx,dz);
+            if(d<.32)return true;
+            state=tick(g,state,new Input(dx/d,dz/d,false,false,false));
+        }
+        return false;
+    }
     public static boolean swims(Space space,Pose start,Pose target){
+        if(space instanceof Ground ground&&wadesShallow(ground,start,target))return true;
         State state=new State(start,0,0,0,false,false);
         for(int i=0;i<48;i++){
             double dx=target.x()-state.feet.x(),dz=target.z()-state.feet.z(),d=Math.hypot(dx,dz),dy=target.y()-state.feet.y();

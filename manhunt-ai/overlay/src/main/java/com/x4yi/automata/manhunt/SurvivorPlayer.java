@@ -2162,16 +2162,29 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         if(interactionManager.processRightClickBlock(this,world,getHeldItemMainhand(),EnumHand.MAIN_HAND,support,EnumFacing.UP,(float)(trace.hitVec.x-support.getX()),(float)(trace.hitVec.y-support.getY()),(float)(trace.hitVec.z-support.getZ()))!=EnumActionResult.SUCCESS||world.isAirBlock(place))return false;
         SurvivorMemory.get((WorldServer)world).protectStructure(world.provider.getDimension(),place,world.getTotalWorldTime());routeBuilt++;SurvivorMemory.get((WorldServer)world).count(getUniqueID(),"placed");navigation="pillar placed";return true;
     }
+    private boolean shallowWaterCell(BlockPos p){
+        if(!world.isBlockLoaded(p)||!world.isBlockLoaded(p.down())||!world.isBlockLoaded(p.up()))return false;
+        var state=world.getBlockState(p);
+        return state.getMaterial()==net.minecraft.block.material.Material.WATER
+            &&state.getBlock() instanceof net.minecraft.block.BlockLiquid
+            &&SurvivorTickPhysics.shallowLevel(state.getValue(net.minecraft.block.BlockLiquid.LEVEL))
+            &&CellClassifier.isSolidSupport(world,p.down())&&CellClassifier.isPassable(world,p.up())
+            &&world.getBlockState(p.up()).getMaterial()!=net.minecraft.block.material.Material.WATER
+            &&!SurvivorTerrain.hazardous(world,p.down())&&!SurvivorTerrain.hazardous(world,p.up());
+    }
     private boolean swimRoute(BlockPos p){
         if(!world.isBlockLoaded(p)||!world.isBlockLoaded(p.up())||SurvivorTerrain.hazardous(world,p)||SurvivorTerrain.hazardous(world,p.up())||isInLava())return false;
         var material=world.getBlockState(p).getMaterial();
         if(material!=net.minecraft.block.material.Material.WATER&&!standable(p))return false;
+        boolean wading=material==net.minecraft.block.material.Material.WATER&&onGround&&isInWater()&&getAir()>=280
+            &&Math.abs(p.getY()-posY)<.06&&shallowWaterCell(getPosition())&&shallowWaterCell(p);
         double dx=p.getX()+.5-posX,dz=p.getZ()+.5-posZ;
         if(Math.hypot(dx,dz)>.2){
             float yaw=(float)Math.toDegrees(Math.atan2(dz,dx))-90;
             lookAt(p.getX()+.5,posY+getEyeHeight(),p.getZ()+.5);
-            if(Math.abs(MathHelper.wrapDegrees(yaw-rotationYaw))<30)moveForward=.85f;
+            if(Math.abs(MathHelper.wrapDegrees(yaw-rotationYaw))<(wading?20:30))moveForward=wading?1f:.85f;
         }
+        if(wading){navigation="wading shallow current";return true;}
         if(isInWater()&&(getAir()<280||p.getY()+.3>posY||material!=net.minecraft.block.material.Material.WATER))handleJumpWater();
         if(!isInWater()&&onGround&&p.getY()>posY+.3)jump();
         navigation="swimming";return true;
@@ -2331,14 +2344,92 @@ public final class SurvivorPlayer extends EntityPlayerMP {
         if(!world.getCollisionBoxes(this,body).isEmpty())return false;
         return !world.getCollisionBoxes(null,body.offset(0,-.12,0)).isEmpty();
     }
+    private boolean physicalWading;
+    private BlockPos chooseRecoveryWading(BlockPos here){
+        if(!isInWater()||!onGround||getAir()<280||Math.abs(posY-here.getY())>.06||!shallowWaterCell(here))return null;
+        var motion=SurvivorPhysicsSnapshot.liveSpace(world,navigationPhysicsProfile());
+        var from=new SurvivorContinuousPhysics.Pose(posX,posY,posZ);
+        BlockPos best=null;double score=Double.NEGATIVE_INFINITY;
+        for(var direction:EnumFacing.HORIZONTALS){
+            BlockPos q=here.offset(direction);
+            if(recoveryRejected.getOrDefault(q,0)>age||!world.getWorldBorder().contains(q)||!shallowWaterCell(q))continue;
+            var to=new SurvivorContinuousPhysics.Pose(q.getX()+.5,q.getY(),q.getZ()+.5);
+            if(!SurvivorContinuousPhysics.swept(motion,from,to))continue;
+            double rank=q.distanceSq(recoveryAnchor==null?here:recoveryAnchor)+work.recoveryBias(q);
+            if(rank>score){best=q;score=rank;}
+        }
+        return best;
+    }
+    private BlockPos counterflowCell;
+    private double counterflowX,counterflowZ;
+    private int counterflowUntil,counterflowRetry;
+    private boolean shallowCornerCentering(BlockPos here){
+        // The entity's wet/ground flags lag its first contact by one tick.
+        // Permit pre-contact only at a nearly motionless supported water surface.
+        if(getAir()<280||Math.abs(posY-here.getY())>.06||!shallowWaterCell(here)
+            ||(!(isInWater()&&onGround)&&(Math.abs(motionY)>.025
+                ||world.getCollisionBoxes(null,getEntityBoundingBox().grow(-.02,0,-.02).offset(0,-.04,0)).isEmpty()))){
+            counterflowCell=null;
+            return false;
+        }
+        var ground=SurvivorPhysicsSnapshot.liveSpace(world,navigationPhysicsProfile());
+        var from=new SurvivorContinuousPhysics.Pose(posX,posY,posZ);
+        if(counterflowCell==null){
+            if(age<counterflowRetry||Math.hypot(motionX,motionZ)>.035)return false;
+            var flow=SurvivorTickPhysics.waterFlow(ground,here.getX(),here.getY(),here.getZ());
+            double x=posX-here.getX()-.5,z=posZ-here.getZ()-.5;
+            if(Math.abs(x)<.17||Math.abs(z)<.17||x*flow.x()<.075||z*flow.z()<.075)return false;
+            BlockPos wallX=here.add((int)Math.signum(x),0,0),wallZ=here.add(0,0,(int)Math.signum(z));
+            if(!world.isBlockLoaded(wallX)||!world.isBlockLoaded(wallZ)||
+                !world.getBlockState(wallX).isFullCube()||!world.getBlockState(wallZ).isFullCube())return false;
+            double dx=-Math.signum(x)*Math.sqrt(.5),dz=-Math.signum(z)*Math.sqrt(.5);
+            var center=new SurvivorContinuousPhysics.Pose(posX+dx*.17,posY,posZ+dz*.17);
+            if(!SurvivorContinuousPhysics.swept(ground,from,center))return false;
+            counterflowCell=here;
+            counterflowX=dx;counterflowZ=dz;
+            counterflowUntil=age+10;counterflowRetry=age+120;
+        }
+        if(!here.equals(counterflowCell)||age>=counterflowUntil){
+            counterflowCell=null;
+            return false;
+        }
+        var next=new SurvivorContinuousPhysics.Pose(posX+counterflowX*.055,posY,posZ+counterflowZ*.055);
+        if(!SurvivorContinuousPhysics.swept(ground,from,next)){
+            counterflowCell=null;
+            return false;
+        }
+        double yaw=Math.toRadians(rotationYaw);
+        moveForward=(float)(-Math.sin(yaw)*counterflowX+Math.cos(yaw)*counterflowZ);
+        moveStrafing=(float)(Math.cos(yaw)*counterflowX+Math.sin(yaw)*counterflowZ);
+        setSprinting(false);setSneaking(false);
+        navigation="recovery: shallow corner centering";
+        return true;
+    }
     private boolean physicalRecovery(boolean allowDig){
         if(recoveryLadder())return true;
+        if(allowDig&&shallowCornerCentering(getPosition()))return true;
         BlockPos here=getPosition();
-        if(physicalGoal!=null&&(getDistanceSqToCenter(physicalGoal)<.55||age>=physicalUntil)){
+        if(physicalGoal!=null&&(getDistanceSqToCenter(physicalGoal)<(physicalWading?.35:.55)||age>=physicalUntil)){
             recoveryRejected.put(physicalGoal,age+(here.equals(physicalGoal)?120:600));
             physicalGoal=null;
         }
         if(physicalGoal==null){
+            physicalWading=false;
+            if(allowDig){
+                physicalGoal=chooseRecoveryWading(here);
+                if(physicalGoal!=null){physicalWading=true;physicalUntil=age+65;}
+            }
+        }
+        if(physicalWading&&physicalGoal!=null){
+            if(allowDig&&isInWater()&&onGround&&getAir()>=280&&Math.abs(posY-physicalGoal.getY())<.06
+                &&shallowWaterCell(here)&&shallowWaterCell(physicalGoal)){
+                moveForward=0;moveStrafing=0;setSprinting(false);setSneaking(false);
+                if(swimRoute(physicalGoal))return true;
+            }
+            physicalWading=false;physicalGoal=null;
+        }
+        if(physicalGoal==null){
+            physicalWading=false;
             double best=-Double.MAX_VALUE;
             for(int[] d:new int[][]{{1,0},{-1,0},{0,1},{0,-1},{1,1},{1,-1},{-1,1},{-1,-1}})for(int dy:new int[]{0,1,-1,-2,-3}){
                 BlockPos q=here.add(d[0],dy,d[1]);
